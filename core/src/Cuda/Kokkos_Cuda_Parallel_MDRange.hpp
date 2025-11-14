@@ -361,8 +361,7 @@ class ParallelReduce<CombinedFunctorReducerType,
         __syncwarp(0xffffffff);
       }
 
-      for (word_size_type i = threadIdx.y; i < word_count.value;
-           i += blockDim.y) {
+      for (size_type i = threadIdx.y; i < word_count.value; i += blockDim.y) {
         global[i] = shared[i];
       }
     }
@@ -370,7 +369,7 @@ class ParallelReduce<CombinedFunctorReducerType,
 
   // Determine block size constrained by shared memory:
   inline unsigned local_block_size(const FunctorType& f) {
-    unsigned n = CudaTraits::WarpSize * 8;
+    unsigned n = 512;  // Algorithm constraint
     int const maxShmemPerBlock =
         m_policy.space().cuda_device_prop().sharedMemPerBlock;
     int shmem_size =
