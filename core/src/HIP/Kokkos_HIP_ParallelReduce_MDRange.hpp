@@ -130,7 +130,7 @@ class ParallelReduce<CombinedFunctorReducerType,
 
   // Determine block size constrained by shared memory:
   inline unsigned local_block_size(const FunctorType& f) {
-    unsigned n = 512;  // Algorithm constraint
+    unsigned n = 512;  // block size must less than or equal to 512
     using closure_type =
         Impl::ParallelReduce<CombinedFunctorReducer<FunctorType, ReducerType>,
                              Policy, Kokkos::HIP>;
@@ -148,17 +148,24 @@ class ParallelReduce<CombinedFunctorReducerType,
         hip_single_inter_block_reduce_scan_shmem<false, WorkTag, value_type>(f,
                                                                              n);
 
-    while (n > 1 && shmem_size > maxShmemPerBlock) {
+    while (shmem_size > maxShmemPerBlock) {
       n >>= 1;
       shmem_size =
           hip_single_inter_block_reduce_scan_shmem<false, WorkTag, value_type>(
               f, n);
-    }
-
-    if (n < HIPTraits::WarpSize) {
-      Kokkos::Impl::throw_runtime_exception(
-          std::string("Kokkos::Impl::ParallelReduce<HIP> could not find a "
-                      "valid tile size."));
+      if (n < HIPTraits::WarpSize) {
+        std::string msg =
+            "Kokkos::parallel_reduce<HIP, MDRangePolicy>: could not find a "
+            "valid tile size for inter block reduction. Shared memory per "
+            "block required (" +
+            std::to_string(
+                hip_single_inter_block_reduce_scan_shmem<false, WorkTag,
+                                                         value_type>(
+                    f, HIPTraits::WarpSize)) +
+            ") exceeds device limit (" + std::to_string(maxShmemPerBlock) +
+            ").";
+        Kokkos::Impl::throw_runtime_exception(msg);
+      }
     }
     return n;
   }
@@ -176,9 +183,9 @@ class ParallelReduce<CombinedFunctorReducerType,
       int suggested_blocksize =
           local_block_size(m_functor_reducer.get_functor());
 
-      // Note: block_size must be less than or equal to 512
-      block_size = std::max(block_size, static_cast<int>(HIPTraits::WarpSize));
-      block_size = std::min(block_size, static_cast<int>(suggested_blocksize));
+      // Note: block_size must be between WarpSize and suggested_blocksize
+      block_size =
+          std::clamp<int>(block_size, HIPTraits::WarpSize, suggested_blocksize);
 
       // REQUIRED ( 1 , N , 1 )
       dim3 block(1, block_size, 1);

@@ -609,6 +609,7 @@ struct DeviceIterateTile {
   KOKKOS_IMPL_DEVICE_FUNCTION DeviceIterateTile(
       const PolicyType& policy_, const Functor& f_, value_type_storage v_,
       const EmulateCUDADim3<index_type> gridDim_,
+      const EmulateCUDADim3<index_type> blockDim_,
       const EmulateCUDADim3<index_type> blockIdx_,
       const EmulateCUDADim3<index_type> threadIdx_)
       : m_lower(policy_.m_lower),
@@ -620,6 +621,7 @@ struct DeviceIterateTile {
         m_func(f_),
         m_v(v_),
         gridDim(gridDim_),
+        blockDim(blockDim_),
         blockIdx(blockIdx_),
         threadIdx(threadIdx_) {}
 #else
@@ -641,7 +643,6 @@ struct DeviceIterateTile {
     index_type m_offset[PolicyType::rank];  // tile starting global Id offset
     index_type
         m_local_offset[PolicyType::rank];  // tile starting local Id offset
-
     for (index_type tileidx = static_cast<index_type>(blockIdx.x);
          tileidx < m_policy.m_num_tiles; tileidx += gridDim.x) {
       for (index_type thrd_idx = static_cast<index_type>(threadIdx.y);
@@ -706,6 +707,7 @@ struct DeviceIterateTile {
   value_type_storage m_v;
 #ifdef KOKKOS_ENABLE_SYCL
   const EmulateCUDADim3<index_type> gridDim;
+  const EmulateCUDADim3<index_type> blockDim;
   const EmulateCUDADim3<index_type> blockIdx;
   const EmulateCUDADim3<index_type> threadIdx;
 #endif

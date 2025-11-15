@@ -369,7 +369,7 @@ class ParallelReduce<CombinedFunctorReducerType,
 
   // Determine block size constrained by shared memory:
   inline unsigned local_block_size(const FunctorType& f) {
-    unsigned n = 512;  // Algorithm constraint
+    unsigned n = 512;  // block size must less than or equal to 512
     int const maxShmemPerBlock =
         m_policy.space().cuda_device_prop().sharedMemPerBlock;
     int shmem_size =
@@ -392,11 +392,20 @@ class ParallelReduce<CombinedFunctorReducerType,
       shmem_size =
           cuda_single_inter_block_reduce_scan_shmem<false, WorkTag, value_type>(
               f, n);
-    }
-    if (n < CudaTraits::WarpSize) {
-      Kokkos::Impl::throw_runtime_exception(
-          std::string("Kokkos::Impl::ParallelReduce<Cuda> could not find a "
-                      "valid tile size."));
+
+      if (n < CudaTraits::WarpSize) {
+        std::string msg =
+            "Kokkos::parallel_reduce<Cuda, MDRangePolicy>: could not find a "
+            "valid tile size for inter block reduction. Shared memory per "
+            "block required (" +
+            std::to_string(
+                cuda_single_inter_block_reduce_scan_shmem<false, WorkTag,
+                                                          value_type>(
+                    f, CudaTraits::WarpSize)) +
+            ") exceeds device limit (" + std::to_string(maxShmemPerBlock) +
+            ").";
+        Kokkos::Impl::throw_runtime_exception(msg);
+      }
     }
     return n;
   }
@@ -412,9 +421,9 @@ class ParallelReduce<CombinedFunctorReducerType,
       int suggested_blocksize =
           local_block_size(m_functor_reducer.get_functor());
 
-      // Note: block_size must be less than or equal to 512
-      block_size = std::max(block_size, static_cast<int>(CudaTraits::WarpSize));
-      block_size = std::min(block_size, static_cast<int>(suggested_blocksize));
+      // Note: block_size must be between WarpSize and suggested_blocksize
+      block_size = std::clamp<int>(block_size, CudaTraits::WarpSize,
+                                   suggested_blocksize);
 
       // Only let one instance at a time resize the instance's scratch memory
       // allocations.
@@ -487,10 +496,7 @@ class ParallelReduce<CombinedFunctorReducerType,
                               typename ViewType::memory_space>::accessible),
         m_scratch_space(nullptr),
         m_scratch_flags(nullptr),
-        m_unified_space(nullptr) {
-    check_reduced_view_shmem_size<WorkTag, value_type>(
-        m_policy, m_functor_reducer.get_functor());
-  }
+        m_unified_space(nullptr) {}
 };
 
 }  // namespace Kokkos::Impl
