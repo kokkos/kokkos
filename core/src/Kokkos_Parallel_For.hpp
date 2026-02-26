@@ -79,7 +79,10 @@ inline void parallel_for([[maybe_unused]] const Label& label,
   KOKKOS_IF_ON_HOST(str = std::string(label);)
 
   Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
-      "parallel_for", policy, str.c_str());
+      Impl::Message::Message<Impl::Message::Type::CalledBeforeInit>(
+          "parallel_for", Impl::Message::toString(policy), str),
+      Impl::Message::Message<Impl::Message::Type::CalledAfterFini>(
+          "parallel_for", Impl::Message::toString(policy), str));
   Impl::parallel_for_dispatch(Impl::WithLabel{str}, policy, functor);
 }
 
@@ -95,8 +98,11 @@ KOKKOS_INLINE_FUNCTION void parallel_for(const ExecPolicy& policy,
   // __device__ function. Assert above that we are not actually calling on
   // device.
   KOKKOS_IMPL_DISABLE_CALLING_HOST_FROM_DEVICE_WARNINGS_PUSH()
-  Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check("parallel_for",
-                                                              policy);
+  Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
+      Impl::Message::Message<Impl::Message::Type::CalledBeforeInit>(
+          "parallel_for", Impl::Message::toString(policy)),
+      Impl::Message::Message<Impl::Message::Type::CalledAfterFini>(
+          "parallel_for", Impl::Message::toString(policy)));
   Impl::parallel_for_dispatch(Impl::NoLabel{}, policy, functor);
   KOKKOS_IMPL_DISABLE_CALLING_HOST_FROM_DEVICE_WARNINGS_POP()
 }
@@ -105,7 +111,10 @@ template <class FunctorType>
 inline void parallel_for(const std::string& str, const size_t work_count,
                          const FunctorType& functor) {
   Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
-      "parallel_for", work_count, str.c_str());
+      Impl::Message::Message<Impl::Message::Type::CalledBeforeInit>(
+          "parallel_for", Impl::Message::toString(work_count), str),
+      Impl::Message::Message<Impl::Message::Type::CalledAfterFini>(
+          "parallel_for", Impl::Message::toString(work_count), str));
   using execution_space =
       typename Impl::FunctorPolicyExecutionSpace<FunctorType,
                                                  void>::execution_space;
@@ -116,8 +125,11 @@ inline void parallel_for(const std::string& str, const size_t work_count,
 
 template <class FunctorType>
 inline void parallel_for(const size_t work_count, const FunctorType& functor) {
-  Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check("parallel_for",
-                                                              work_count);
+  Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
+      Impl::Message::Message<Impl::Message::Type::CalledBeforeInit>(
+          "parallel_for", Impl::Message::toString(work_count)),
+      Impl::Message::Message<Impl::Message::Type::CalledAfterFini>(
+          "parallel_for", Impl::Message::toString(work_count)));
   using execution_space =
       typename Impl::FunctorPolicyExecutionSpace<FunctorType,
                                                  void>::execution_space;

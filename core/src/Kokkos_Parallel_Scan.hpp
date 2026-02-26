@@ -250,7 +250,10 @@ template <Kokkos::ExecutionPolicy ExecutionPolicy, class FunctorType>
 inline void parallel_scan(const std::string& str, const ExecutionPolicy& policy,
                           const FunctorType& functor) {
   Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
-      "parallel_scan", policy, str.c_str());
+      Impl::Message::Message<Impl::Message::Type::CalledBeforeInit>(
+          "parallel_scan", Impl::Message::toString(policy), str),
+      Impl::Message::Message<Impl::Message::Type::CalledAfterFini>(
+          "parallel_scan", Impl::Message::toString(policy), str));
   Impl::parallel_scan_dispatch(Impl::WithLabel{str}, policy, functor);
 }
 
@@ -266,8 +269,11 @@ KOKKOS_INLINE_FUNCTION void parallel_scan(const ExecutionPolicy& policy,
   // __device__ function. Assert above that we are not actually calling on
   // device.
   KOKKOS_IMPL_DISABLE_CALLING_HOST_FROM_DEVICE_WARNINGS_PUSH()
-  Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check("parallel_scan",
-                                                              policy);
+  Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
+      Impl::Message::Message<Impl::Message::Type::CalledBeforeInit>(
+          "parallel_scan", Impl::Message::toString(policy)),
+      Impl::Message::Message<Impl::Message::Type::CalledAfterFini>(
+          "parallel_scan", Impl::Message::toString(policy)));
   Impl::parallel_scan_dispatch(Impl::NoLabel{}, policy, functor);
   KOKKOS_IMPL_DISABLE_CALLING_HOST_FROM_DEVICE_WARNINGS_POP()
 }
@@ -276,7 +282,10 @@ template <class FunctorType>
 inline void parallel_scan(const std::string& str, const size_t work_count,
                           const FunctorType& functor) {
   Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
-      "parallel_scan", work_count, str.c_str());
+      Impl::Message::Message<Impl::Message::Type::CalledBeforeInit>(
+          "parallel_scan", Impl::Message::toString(work_count), str),
+      Impl::Message::Message<Impl::Message::Type::CalledAfterFini>(
+          "parallel_scan", Impl::Message::toString(work_count), str));
   using execution_space =
       typename Impl::FunctorPolicyExecutionSpace<FunctorType,
                                                  void>::execution_space;
@@ -286,8 +295,11 @@ inline void parallel_scan(const std::string& str, const size_t work_count,
 
 template <class FunctorType>
 inline void parallel_scan(const size_t work_count, const FunctorType& functor) {
-  Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check("parallel_scan",
-                                                              work_count);
+  Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
+      Impl::Message::Message<Impl::Message::Type::CalledBeforeInit>(
+          "parallel_scan", Impl::Message::toString(work_count)),
+      Impl::Message::Message<Impl::Message::Type::CalledAfterFini>(
+          "parallel_scan", Impl::Message::toString(work_count)));
   using execution_space =
       typename Impl::FunctorPolicyExecutionSpace<FunctorType,
                                                  void>::execution_space;
@@ -302,7 +314,10 @@ inline void parallel_scan(const std::string& str, const ExecutionPolicy& policy,
                           const FunctorType& functor,
                           ReturnType& return_value) {
   Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
-      "parallel_scan", policy, str.c_str());
+      Impl::Message::Message<Impl::Message::Type::CalledBeforeInit>(
+          "parallel_scan", Impl::Message::toString(policy), str),
+      Impl::Message::Message<Impl::Message::Type::CalledAfterFini>(
+          "parallel_scan", Impl::Message::toString(policy), str));
   Impl::parallel_scan_dispatch(Impl::WithLabel{str}, policy, functor,
                                return_value);
 }
@@ -322,8 +337,11 @@ KOKKOS_INLINE_FUNCTION void parallel_scan(const ExecutionPolicy& policy,
   // __device__ function. Assert above that we are not actually calling on
   // device.
   KOKKOS_IMPL_DISABLE_CALLING_HOST_FROM_DEVICE_WARNINGS_PUSH()
-  Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check("parallel_scan",
-                                                              policy);
+  Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
+      Impl::Message::Message<Impl::Message::Type::CalledBeforeInit>(
+          "parallel_scan", Impl::Message::toString(policy)),
+      Impl::Message::Message<Impl::Message::Type::CalledAfterFini>(
+          "parallel_scan", Impl::Message::toString(policy)));
   Impl::parallel_scan_dispatch(Impl::NoLabel{}, policy, functor, return_value);
   KOKKOS_IMPL_DISABLE_CALLING_HOST_FROM_DEVICE_WARNINGS_POP()
 }
@@ -333,7 +351,10 @@ inline void parallel_scan(const std::string& str, const size_t work_count,
                           const FunctorType& functor,
                           ReturnType& return_value) {
   Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
-      "parallel_scan", work_count, str.c_str());
+      Impl::Message::Message<Impl::Message::Type::CalledBeforeInit>(
+          "parallel_scan", Impl::Message::toString(work_count), str),
+      Impl::Message::Message<Impl::Message::Type::CalledAfterFini>(
+          "parallel_scan", Impl::Message::toString(work_count), str));
   using execution_space =
       typename Impl::FunctorPolicyExecutionSpace<FunctorType,
                                                  void>::execution_space;
@@ -345,8 +366,11 @@ inline void parallel_scan(const std::string& str, const size_t work_count,
 template <class FunctorType, class ReturnType>
 inline void parallel_scan(const size_t work_count, const FunctorType& functor,
                           ReturnType& return_value) {
-  Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check("parallel_scan",
-                                                              work_count);
+  Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
+      Impl::Message::Message<Impl::Message::Type::CalledBeforeInit>(
+          "parallel_scan", Impl::Message::toString(work_count)),
+      Impl::Message::Message<Impl::Message::Type::CalledAfterFini>(
+          "parallel_scan", Impl::Message::toString(work_count)));
   using execution_space =
       typename Impl::FunctorPolicyExecutionSpace<FunctorType,
                                                  void>::execution_space;
