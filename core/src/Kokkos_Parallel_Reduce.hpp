@@ -391,11 +391,7 @@ inline std::enable_if_t<!(Kokkos::is_view<ReturnType>::value ||
                           std::is_pointer_v<ReturnType>)>
 parallel_reduce(const std::string& label, const PolicyType& policy,
                 const FunctorType& functor, ReturnType& return_value) {
-  Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
-      Impl::Message::Message<Impl::Message::Type::CalledBeforeInit>(
-          "parallel_reduce", Impl::Message::toString(policy), label),
-      Impl::Message::Message<Impl::Message::Type::CalledAfterFini>(
-          "parallel_reduce", Impl::Message::toString(policy), label));
+  Impl::check_parallel_precondition("parallel_reduce", policy, label);
   Impl::parallel_reduce_dispatch(Impl::WithLabel{label}, policy, functor,
                                  return_value);
 }
@@ -407,11 +403,7 @@ inline std::enable_if_t<!(Kokkos::is_view<ReturnType>::value ||
                           std::is_pointer_v<ReturnType>)>
 parallel_reduce(const PolicyType& policy, const FunctorType& functor,
                 ReturnType& return_value) {
-  Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
-      Impl::Message::Message<Impl::Message::Type::CalledBeforeInit>(
-          "parallel_reduce", Impl::Message::toString(policy)),
-      Impl::Message::Message<Impl::Message::Type::CalledAfterFini>(
-          "parallel_reduce", Impl::Message::toString(policy)));
+  Impl::check_parallel_precondition("parallel_reduce", policy);
   Impl::parallel_reduce_dispatch(Impl::NoLabel{}, policy, functor,
                                  return_value);
 }
@@ -422,11 +414,7 @@ inline std::enable_if_t<!(Kokkos::is_view<ReturnType>::value ||
                           std::is_pointer_v<ReturnType>)>
 parallel_reduce(const std::string& label, const size_t& work_count,
                 const FunctorType& functor, ReturnType& return_value) {
-  Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
-      Impl::Message::Message<Impl::Message::Type::CalledBeforeInit>(
-          "parallel_reduce", Impl::Message::toString(work_count), label),
-      Impl::Message::Message<Impl::Message::Type::CalledAfterFini>(
-          "parallel_reduce", Impl::Message::toString(work_count), label));
+  Impl::check_parallel_precondition("parallel_reduce", work_count, label);
   using policy_type =
       typename Impl::ParallelReducePolicyType<size_t, FunctorType>::policy_type;
   policy_type policy(0, work_count);
@@ -440,11 +428,7 @@ inline std::enable_if_t<!(Kokkos::is_view<ReturnType>::value ||
                           std::is_pointer_v<ReturnType>)>
 parallel_reduce(const size_t& work_count, const FunctorType& functor,
                 ReturnType& return_value) {
-  Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
-      Impl::Message::Message<Impl::Message::Type::CalledBeforeInit>(
-          "parallel_reduce", Impl::Message::toString(work_count)),
-      Impl::Message::Message<Impl::Message::Type::CalledAfterFini>(
-          "parallel_reduce", Impl::Message::toString(work_count)));
+  Impl::check_parallel_precondition("parallel_reduce", work_count);
   using policy_type =
       typename Impl::ParallelReducePolicyType<size_t, FunctorType>::policy_type;
   policy_type policy(0, work_count);
@@ -460,11 +444,7 @@ inline std::enable_if_t<Kokkos::is_view<ReturnType>::value ||
                         std::is_pointer_v<ReturnType>>
 parallel_reduce(const std::string& label, const PolicyType& policy,
                 const FunctorType& functor, const ReturnType& return_value) {
-  Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
-      Impl::Message::Message<Impl::Message::Type::CalledBeforeInit>(
-          "parallel_reduce", Impl::Message::toString(policy), label),
-      Impl::Message::Message<Impl::Message::Type::CalledAfterFini>(
-          "parallel_reduce", Impl::Message::toString(policy), label));
+  Impl::check_parallel_precondition("parallel_reduce", policy, label);
   Impl::parallel_reduce_dispatch(Impl::WithLabel{label}, policy, functor,
                                  return_value);
 }
@@ -476,11 +456,7 @@ inline std::enable_if_t<Kokkos::is_view<ReturnType>::value ||
                         std::is_pointer_v<ReturnType>>
 parallel_reduce(const PolicyType& policy, const FunctorType& functor,
                 const ReturnType& return_value) {
-  Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
-      Impl::Message::Message<Impl::Message::Type::CalledBeforeInit>(
-          "parallel_reduce", Impl::Message::toString(policy)),
-      Impl::Message::Message<Impl::Message::Type::CalledAfterFini>(
-          "parallel_reduce", Impl::Message::toString(policy)));
+  Impl::check_parallel_precondition("parallel_reduce", policy);
   Impl::parallel_reduce_dispatch(Impl::NoLabel{}, policy, functor,
                                  return_value);
 }
@@ -491,11 +467,7 @@ inline std::enable_if_t<Kokkos::is_view<ReturnType>::value ||
                         std::is_pointer_v<ReturnType>>
 parallel_reduce(const std::string& label, const size_t& work_count,
                 const FunctorType& functor, const ReturnType& return_value) {
-  Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
-      Impl::Message::Message<Impl::Message::Type::CalledBeforeInit>(
-          "parallel_reduce", Impl::Message::toString(work_count), label),
-      Impl::Message::Message<Impl::Message::Type::CalledAfterFini>(
-          "parallel_reduce", Impl::Message::toString(work_count), label));
+  Impl::check_parallel_precondition("parallel_reduce", work_count, label);
   using policy_type =
       typename Impl::ParallelReducePolicyType<size_t, FunctorType>::policy_type;
   policy_type policy(0, work_count);
@@ -509,11 +481,7 @@ inline std::enable_if_t<Kokkos::is_view<ReturnType>::value ||
                         std::is_pointer_v<ReturnType>>
 parallel_reduce(const size_t& work_count, const FunctorType& functor,
                 const ReturnType& return_value) {
-  Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
-      Impl::Message::Message<Impl::Message::Type::CalledBeforeInit>(
-          "parallel_reduce", Impl::Message::toString(work_count)),
-      Impl::Message::Message<Impl::Message::Type::CalledAfterFini>(
-          "parallel_reduce", Impl::Message::toString(work_count)));
+  Impl::check_parallel_precondition("parallel_reduce", work_count);
   using policy_type =
       typename Impl::ParallelReducePolicyType<size_t, FunctorType>::policy_type;
   policy_type policy(0, work_count);
@@ -525,33 +493,21 @@ parallel_reduce(const size_t& work_count, const FunctorType& functor,
 template <Kokkos::ExecutionPolicy PolicyType, class FunctorType>
 inline void parallel_reduce(const std::string& label, const PolicyType& policy,
                             const FunctorType& functor) {
-  Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
-      Impl::Message::Message<Impl::Message::Type::CalledBeforeInit>(
-          "parallel_reduce", Impl::Message::toString(policy), label),
-      Impl::Message::Message<Impl::Message::Type::CalledAfterFini>(
-          "parallel_reduce", Impl::Message::toString(policy), label));
+  Impl::check_parallel_precondition("parallel_reduce", policy, label);
   Impl::parallel_reduce_dispatch(Impl::WithLabel{label}, policy, functor);
 }
 
 template <Kokkos::ExecutionPolicy PolicyType, class FunctorType>
 inline void parallel_reduce(const PolicyType& policy,
                             const FunctorType& functor) {
-  Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
-      Impl::Message::Message<Impl::Message::Type::CalledBeforeInit>(
-          "parallel_reduce", Impl::Message::toString(policy)),
-      Impl::Message::Message<Impl::Message::Type::CalledAfterFini>(
-          "parallel_reduce", Impl::Message::toString(policy)));
+  Impl::check_parallel_precondition("parallel_reduce", policy);
   Impl::parallel_reduce_dispatch(Impl::NoLabel{}, policy, functor);
 }
 
 template <class FunctorType>
 inline void parallel_reduce(const std::string& label, const size_t& work_count,
                             const FunctorType& functor) {
-  Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
-      Impl::Message::Message<Impl::Message::Type::CalledBeforeInit>(
-          "parallel_reduce", Impl::Message::toString(work_count), label),
-      Impl::Message::Message<Impl::Message::Type::CalledAfterFini>(
-          "parallel_reduce", Impl::Message::toString(work_count), label));
+  Impl::check_parallel_precondition("parallel_reduce", work_count, label);
   using policy_type =
       typename Impl::ParallelReducePolicyType<size_t, FunctorType>::policy_type;
   policy_type policy(0, work_count);
@@ -561,11 +517,7 @@ inline void parallel_reduce(const std::string& label, const size_t& work_count,
 template <class FunctorType>
 inline void parallel_reduce(const size_t& work_count,
                             const FunctorType& functor) {
-  Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
-      Impl::Message::Message<Impl::Message::Type::CalledBeforeInit>(
-          "parallel_reduce", Impl::Message::toString(work_count)),
-      Impl::Message::Message<Impl::Message::Type::CalledAfterFini>(
-          "parallel_reduce", Impl::Message::toString(work_count)));
+  Impl::check_parallel_precondition("parallel_reduce", work_count);
   using policy_type =
       typename Impl::ParallelReducePolicyType<size_t, FunctorType>::policy_type;
   policy_type policy(0, work_count);
