@@ -80,22 +80,6 @@ auto allocate_with_sequential_host_init_if_possible(
         std::forward<Args>(args)...);
 }
 
-// FIXME_SYCL This forces compare and swap to be used for the store as a simple
-// store is not visible to other threads with SYCL
-#ifdef KOKKOS_ENABLE_SYCL
-template <typename T>
-KOKKOS_FORCEINLINE_FUNCTION void store_workaround(T *const ref, T value) {
-  KOKKOS_IF_ON_HOST(
-      (desul::Impl::host_atomic_fetch_oper(
-           desul::Impl::_store_fetch_operator<T, const T>(), ref, value,
-           desul::MemoryOrderRelaxed(), desul::MemoryScopeDevice());));
-  KOKKOS_IF_ON_DEVICE(
-      (desul::Impl::device_atomic_fetch_oper(
-           desul::Impl::_store_fetch_operator<T, const T>(), ref, value,
-           desul::MemoryOrderRelaxed(), desul::MemoryScopeDevice());))
-}
-#endif
-
 }  // namespace Impl
 
 enum : unsigned { UnorderedMapInvalidIndex = ~0u };
@@ -640,21 +624,20 @@ class UnorderedMap {
     while (not_done) {
       // Continue searching the unordered list for this key,
       // list will only be appended during insert phase.
-      // Need volatile_load as other threads may be appending.
+      // Acquire the link before accessing the entry it publishes.
 
-      size_type curr = volatile_load(curr_ptr);
+      size_type curr = Impl::atomic_load(curr_ptr, desul::MemoryOrderAcquire());
 
       KOKKOS_IMPL_NONTEMPORAL_PREFETCH_LOAD(
           &m_keys[curr != invalid_index ? curr : 0]);
 #if defined(__MIC__)
 #pragma noprefetch
 #endif
-      while (curr != invalid_index &&
-             !m_equal_to(volatile_load(&m_keys[curr]), k)) {
+      while (curr != invalid_index && !m_equal_to(m_keys[curr], k)) {
         result.increment_list_position();
         index_hint = curr;
         curr_ptr   = &m_next_index[curr];
-        curr       = volatile_load(curr_ptr);
+        curr       = Impl::atomic_load(curr_ptr, desul::MemoryOrderAcquire());
         KOKKOS_IMPL_NONTEMPORAL_PREFETCH_LOAD(
             &m_keys[curr != invalid_index ? curr : 0]);
       }
@@ -697,26 +680,12 @@ class UnorderedMap {
             new_index = index_hint;
             // Set key and value
             KOKKOS_IMPL_NONTEMPORAL_PREFETCH_STORE(&m_keys[new_index]);
-// FIXME_SYCL replacement for memory_fence
-#ifdef KOKKOS_ENABLE_SYCL
-            Impl::store_workaround(&m_keys[new_index], k);
-#else
             m_keys[new_index] = k;
-#endif
 
             if constexpr (!is_set) {
               KOKKOS_IMPL_NONTEMPORAL_PREFETCH_STORE(&m_values[new_index]);
-#ifdef KOKKOS_ENABLE_SYCL
-              Impl::store_workaround(&m_values[new_index], v);
-#else
               m_values[new_index] = v;
-#endif
             }
-
-#ifndef KOKKOS_ENABLE_SYCL
-            // Do not proceed until key and value are updated in global memory
-            memory_fence();
-#endif
           }
         } else if (failed_insert_ref) {
           not_done = false;
@@ -725,10 +694,11 @@ class UnorderedMap {
         // Attempt to append claimed entry into the list.
         // Another thread may also be trying to append the same list so protect
         // with atomic.
+        size_type expected = invalid_index;
         if (new_index != invalid_index &&
-            curr == atomic_compare_exchange(
-                        curr_ptr, static_cast<size_type>(invalid_index),
-                        new_index)) {
+            Impl::atomic_compare_exchange_strong(curr_ptr, expected, new_index,
+                                                 desul::MemoryOrderRelease(),
+                                                 desul::MemoryOrderRelaxed())) {
           // Succeeded in appending
           result.set_success(new_index);
           not_done = false;
