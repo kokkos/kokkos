@@ -3571,7 +3571,7 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
           svld1_gather_index(svptrue_b64(), Impl::Ranges::data(in), idx)));
     })
 
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM_WITH_MASK(
+KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_MASKED_GATHER_FROM(
     double, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>, {
       vls_int64_t idx = static_cast<vls_int64_t>(
           basic_simd<std::int64_t,
@@ -3579,14 +3579,6 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM_WITH_MASK(
       return V(static_cast<vls_float64_t>(svld1_gather_index(
           static_cast<vls_bool_t>(mask), Impl::Ranges::data(in), idx)));
     })
-
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_PARTIAL_GATHER_FROM(
-    double, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>,
-    { return unchecked_gather_from<V>(in, indices, flag); })
-
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_PARTIAL_GATHER_FROM_WITH_MASK(
-    double, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>,
-    { return unchecked_gather_from<V>(in, mask, indices, flag); })
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_SCATTER_TO(
     double, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>, {
@@ -3597,7 +3589,7 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_SCATTER_TO(
                           static_cast<vls_float64_t>(v));
     })
 
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_SCATTER_TO_WITH_MASK(
+KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_MASKED_SCATTER_TO(
     double, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>, {
       vls_int64_t idx = static_cast<vls_int64_t>(
           basic_simd<std::int64_t,
@@ -3606,14 +3598,6 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_SCATTER_TO_WITH_MASK(
                           Impl::Ranges::data(out), idx,
                           static_cast<vls_float64_t>(v));
     })
-
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_PARTIAL_SCATTER_TO(
-    double, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>,
-    { unchecked_scatter_to<V>(v, out, indices, flag); })
-
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_PARTIAL_SCATTER_TO_WITH_MASK(
-    double, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>,
-    { unchecked_scatter_to<V>(v, out, mask, indices, flag); })
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
     float, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>, {
@@ -3624,7 +3608,7 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
           svld1_gather_index(svptrue_b32(), Impl::Ranges::data(in), idx)));
     })
 
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM_WITH_MASK(
+KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_MASKED_GATHER_FROM(
     float, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>, {
       vls_int32_t idx = static_cast<vls_int32_t>(
           basic_simd<std::int32_t,
@@ -3632,14 +3616,6 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM_WITH_MASK(
       return V(static_cast<vls_float32_t>(svld1_gather_index(
           static_cast<vls_bool_t>(mask), Impl::Ranges::data(in), idx)));
     })
-
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_PARTIAL_GATHER_FROM(
-    float, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>,
-    { return unchecked_gather_from<V>(in, indices, flag); })
-
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_PARTIAL_GATHER_FROM_WITH_MASK(
-    float, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>,
-    { return unchecked_gather_from<V>(in, mask, indices, flag); })
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_SCATTER_TO(
     float, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>, {
@@ -3650,7 +3626,7 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_SCATTER_TO(
                           static_cast<vls_float32_t>(v));
     })
 
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_SCATTER_TO_WITH_MASK(
+KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_MASKED_SCATTER_TO(
     float, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>, {
       vls_int32_t idx = static_cast<vls_int32_t>(
           basic_simd<std::int32_t,
@@ -3659,14 +3635,6 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_SCATTER_TO_WITH_MASK(
                           Impl::Ranges::data(out), idx,
                           static_cast<vls_float32_t>(v));
     })
-
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_PARTIAL_SCATTER_TO(
-    float, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>,
-    { unchecked_scatter_to<V>(v, out, indices, flag); })
-
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_PARTIAL_SCATTER_TO_WITH_MASK(
-    float, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>,
-    { unchecked_scatter_to<V>(v, out, mask, indices, flag); })
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
     std::int32_t, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>, {
@@ -3677,7 +3645,7 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
           svld1_gather_index(svptrue_b32(), Impl::Ranges::data(in), idx)));
     })
 
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM_WITH_MASK(
+KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_MASKED_GATHER_FROM(
     std::int32_t, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>, {
       vls_int32_t idx = static_cast<vls_int32_t>(
           basic_simd<std::int32_t,
@@ -3685,14 +3653,6 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM_WITH_MASK(
       return V(static_cast<vls_int32_t>(svld1_gather_index(
           static_cast<vls_bool_t>(mask), Impl::Ranges::data(in), idx)));
     })
-
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_PARTIAL_GATHER_FROM(
-    std::int32_t, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>,
-    { return unchecked_gather_from<V>(in, indices, flag); })
-
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_PARTIAL_GATHER_FROM_WITH_MASK(
-    std::int32_t, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>,
-    { return unchecked_gather_from<V>(in, mask, indices, flag); })
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_SCATTER_TO(
     std::int32_t, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>, {
@@ -3703,7 +3663,7 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_SCATTER_TO(
                           static_cast<vls_int32_t>(v));
     })
 
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_SCATTER_TO_WITH_MASK(
+KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_MASKED_SCATTER_TO(
     std::int32_t, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>, {
       vls_int32_t idx = static_cast<vls_int32_t>(
           basic_simd<std::int32_t,
@@ -3712,14 +3672,6 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_SCATTER_TO_WITH_MASK(
                           Impl::Ranges::data(out), idx,
                           static_cast<vls_int32_t>(v));
     })
-
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_PARTIAL_SCATTER_TO(
-    std::int32_t, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>,
-    { unchecked_scatter_to<V>(v, out, indices, flag); })
-
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_PARTIAL_SCATTER_TO_WITH_MASK(
-    std::int32_t, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>,
-    { unchecked_scatter_to<V>(v, out, mask, indices, flag); })
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
     std::uint32_t, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>, {
@@ -3730,7 +3682,7 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
           svld1_gather_index(svptrue_b32(), Impl::Ranges::data(in), idx)));
     })
 
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM_WITH_MASK(
+KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_MASKED_GATHER_FROM(
     std::uint32_t, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>, {
       vls_int32_t idx = static_cast<vls_int32_t>(
           basic_simd<std::int32_t,
@@ -3738,14 +3690,6 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM_WITH_MASK(
       return V(static_cast<vls_uint32_t>(svld1_gather_index(
           static_cast<vls_bool_t>(mask), Impl::Ranges::data(in), idx)));
     })
-
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_PARTIAL_GATHER_FROM(
-    std::uint32_t, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>,
-    { return unchecked_gather_from<V>(in, indices, flag); })
-
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_PARTIAL_GATHER_FROM_WITH_MASK(
-    std::uint32_t, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>,
-    { return unchecked_gather_from<V>(in, mask, indices, flag); })
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_SCATTER_TO(
     std::uint32_t, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>, {
@@ -3756,7 +3700,7 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_SCATTER_TO(
                           static_cast<vls_uint32_t>(v));
     })
 
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_SCATTER_TO_WITH_MASK(
+KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_MASKED_SCATTER_TO(
     std::uint32_t, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>, {
       vls_int32_t idx = static_cast<vls_int32_t>(
           basic_simd<std::int32_t,
@@ -3765,14 +3709,6 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_SCATTER_TO_WITH_MASK(
                           Impl::Ranges::data(out), idx,
                           static_cast<vls_uint32_t>(v));
     })
-
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_PARTIAL_SCATTER_TO(
-    std::uint32_t, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>,
-    { unchecked_scatter_to<V>(v, out, indices, flag); })
-
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_PARTIAL_SCATTER_TO_WITH_MASK(
-    std::uint32_t, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>,
-    { unchecked_scatter_to<V>(v, out, mask, indices, flag); })
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
     std::int64_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>, {
@@ -3783,7 +3719,7 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
           svld1_gather_index(svptrue_b64(), Impl::Ranges::data(in), idx)));
     })
 
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM_WITH_MASK(
+KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_MASKED_GATHER_FROM(
     std::int64_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>, {
       vls_int64_t idx = static_cast<vls_int64_t>(
           basic_simd<std::int64_t,
@@ -3791,14 +3727,6 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM_WITH_MASK(
       return V(static_cast<vls_int64_t>(svld1_gather_index(
           static_cast<vls_bool_t>(mask), Impl::Ranges::data(in), idx)));
     })
-
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_PARTIAL_GATHER_FROM(
-    std::int64_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>,
-    { return unchecked_gather_from<V>(in, indices, flag); })
-
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_PARTIAL_GATHER_FROM_WITH_MASK(
-    std::int64_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>,
-    { return unchecked_gather_from<V>(in, mask, indices, flag); })
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_SCATTER_TO(
     std::int64_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>, {
@@ -3809,7 +3737,7 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_SCATTER_TO(
                           static_cast<vls_int64_t>(v));
     })
 
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_SCATTER_TO_WITH_MASK(
+KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_MASKED_SCATTER_TO(
     std::int64_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>, {
       vls_int64_t idx = static_cast<vls_int64_t>(
           basic_simd<std::int64_t,
@@ -3818,14 +3746,6 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_SCATTER_TO_WITH_MASK(
                           Impl::Ranges::data(out), idx,
                           static_cast<vls_int64_t>(v));
     })
-
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_PARTIAL_SCATTER_TO(
-    std::int64_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>,
-    { unchecked_scatter_to<V>(v, out, indices, flag); })
-
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_PARTIAL_SCATTER_TO_WITH_MASK(
-    std::int64_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>,
-    { unchecked_scatter_to<V>(v, out, mask, indices, flag); })
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
     std::uint64_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>, {
@@ -3836,7 +3756,7 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
           svld1_gather_index(svptrue_b64(), Impl::Ranges::data(in), idx)));
     })
 
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM_WITH_MASK(
+KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_MASKED_GATHER_FROM(
     std::uint64_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>, {
       vls_uint64_t idx = static_cast<vls_uint64_t>(
           basic_simd<std::uint64_t,
@@ -3844,14 +3764,6 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM_WITH_MASK(
       return V(static_cast<vls_uint64_t>(svld1_gather_index(
           static_cast<vls_bool_t>(mask), Impl::Ranges::data(in), idx)));
     })
-
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_PARTIAL_GATHER_FROM(
-    std::uint64_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>,
-    { return unchecked_gather_from<V>(in, indices, flag); })
-
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_PARTIAL_GATHER_FROM_WITH_MASK(
-    std::uint64_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>,
-    { return unchecked_gather_from<V>(in, mask, indices, flag); })
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_SCATTER_TO(
     std::uint64_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>, {
@@ -3862,7 +3774,7 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_SCATTER_TO(
                           static_cast<vls_uint64_t>(v));
     })
 
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_SCATTER_TO_WITH_MASK(
+KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_MASKED_SCATTER_TO(
     std::uint64_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>, {
       vls_uint64_t idx = static_cast<vls_uint64_t>(
           basic_simd<std::uint64_t,
@@ -3871,14 +3783,6 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_SCATTER_TO_WITH_MASK(
                           Impl::Ranges::data(out), idx,
                           static_cast<vls_uint64_t>(v));
     })
-
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_PARTIAL_SCATTER_TO(
-    std::uint64_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>,
-    { unchecked_scatter_to<V>(v, out, indices, flag); })
-
-KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_PARTIAL_SCATTER_TO_WITH_MASK(
-    std::uint64_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>,
-    { unchecked_scatter_to<V>(v, out, mask, indices, flag); })
 
 }  // namespace Experimental
 }  // namespace Kokkos
