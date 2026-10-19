@@ -146,6 +146,7 @@
   using ::Kokkos::Experimental::Impl::device_abi_set;              \
   using ::Kokkos::Experimental::Impl::host_abi_set;                \
   using ::Kokkos::Experimental::Impl::Identity;                    \
+  using ::Kokkos::Experimental::Impl::is_index_in_range;           \
   using ::Kokkos::Experimental::Impl::simd_size_t;                 \
   }                                                                \
   }
