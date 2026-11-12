@@ -717,9 +717,24 @@ Kokkos::View<T*, Space> make_case_view(const T (&x)[N]) {
   return v;
 }
 
+// clang-tidy-15 segfaults inferring CUDA target for implicit special members
+// with View members. Keep the workaround scoped to that analyzer pass.
+#if defined(__clang_analyzer__) && defined(__clang_major__) && \
+    (__clang_major__ == 15)
+#define TEST_MATH_FUNCTION_CLANG_TIDY_15_SPECIAL_MEMBERS(TYPE)      \
+  KOKKOS_DEFAULTED_FUNCTION TYPE(const TYPE&)            = default; \
+  KOKKOS_DEFAULTED_FUNCTION TYPE(TYPE&&)                 = default; \
+  KOKKOS_DEFAULTED_FUNCTION TYPE& operator=(const TYPE&) = default; \
+  KOKKOS_DEFAULTED_FUNCTION TYPE& operator=(TYPE&&)      = default; \
+  KOKKOS_DEFAULTED_FUNCTION ~TYPE()                      = default;
+#else
+#define TEST_MATH_FUNCTION_CLANG_TIDY_15_SPECIAL_MEMBERS(TYPE)
+#endif
+
 template <class Space, class Func, class Arg, std::size_t N,
           class Ret = math_unary_function_return_type_t<Arg>>
 struct TestMathUnaryFunction : KokkosTest::FloatingPointComparison {
+  TEST_MATH_FUNCTION_CLANG_TIDY_15_SPECIAL_MEMBERS(TestMathUnaryFunction)
   Kokkos::View<Arg*, Space> val_;
   Kokkos::View<Ret*, Space> res_;
   TestMathUnaryFunction(const Arg (&val)[N])
@@ -783,6 +798,7 @@ void do_test_half_math_unary_function(const Arg (&x)[N]) {
 
 template <class Space, class Func, class Arg, std::size_t N>
 struct TestIntMathUnaryFunction : KokkosTest::IntegerComparison {
+  TEST_MATH_FUNCTION_CLANG_TIDY_15_SPECIAL_MEMBERS(TestIntMathUnaryFunction)
   Kokkos::View<Arg*, Space> val_;
   Kokkos::View<int*, Space> res_;
   TestIntMathUnaryFunction(const Arg (&val)[N])
@@ -848,6 +864,7 @@ void do_test_int_half_math_unary_function(const Arg (&x)[N]) {
 template <class Space, class Func, class Arg1, class Arg2, std::size_t N,
           class Ret = math_binary_function_return_type_t<Arg1, Arg2>>
 struct TestMathBinaryFunction : KokkosTest::FloatingPointComparison {
+  TEST_MATH_FUNCTION_CLANG_TIDY_15_SPECIAL_MEMBERS(TestMathBinaryFunction)
   Kokkos::View<Arg1*, Space> val1_;
   Kokkos::View<Arg2*, Space> val2_;
   Kokkos::View<Ret*, Space> res_;
@@ -889,6 +906,7 @@ void do_test_math_binary_function(const Arg1 (&arg1)[N],
 template <class Space, class Func, class Arg1, class Arg2, std::size_t N,
           class Ret = math_unary_function_return_type_t<Arg1>>
 struct TestMathBinaryIntFunction : KokkosTest::FloatingPointComparison {
+  TEST_MATH_FUNCTION_CLANG_TIDY_15_SPECIAL_MEMBERS(TestMathBinaryIntFunction)
   Kokkos::View<Arg1*, Space> val1_;
   Kokkos::View<Arg2*, Space> val2_;
   Kokkos::View<Ret*, Space> res_;
@@ -930,6 +948,7 @@ void do_test_math_binary_int_function(const Arg1 (&arg1)[N],
 template <class Space, class Func, class Arg, std::size_t N,
           class Ret = math_unary_function_return_type_t<Arg>>
 struct TestMathBinaryPtrFunction : KokkosTest::FloatingPointComparison {
+  TEST_MATH_FUNCTION_CLANG_TIDY_15_SPECIAL_MEMBERS(TestMathBinaryPtrFunction)
   Kokkos::View<Arg*, Space> val_;
   Kokkos::View<Ret*, Space> res_frac_;
   Kokkos::View<Ret*, Space> res_int_;
@@ -978,6 +997,7 @@ void do_test_math_binary_ptr_function(const Arg (&x)[N]) {
 
 template <class Space, class Func, class Arg1, class Arg2, std::size_t N>
 struct TestMathBinaryPredicate {
+  TEST_MATH_FUNCTION_CLANG_TIDY_15_SPECIAL_MEMBERS(TestMathBinaryPredicate)
   Kokkos::View<Arg1*, Space> val1_;
   Kokkos::View<Arg2*, Space> val2_;
   Kokkos::View<bool*, Space> res_;
@@ -1019,6 +1039,7 @@ void do_test_math_binary_predicate(const Arg1 (&arg1)[N],
 template <class Space, class Func, class Arg, std::size_t N,
           class Ret = math_unary_function_return_type_t<Arg>>
 struct TestMathBinaryIntPtrFunction : KokkosTest::FloatingPointComparison {
+  TEST_MATH_FUNCTION_CLANG_TIDY_15_SPECIAL_MEMBERS(TestMathBinaryIntPtrFunction)
   Kokkos::View<Arg*, Space> val_;
   Kokkos::View<int*, Space> res1_;
   Kokkos::View<Ret*, Space> res2_;
@@ -1069,6 +1090,8 @@ void do_test_math_binary_int_ptr_function(const Arg (&x)[N]) {
 template <class Space, class Func, class Arg1, class Arg2, std::size_t N,
           class Ret = math_binary_function_return_type_t<Arg1, Arg2>>
 struct TestMathTernaryIntPtrFunction : KokkosTest::FloatingPointComparison {
+  TEST_MATH_FUNCTION_CLANG_TIDY_15_SPECIAL_MEMBERS(
+      TestMathTernaryIntPtrFunction)
   Kokkos::View<Arg1*, Space> val1_;
   Kokkos::View<Arg2*, Space> val2_;
   Kokkos::View<int*, Space> val_;
@@ -1118,6 +1141,7 @@ template <class Space, class Func, class Arg1, class Arg2, class Arg3,
           std::size_t N,
           class Ret = math_ternary_function_return_type_t<Arg1, Arg2, Arg3>>
 struct TestMathTernaryFunction : KokkosTest::FloatingPointComparison {
+  TEST_MATH_FUNCTION_CLANG_TIDY_15_SPECIAL_MEMBERS(TestMathTernaryFunction)
   Kokkos::View<Arg1*, Space> val1_;
   Kokkos::View<Arg2*, Space> val2_;
   Kokkos::View<Arg3*, Space> val3_;
@@ -1164,6 +1188,8 @@ void do_test_math_ternary_function(const Arg1 (&arg1)[N], const Arg2 (&arg2)[N],
                                                                  arg3),
        0)...};
 }
+
+#undef TEST_MATH_FUNCTION_CLANG_TIDY_15_SPECIAL_MEMBERS
 
 #ifndef KOKKOS_MATHEMATICAL_FUNCTIONS_SKIP_1
 
