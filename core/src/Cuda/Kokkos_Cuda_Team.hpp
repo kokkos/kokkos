@@ -129,6 +129,46 @@ void cuda_team_vector_barrier() {
   KOKKOS_IF_ON_DEVICE((cuda_team_vector_barrier(blockDim.x);))
 }
 
+/// \brief Reduce value across the vector lanes of the calling team thread;
+///        every lane receives the result.
+///
+/// vector_length is blockDim.x or a CudaStaticVectorLength. Same layout and
+/// power-of-two requirements as cuda_team_vector_mask.
+template <class VectorLength, class WrappedReducerType>
+KOKKOS_INLINE_FUNCTION void cuda_vector_reduce(
+    VectorLength vector_length, WrappedReducerType const& wrapped_reducer,
+    typename WrappedReducerType::value_type& value) {
+  (void)vector_length;
+  (void)wrapped_reducer;
+  (void)value;
+
+  KOKKOS_IF_ON_DEVICE(
+      (if constexpr (!cuda_vector_length_is_one_v<VectorLength>) {
+        if (vector_length == 1u) return;
+
+        // Intra vector lane shuffle reduction:
+        typename WrappedReducerType::value_type tmp(value);
+        typename WrappedReducerType::value_type tmp2 = tmp;
+
+        unsigned mask = cuda_team_vector_mask(vector_length, threadIdx.y);
+
+        for (int i = vector_length; (i >>= 1);) {
+          in_place_shfl_down(tmp2, tmp, i, vector_length, mask);
+          if ((int)threadIdx.x < i) {
+            wrapped_reducer.join(&tmp, &tmp2);
+          }
+        }
+
+        // Broadcast from root lane to all other lanes.
+        // Cannot use "butterfly" algorithm to avoid the broadcast
+        // because floating point summation is not associative
+        // and thus different threads could have different results.
+
+        in_place_shfl(tmp2, tmp, 0, vector_length, mask);
+        value = tmp2;
+      }))
+}
+
 /**\brief  Team member_type passed to the TeamPolicy closure.
  *
  *  Cuda thread blocks for team closures are dimensioned as:
@@ -353,28 +393,7 @@ class CudaTeamMember {
     (void)value;
 
     KOKKOS_IF_ON_DEVICE(
-        (if (blockDim.x == 1) return;
-
-         // Intra vector lane shuffle reduction:
-         typename WrappedReducerType::value_type tmp(value);
-         typename WrappedReducerType::value_type tmp2 = tmp;
-
-         unsigned mask = Impl::cuda_team_vector_mask(blockDim.x, threadIdx.y);
-
-         for (int i = blockDim.x; (i >>= 1);) {
-           Impl::in_place_shfl_down(tmp2, tmp, i, blockDim.x, mask);
-           if ((int)threadIdx.x < i) {
-             wrapped_reducer.join(&tmp, &tmp2);
-           }
-         }
-
-         // Broadcast from root lane to all other lanes.
-         // Cannot use "butterfly" algorithm to avoid the broadcast
-         // because floating point summation is not associative
-         // and thus different threads could have different results.
-
-         Impl::in_place_shfl(tmp2, tmp, 0, blockDim.x, mask);
-         value = tmp2;))
+        (Impl::cuda_vector_reduce(blockDim.x, wrapped_reducer, value);))
   }
 
   //----------------------------------------
@@ -843,31 +862,112 @@ KOKKOS_INLINE_FUNCTION void parallel_for(
  *  The identity value for the += operator is assumed to be the default
  *  constructed value.
  */
+namespace Impl {
+
+/// \brief Accumulate closure(i, value) over the calling lane's share of
+///        [start, end), then reduce across the vector lanes; every lane
+///        receives the result. vector_length is blockDim.x or a
+///        CudaStaticVectorLength.
+template <class VectorLength, typename iType, class Closure,
+          class WrappedReducerType>
+KOKKOS_INLINE_FUNCTION void cuda_thread_vector_reduce(
+    VectorLength vector_length, iType start, iType end, Closure const& closure,
+    WrappedReducerType const& wrapped_reducer,
+    typename WrappedReducerType::value_type& value) {
+  (void)vector_length;
+  (void)start;
+  (void)end;
+  (void)closure;
+  KOKKOS_IF_ON_DEVICE((
+      wrapped_reducer.init(&value);
+
+      if constexpr (cuda_vector_length_is_one_v<VectorLength>) {
+        for (iType i = start; i < end; ++i) {
+          closure(i, value);
+        }
+      } else {
+        for (iType i = start + threadIdx.x; i < end; i += vector_length) {
+          closure(i, value);
+        }
+      }
+
+      cuda_vector_reduce(vector_length, wrapped_reducer, value);))
+}
+
+template <class VectorLength, typename iType, class Closure, class ReducerType>
+KOKKOS_INLINE_FUNCTION void cuda_thread_vector_reduce_into_reducer(
+    VectorLength vector_length, iType start, iType end, Closure const& closure,
+    ReducerType const& reducer) {
+  (void)vector_length;
+  (void)start;
+  (void)end;
+  (void)closure;
+  (void)reducer;
+  KOKKOS_IF_ON_DEVICE(
+      (using value_type            = typename ReducerType::value_type;
+       using functor_analysis_type = typename Impl::FunctorAnalysis<
+           Impl::FunctorPatternInterface::REDUCE,
+           TeamPolicy<typename Impl::CudaTeamMember::execution_space>,
+           ReducerType, value_type>;
+       using wrapped_reducer_type = typename functor_analysis_type::Reducer;
+
+       wrapped_reducer_type wrapped_reducer(reducer); value_type value;
+       cuda_thread_vector_reduce(vector_length, start, end, closure,
+                                 wrapped_reducer, value);
+       wrapped_reducer.final(&value); reducer.reference() = value;))
+}
+
+template <class VectorLength, typename iType, class Closure, typename ValueType>
+KOKKOS_INLINE_FUNCTION void cuda_thread_vector_reduce_into_value(
+    VectorLength vector_length, iType start, iType end, Closure const& closure,
+    ValueType& result) {
+  (void)vector_length;
+  (void)start;
+  (void)end;
+  (void)closure;
+  (void)result;
+  KOKKOS_IF_ON_DEVICE(
+      (using functor_analysis_type = typename Impl::FunctorAnalysis<
+           Impl::FunctorPatternInterface::REDUCE,
+           TeamPolicy<typename Impl::CudaTeamMember::execution_space>, Closure,
+           ValueType>;
+       using wrapped_reducer_type = typename functor_analysis_type::Reducer;
+       using value_type           = typename wrapped_reducer_type::value_type;
+
+       wrapped_reducer_type wrapped_reducer(closure); value_type value;
+       cuda_thread_vector_reduce(vector_length, start, end, closure,
+                                 wrapped_reducer, value);
+       wrapped_reducer.final(&value); result = value;))
+}
+
+}  // namespace Impl
+
 template <typename iType, class Closure, class ReducerType>
 KOKKOS_INLINE_FUNCTION std::enable_if_t<is_reducer<ReducerType>::value>
 parallel_reduce(Impl::ThreadVectorRangeBoundariesStruct<
                     iType, Impl::CudaTeamMember> const& loop_boundaries,
                 Closure const& closure, ReducerType const& reducer) {
-  KOKKOS_IF_ON_DEVICE((
+  KOKKOS_IF_ON_DEVICE((Impl::cuda_thread_vector_reduce_into_reducer(
+                           blockDim.x, loop_boundaries.start,
+                           loop_boundaries.end, closure, reducer);))
+  // Avoid bogus warning about reducer value being uninitialized with combined
+  // reducers
+  KOKKOS_IF_ON_HOST(((void)loop_boundaries; (void)closure;
+                     reducer.init(reducer.reference());
+                     Kokkos::abort("Should only run on the device!");));
+}
 
-      using value_type            = typename ReducerType::value_type;
-      using functor_analysis_type = typename Impl::FunctorAnalysis<
-          Impl::FunctorPatternInterface::REDUCE,
-          TeamPolicy<typename Impl::CudaTeamMember::execution_space>,
-          ReducerType, value_type>;
-      using wrapped_reducer_type = typename functor_analysis_type::Reducer;
-
-      wrapped_reducer_type wrapped_reducer(reducer); value_type value;
-      wrapped_reducer.init(&value);
-
-      for (iType i = loop_boundaries.start + threadIdx.x;
-           i < loop_boundaries.end; i += blockDim.x) { closure(i, value); }
-
-      Impl::CudaTeamMember::impl_vector_reduce(wrapped_reducer, value);
-
-      wrapped_reducer.final(&value); reducer.reference() = value;
-
-      ))
+template <typename iType, int VectorLength, class Closure, class ReducerType>
+KOKKOS_INLINE_FUNCTION std::enable_if_t<is_reducer<ReducerType>::value>
+parallel_reduce(
+    Impl::ThreadVectorRangeBoundariesStruct<
+        iType, Impl::CudaStaticVectorTeamMember<VectorLength>> const&
+        loop_boundaries,
+    Closure const& closure, ReducerType const& reducer) {
+  KOKKOS_IF_ON_DEVICE(
+      (Impl::cuda_thread_vector_reduce_into_reducer(
+           Impl::CudaStaticVectorLength<VectorLength>{}, loop_boundaries.start,
+           loop_boundaries.end, closure, reducer);))
   // Avoid bogus warning about reducer value being uninitialized with combined
   // reducers
   KOKKOS_IF_ON_HOST(((void)loop_boundaries; (void)closure;
@@ -894,26 +994,25 @@ parallel_reduce(Impl::ThreadVectorRangeBoundariesStruct<
   (void)loop_boundaries;
   (void)closure;
   (void)result;
+  KOKKOS_IF_ON_DEVICE((Impl::cuda_thread_vector_reduce_into_value(
+                           blockDim.x, loop_boundaries.start,
+                           loop_boundaries.end, closure, result);))
+}
 
-  KOKKOS_IF_ON_DEVICE((
-
-      using functor_analysis_type = typename Impl::FunctorAnalysis<
-          Impl::FunctorPatternInterface::REDUCE,
-          TeamPolicy<typename Impl::CudaTeamMember::execution_space>, Closure,
-          ValueType>;
-      using wrapped_reducer_type = typename functor_analysis_type::Reducer;
-      using value_type           = typename wrapped_reducer_type::value_type;
-
-      wrapped_reducer_type wrapped_reducer(closure); value_type value;
-      wrapped_reducer.init(&value);
-
-      for (iType i = loop_boundaries.start + threadIdx.x;
-           i < loop_boundaries.end; i += blockDim.x) { closure(i, value); }
-
-      Impl::CudaTeamMember::impl_vector_reduce(wrapped_reducer, value);
-      wrapped_reducer.final(&value); result = value;
-
-      ))
+template <typename iType, int VectorLength, class Closure, typename ValueType>
+KOKKOS_INLINE_FUNCTION std::enable_if_t<!is_reducer<ValueType>::value>
+parallel_reduce(
+    Impl::ThreadVectorRangeBoundariesStruct<
+        iType, Impl::CudaStaticVectorTeamMember<VectorLength>> const&
+        loop_boundaries,
+    Closure const& closure, ValueType& result) {
+  (void)loop_boundaries;
+  (void)closure;
+  (void)result;
+  KOKKOS_IF_ON_DEVICE(
+      (Impl::cuda_thread_vector_reduce_into_value(
+           Impl::CudaStaticVectorLength<VectorLength>{}, loop_boundaries.start,
+           loop_boundaries.end, closure, result);))
 }
 
 //----------------------------------------------------------------------------

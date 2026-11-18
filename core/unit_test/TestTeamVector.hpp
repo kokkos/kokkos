@@ -1373,6 +1373,189 @@ TEST(TEST_CATEGORY, team_vector_static_vector_length) {
   VectorOperations::check_vector_operations<
       Kokkos::TeamPolicy<TEST_EXECSPACE, StaticVectorLength<32>>>();
 }
+
+namespace VectorReducers {
+
+// Small integers, so that every sum, minimum, maximum and bit pattern below is
+// exact in each tested type and independent of the order of joins. Sums over
+// up to 69 values in [-1, 1] fit in int8_t; unsigned types wrap identically on
+// every path.
+template <class T>
+KOKKOS_INLINE_FUNCTION T sum_value(int i) {
+  return static_cast<T>(i % 3 - 1);
+}
+template <class T>
+KOKKOS_INLINE_FUNCTION T minmax_value(int i) {
+  return static_cast<T>((i * 37) % 23 - 11);
+}
+template <class T>
+KOKKOS_INLINE_FUNCTION T bit_value(int i) {
+  return static_cast<T>(1 << (i % 7));
+}
+
+// Results computed sequentially
+template <class T>
+struct Expected {
+  using identity = Kokkos::reduction_identity<T>;
+  KOKKOS_INLINE_FUNCTION static T sum(int begin, int end) {
+    T r = identity::sum();
+    for (int i = begin; i < end; ++i) r += sum_value<T>(i);
+    return r;
+  }
+  KOKKOS_INLINE_FUNCTION static T min(int begin, int end) {
+    T r = identity::min();
+    for (int i = begin; i < end; ++i)
+      if (minmax_value<T>(i) < r) r = minmax_value<T>(i);
+    return r;
+  }
+  KOKKOS_INLINE_FUNCTION static T max(int begin, int end) {
+    T r = identity::max();
+    for (int i = begin; i < end; ++i)
+      if (minmax_value<T>(i) > r) r = minmax_value<T>(i);
+    return r;
+  }
+  KOKKOS_INLINE_FUNCTION static T band(int begin, int end) {
+    T r = identity::band();
+    for (int i = begin; i < end; ++i) r &= static_cast<T>(~bit_value<T>(i));
+    return r;
+  }
+  KOKKOS_INLINE_FUNCTION static T bor(int begin, int end) {
+    T r = identity::bor();
+    for (int i = begin; i < end; ++i) r |= bit_value<T>(i);
+    return r;
+  }
+};
+
+// Built-in reducers over ThreadVectorRange. Every vector lane checks its
+// result.
+template <class T, class Policy>
+void check_reducers() {
+  using execution_space = typename Policy::execution_space;
+  using member_t        = typename Policy::member_type;
+
+  constexpr int static_length =
+      Policy::traits::static_vector_length::vector_length;
+  constexpr int vector_length = static_length != 0 ? static_length : 8;
+  if (vector_length > Policy::vector_length_max()) return;
+
+  const int league = 2;
+  const int team_size =
+      std::min(4, Policy(1, 1, vector_length)
+                      .team_size_max(KOKKOS_LAMBDA(const member_t &){},
+                                     Kokkos::ParallelForTag{}));
+
+  for (auto [b, e] : std::initializer_list<std::pair<int, int>>{
+           {0, 0}, {4, 13}, {3, 16}, {1, 70}}) {
+    const int begin = b;
+    const int end   = e;
+    Kokkos::View<int, execution_space> errors("errors");
+
+    Kokkos::parallel_for(
+        Policy(league, team_size, vector_length),
+        KOKKOS_LAMBDA(const member_t &team) {
+          using E    = Expected<T>;
+          auto range = Kokkos::ThreadVectorRange(team, begin, end);
+          auto check = [&](const bool ok) {
+            if (!ok) Kokkos::atomic_add(&errors(), 1);
+          };
+
+          T sum;
+          Kokkos::parallel_reduce(
+              range, [&](const int i, T &v) { v += sum_value<T>(i); }, sum);
+          check(sum == E::sum(begin, end));
+
+          T sum_reducer;
+          Kokkos::parallel_reduce(
+              range, [&](const int i, T &v) { v += sum_value<T>(i); },
+              Kokkos::Sum<T>(sum_reducer));
+          check(sum_reducer == E::sum(begin, end));
+
+          T min;
+          Kokkos::parallel_reduce(
+              range,
+              [&](const int i, T &v) {
+                if (minmax_value<T>(i) < v) v = minmax_value<T>(i);
+              },
+              Kokkos::Min<T>(min));
+          check(min == E::min(begin, end));
+
+          T max;
+          Kokkos::parallel_reduce(
+              range,
+              [&](const int i, T &v) {
+                if (minmax_value<T>(i) > v) v = minmax_value<T>(i);
+              },
+              Kokkos::Max<T>(max));
+          check(max == E::max(begin, end));
+
+          if constexpr (std::is_integral_v<T>) {
+            T band;
+            Kokkos::parallel_reduce(
+                range,
+                [&](const int i, T &v) {
+                  v &= static_cast<T>(~bit_value<T>(i));
+                },
+                Kokkos::BAnd<T>(band));
+            check(band == E::band(begin, end));
+
+            T bor;
+            Kokkos::parallel_reduce(
+                range, [&](const int i, T &v) { v |= bit_value<T>(i); },
+                Kokkos::BOr<T>(bor));
+            check(bor == E::bor(begin, end));
+          }
+
+          T scanned_sum;
+          Kokkos::parallel_scan(
+              range,
+              [&](const int i, T &v, const bool final) {
+                if (final) check(v == E::sum(begin, i));
+                v += sum_value<T>(i);
+              },
+              scanned_sum);
+          check(scanned_sum == E::sum(begin, end));
+
+          T scanned_max;
+          Kokkos::parallel_scan(
+              range,
+              [&](const int i, T &v, const bool final) {
+                if (final) check(v == E::max(begin, i));
+                if (minmax_value<T>(i) > v) v = minmax_value<T>(i);
+              },
+              Kokkos::Max<T>(scanned_max));
+          check(scanned_max == E::max(begin, end));
+        });
+
+    int h_errors = 0;
+    Kokkos::deep_copy(h_errors, errors);
+    ASSERT_EQ(h_errors, 0) << "vector length " << vector_length << ", range ["
+                           << begin << ", " << end << ")";
+  }
+}
+
+template <class T>
+void check_reducers_all_lengths() {
+  using Kokkos::Experimental::StaticVectorLength;
+  check_reducers<T, Kokkos::TeamPolicy<TEST_EXECSPACE>>();
+  check_reducers<T,
+                 Kokkos::TeamPolicy<TEST_EXECSPACE, StaticVectorLength<2>>>();
+  check_reducers<T,
+                 Kokkos::TeamPolicy<TEST_EXECSPACE, StaticVectorLength<8>>>();
+  check_reducers<T,
+                 Kokkos::TeamPolicy<TEST_EXECSPACE, StaticVectorLength<32>>>();
+}
+}  // namespace VectorReducers
+
+TEST(TEST_CATEGORY, team_vector_static_vector_length_reducers) {
+  VectorReducers::check_reducers_all_lengths<std::int8_t>();
+  VectorReducers::check_reducers_all_lengths<std::uint8_t>();
+  VectorReducers::check_reducers_all_lengths<std::int16_t>();
+  VectorReducers::check_reducers_all_lengths<int>();
+  VectorReducers::check_reducers_all_lengths<unsigned>();
+  VectorReducers::check_reducers_all_lengths<long long>();
+  VectorReducers::check_reducers_all_lengths<float>();
+  VectorReducers::check_reducers_all_lengths<double>();
+}
 #endif
 
 }  // namespace Test
