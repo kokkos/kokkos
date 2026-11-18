@@ -472,6 +472,15 @@ struct ThreadVectorRangeBoundariesStruct<iType, CudaTeamMember> {
       : start(arg_begin), end(arg_end) {}
 };
 
+// Operations without an overload for it use the CudaTeamMember range.
+template <typename iType, int VectorLength>
+struct ThreadVectorRangeBoundariesStruct<
+    iType, CudaStaticVectorTeamMember<VectorLength>>
+    : ThreadVectorRangeBoundariesStruct<iType, CudaTeamMember> {
+  using ThreadVectorRangeBoundariesStruct<
+      iType, CudaTeamMember>::ThreadVectorRangeBoundariesStruct;
+};
+
 }  // namespace Impl
 
 template <typename iType>
@@ -524,6 +533,27 @@ ThreadVectorRange(const Impl::CudaTeamMember& thread, iType1 arg_begin,
                   iType2 arg_end) {
   using iType = std::common_type_t<iType1, iType2>;
   return Impl::ThreadVectorRangeBoundariesStruct<iType, Impl::CudaTeamMember>(
+      thread, iType(arg_begin), iType(arg_end));
+}
+
+template <typename iType, int VectorLength>
+KOKKOS_INLINE_FUNCTION Impl::ThreadVectorRangeBoundariesStruct<
+    iType, Impl::CudaStaticVectorTeamMember<VectorLength>>
+ThreadVectorRange(const Impl::CudaStaticVectorTeamMember<VectorLength>& thread,
+                  iType count) {
+  return Impl::ThreadVectorRangeBoundariesStruct<
+      iType, Impl::CudaStaticVectorTeamMember<VectorLength>>(thread, count);
+}
+
+template <typename iType1, typename iType2, int VectorLength>
+KOKKOS_INLINE_FUNCTION Impl::ThreadVectorRangeBoundariesStruct<
+    std::common_type_t<iType1, iType2>,
+    Impl::CudaStaticVectorTeamMember<VectorLength>>
+ThreadVectorRange(const Impl::CudaStaticVectorTeamMember<VectorLength>& thread,
+                  iType1 arg_begin, iType2 arg_end) {
+  using iType = std::common_type_t<iType1, iType2>;
+  return Impl::ThreadVectorRangeBoundariesStruct<
+      iType, Impl::CudaStaticVectorTeamMember<VectorLength>>(
       thread, iType(arg_begin), iType(arg_end));
 }
 
@@ -736,6 +766,39 @@ parallel_reduce(const Impl::TeamVectorRangeBoundariesStruct<
 
 //----------------------------------------------------------------------------
 
+namespace Impl {
+
+/// \brief parallel_for(ThreadVectorRange) over [start, end): lane l runs
+///        l, l + vector_length, ..., then the vector lanes synchronize.
+///        vector_length is blockDim.x or a CudaStaticVectorLength.
+template <class VectorLength, typename iType, class Closure>
+KOKKOS_INLINE_FUNCTION void cuda_thread_vector_for(VectorLength vector_length,
+                                                   iType start, iType end,
+                                                   const Closure& closure) {
+  (void)vector_length;
+  (void)start;
+  (void)end;
+  (void)closure;
+  KOKKOS_IF_ON_DEVICE((
+      if constexpr (cuda_vector_length_is_one_v<VectorLength>) {
+        _Pragma("unroll 1") for (iType i = start; i < end; ++i) { closure(i); }
+      } else {
+        _Pragma("unroll 1") for (iType i = start + threadIdx.x; i < end;
+                                 i += vector_length) {
+          closure(i);
+        }
+
+        // Sync up all the threads that were in the vector
+        // * Everyone in the vector is actually done when the parallel_for
+        //   returns
+        // * Any memory modifications made within the lambda are visible to
+        //   other threads in the warp
+        cuda_team_vector_barrier(vector_length);
+      }))
+}
+
+}  // namespace Impl
+
 /** \brief  Intra-thread vector parallel_for.
  *
  *  Executes closure(iType i) for each i=[0..N)
@@ -749,15 +812,22 @@ KOKKOS_INLINE_FUNCTION void parallel_for(
     const Closure& closure) {
   (void)loop_boundaries;
   (void)closure;
-  KOKKOS_IF_ON_DEVICE((
-      for (iType i = loop_boundaries.start + threadIdx.x;
-           i < loop_boundaries.end; i += blockDim.x) { closure(i); }
+  KOKKOS_IF_ON_DEVICE(
+      (Impl::cuda_thread_vector_for(blockDim.x, loop_boundaries.start,
+                                    loop_boundaries.end, closure);))
+}
 
-      // Sync up all the threads that were in the vector
-      // * Everyone in the vector is actually done when the parallel_for returns
-      // * Any memory modifications made within the lambda are visible to other
-      // threads in the warp
-      Impl::cuda_team_vector_barrier();))
+template <typename iType, int VectorLength, class Closure>
+KOKKOS_INLINE_FUNCTION void parallel_for(
+    const Impl::ThreadVectorRangeBoundariesStruct<
+        iType, Impl::CudaStaticVectorTeamMember<VectorLength>>& loop_boundaries,
+    const Closure& closure) {
+  (void)loop_boundaries;
+  (void)closure;
+  KOKKOS_IF_ON_DEVICE(
+      (Impl::cuda_thread_vector_for(
+           Impl::CudaStaticVectorLength<VectorLength>{}, loop_boundaries.start,
+           loop_boundaries.end, closure);))
 }
 
 //----------------------------------------------------------------------------
