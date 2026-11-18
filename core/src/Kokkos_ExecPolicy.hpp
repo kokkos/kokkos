@@ -658,6 +658,13 @@ class TeamPolicy
   template <class... OtherProperties>
   friend class TeamPolicy;
 
+  // 0 means the vector length is only known at run time
+  static constexpr int static_vector_length =
+      Impl::PolicyTraits<Properties...>::static_vector_length::vector_length;
+  // Vector length used when none is given
+  static constexpr int default_vector_length =
+      static_vector_length != 0 ? static_vector_length : 1;
+
   static int validate_league_size_argument(int league_size) {
     if (league_size < 0) {
       std::stringstream err;
@@ -706,17 +713,17 @@ class TeamPolicy
 
   using execution_policy = TeamPolicy<Properties...>;
 
-  TeamPolicy() : internal_policy(0, AUTO) {}
+  TeamPolicy() : internal_policy(0, AUTO, default_vector_length) {}
 
   /** \brief  Construct policy with the given instance of the execution space */
   TeamPolicy(const typename traits::execution_space& space_, int league_size,
-             int team_size, int vector_length = 1)
+             int team_size, int vector_length = default_vector_length)
       : internal_policy(space_, validate_league_size_argument(league_size),
                         validate_team_size_argument(team_size),
                         validate_vector_length_argument(vector_length)) {}
 
   TeamPolicy(const typename traits::execution_space& space_, int league_size,
-             Kokkos::AUTO_t, int vector_length = 1)
+             Kokkos::AUTO_t, int vector_length = default_vector_length)
       : internal_policy(space_, validate_league_size_argument(league_size),
                         Kokkos::AUTO,
                         validate_vector_length_argument(vector_length)) {}
@@ -732,12 +739,14 @@ class TeamPolicy
 
   /** \brief  Construct policy with the default instance of the execution space
    */
-  TeamPolicy(int league_size, int team_size, int vector_length = 1)
+  TeamPolicy(int league_size, int team_size,
+             int vector_length = default_vector_length)
       : internal_policy(validate_league_size_argument(league_size),
                         validate_team_size_argument(team_size),
                         validate_vector_length_argument(vector_length)) {}
 
-  TeamPolicy(int league_size, Kokkos::AUTO_t, int vector_length = 1)
+  TeamPolicy(int league_size, Kokkos::AUTO_t,
+             int vector_length = default_vector_length)
       : internal_policy(validate_league_size_argument(league_size),
                         Kokkos::AUTO,
                         validate_vector_length_argument(vector_length)) {}

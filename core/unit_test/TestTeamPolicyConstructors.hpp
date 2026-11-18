@@ -179,28 +179,35 @@ TEST(TEST_CATEGORY, team_policy_impl_set_space) {
   ASSERT_EQ(policy_new.league_size(), 42);
 }
 
-// A StaticVectorLength<N> policy runs with vector length N and does not tune
-// it.
+// A StaticVectorLength<N> policy can be constructed in every form on every
+// backend. On Cuda it runs with vector length N and does not tune it.
 TEST(TEST_CATEGORY, team_policy_static_vector_length) {
+  using policy_t =
+      Kokkos::TeamPolicy<TEST_EXECSPACE,
+                         Kokkos::Experimental::StaticVectorLength<4>>;
+
+  if (policy_t::vector_length_max() < 4) {
+    GTEST_SKIP() << "vector length 4 exceeds vector_length_max()";
+  }
+
+  const policy_t policies[] = {
+      policy_t(),
+      policy_t(1, 1),
+      policy_t(1, Kokkos::AUTO),
+      policy_t(1, 1, 4),
+      policy_t(1, Kokkos::AUTO, 4),
+      policy_t(1, 1, Kokkos::AUTO),
+      policy_t(1, Kokkos::AUTO, Kokkos::AUTO),
+  };
+
 #ifdef KOKKOS_ENABLE_CUDA
   if constexpr (std::is_same_v<TEST_EXECSPACE, Kokkos::Cuda>) {
-    using policy_t =
-        Kokkos::TeamPolicy<TEST_EXECSPACE,
-                           Kokkos::Experimental::StaticVectorLength<4>>;
-
-    ASSERT_EQ(policy_t().impl_vector_length(), 4);
-    ASSERT_EQ(policy_t(1, 1, 4).impl_vector_length(), 4);
-    ASSERT_EQ(policy_t(1, Kokkos::AUTO, 4).impl_vector_length(), 4);
-    ASSERT_EQ(policy_t(1, 1, Kokkos::AUTO).impl_vector_length(), 4);
-    ASSERT_EQ(policy_t(1, Kokkos::AUTO, Kokkos::AUTO).impl_vector_length(), 4);
-
-    ASSERT_FALSE(policy_t(1, 1, Kokkos::AUTO).impl_auto_vector_length());
-    ASSERT_FALSE(
-        policy_t(1, Kokkos::AUTO, Kokkos::AUTO).impl_auto_vector_length());
-    return;
+    for (const auto& policy : policies) {
+      ASSERT_EQ(policy.impl_vector_length(), 4);
+      ASSERT_FALSE(policy.impl_auto_vector_length());
+    }
   }
 #endif
-  GTEST_SKIP() << "StaticVectorLength is only honored by Cuda";
 }
 
 TEST(TEST_CATEGORY_DEATH, team_policy_invalid_league_size) {
