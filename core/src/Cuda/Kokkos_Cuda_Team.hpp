@@ -76,24 +76,57 @@ unsigned cuda_team_vector_mask(unsigned vector_length, unsigned vector_index) {
          << ((vector_index * vector_length) & 31u);
 }
 
+/// \brief Vector length known at compile time, for StaticVectorLength.
+///
+/// Vector operations take their vector length either as the run-time value
+/// blockDim.x or as CudaStaticVectorLength<N>, which converts to the same
+/// unsigned value but lets masks, strides, and comparisons fold. (Unlike
+/// std::integral_constant, the conversion is usable in device code.)
+template <int VectorLength>
+struct CudaStaticVectorLength {
+  KOKKOS_FUNCTION constexpr operator unsigned() const { return VectorLength; }
+};
+
+/// True if the vector length is known at compile time to be 1: there is then
+/// nothing to check, synchronize, or broadcast across vector lanes.
+template <class VectorLength>
+inline constexpr bool cuda_vector_length_is_one_v = false;
+
+template <>
+inline constexpr bool cuda_vector_length_is_one_v<CudaStaticVectorLength<1>> =
+    true;
+
 /// \brief Synchronize the vector lanes of the calling team thread.
 ///
-/// __syncwarp over cuda_team_vector_mask(blockDim.x, threadIdx.y): waits until
-/// every lane of the calling thread's vector arrives, and orders the memory
-/// accesses of those lanes. Used at the end of parallel_for(ThreadVectorRange)
-/// and of single(PerThread) and single(PerTeam).
+/// __syncwarp over cuda_team_vector_mask(vector_length, threadIdx.y): waits
+/// until every lane of the calling thread's vector arrives, and orders the
+/// memory accesses of those lanes. Used at the end of
+/// parallel_for(ThreadVectorRange) and of single(PerThread) and
+/// single(PerTeam).
 ///
 /// This is a vector barrier only. Other vectors in the same warp are not
 /// synchronized; use team_barrier() for the whole team. Every lane of the
-/// vector must reach the call. Same layout and power-of-two blockDim.x
-/// requirements as cuda_team_vector_mask.
+/// vector must reach the call. vector_length is blockDim.x or a
+/// CudaStaticVectorLength; same layout and power-of-two requirements as
+/// cuda_team_vector_mask.
+template <class VectorLength>
+KOKKOS_INLINE_FUNCTION void cuda_team_vector_barrier(
+    VectorLength vector_length) {
+  (void)vector_length;
+  // Keep the full-warp mask literal so the compiler can specialize this path.
+  KOKKOS_IF_ON_DEVICE(
+      (if constexpr (!cuda_vector_length_is_one_v<VectorLength>) {
+        if (vector_length == 32u) {
+          __syncwarp(0xffffffffu);
+        } else {
+          __syncwarp(cuda_team_vector_mask(vector_length, threadIdx.y));
+        }
+      }))
+}
+
 KOKKOS_INLINE_FUNCTION
 void cuda_team_vector_barrier() {
-  // Keep the full-warp mask literal so the compiler can specialize this path.
-  KOKKOS_IF_ON_DEVICE((
-      if (blockDim.x == 32u) { __syncwarp(0xffffffffu); } else {
-        __syncwarp(cuda_team_vector_mask(blockDim.x, threadIdx.y));
-      }))
+  KOKKOS_IF_ON_DEVICE((cuda_team_vector_barrier(blockDim.x);))
 }
 
 /**\brief  Team member_type passed to the TeamPolicy closure.
@@ -504,6 +537,14 @@ KOKKOS_INLINE_FUNCTION
 Impl::VectorSingleStruct<Impl::CudaTeamMember> PerThread(
     const Impl::CudaTeamMember& thread) {
   return Impl::VectorSingleStruct<Impl::CudaTeamMember>(thread);
+}
+
+template <int VectorLength>
+KOKKOS_INLINE_FUNCTION
+    Impl::VectorSingleStruct<Impl::CudaStaticVectorTeamMember<VectorLength>>
+    PerThread(const Impl::CudaStaticVectorTeamMember<VectorLength>& thread) {
+  return Impl::VectorSingleStruct<
+      Impl::CudaStaticVectorTeamMember<VectorLength>>(thread);
 }
 
 //----------------------------------------------------------------------------
@@ -1047,13 +1088,67 @@ KOKKOS_INLINE_FUNCTION void parallel_scan(
 
 namespace Kokkos {
 
+namespace Impl {
+
+/// \brief single(PerThread): lambda() runs on the first vector lane, then the
+///        vector lanes synchronize. vector_length is blockDim.x or a
+///        CudaStaticVectorLength.
+template <class VectorLength, class FunctorType>
+KOKKOS_INLINE_FUNCTION void cuda_vector_single(VectorLength vector_length,
+                                               const FunctorType& lambda) {
+  (void)vector_length;
+  (void)lambda;
+  KOKKOS_IF_ON_DEVICE((
+      if constexpr (cuda_vector_length_is_one_v<VectorLength>) {
+        lambda();
+      } else {
+        if (threadIdx.x == 0) {
+          lambda();
+        }
+        cuda_team_vector_barrier(vector_length);
+      }))
+}
+
+/// \brief single(PerThread) with a value: lambda(val) runs on the first
+///        vector lane, which then broadcasts val to the other lanes.
+template <class VectorLength, class FunctorType, class ValueType>
+KOKKOS_INLINE_FUNCTION void cuda_vector_single(VectorLength vector_length,
+                                               const FunctorType& lambda,
+                                               ValueType& val) {
+  (void)vector_length;
+  (void)lambda;
+  (void)val;
+  KOKKOS_IF_ON_DEVICE((
+      if constexpr (cuda_vector_length_is_one_v<VectorLength>) {
+        lambda(val);
+      } else {
+        if (threadIdx.x == 0) {
+          lambda(val);
+        }
+        unsigned mask = cuda_team_vector_mask(vector_length, threadIdx.y);
+        in_place_shfl(val, val, 0, vector_length, mask);
+      }))
+}
+
+}  // namespace Impl
+
 template <class FunctorType>
 KOKKOS_INLINE_FUNCTION void single(
     const Impl::VectorSingleStruct<Impl::CudaTeamMember>&,
     const FunctorType& lambda) {
   (void)lambda;
-  KOKKOS_IF_ON_DEVICE((if (threadIdx.x == 0) { lambda(); }))
-  Impl::cuda_team_vector_barrier();
+  KOKKOS_IF_ON_DEVICE((Impl::cuda_vector_single(blockDim.x, lambda);))
+}
+
+template <int VectorLength, class FunctorType>
+KOKKOS_INLINE_FUNCTION void single(
+    const Impl::VectorSingleStruct<
+        Impl::CudaStaticVectorTeamMember<VectorLength>>&,
+    const FunctorType& lambda) {
+  (void)lambda;
+  KOKKOS_IF_ON_DEVICE(
+      (Impl::cuda_vector_single(Impl::CudaStaticVectorLength<VectorLength>{},
+                                lambda);))
 }
 
 template <class FunctorType>
@@ -1071,12 +1166,19 @@ KOKKOS_INLINE_FUNCTION void single(
     const FunctorType& lambda, ValueType& val) {
   (void)lambda;
   (void)val;
-  KOKKOS_IF_ON_DEVICE((if (threadIdx.x == 0) { lambda(val); }
+  KOKKOS_IF_ON_DEVICE((Impl::cuda_vector_single(blockDim.x, lambda, val);))
+}
 
-                       unsigned mask =
-                           Impl::cuda_team_vector_mask(blockDim.x, threadIdx.y);
-
-                       Impl::in_place_shfl(val, val, 0, blockDim.x, mask);))
+template <int VectorLength, class FunctorType, class ValueType>
+KOKKOS_INLINE_FUNCTION void single(
+    const Impl::VectorSingleStruct<
+        Impl::CudaStaticVectorTeamMember<VectorLength>>&,
+    const FunctorType& lambda, ValueType& val) {
+  (void)lambda;
+  (void)val;
+  KOKKOS_IF_ON_DEVICE(
+      (Impl::cuda_vector_single(Impl::CudaStaticVectorLength<VectorLength>{},
+                                lambda, val);))
 }
 
 template <class FunctorType, class ValueType>
