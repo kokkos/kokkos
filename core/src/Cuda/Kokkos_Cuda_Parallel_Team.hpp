@@ -402,7 +402,9 @@ class TeamPolicyInternal<Kokkos::Cuda, Properties...>
     return *this;
   }
 
-  using member_type = Kokkos::Impl::CudaTeamMember;
+  using member_type = std::conditional_t<
+      static_vector_length == 0, Kokkos::Impl::CudaTeamMember,
+      Kokkos::Impl::CudaStaticVectorTeamMember<static_vector_length>>;
 
  protected:
   template <class ClosureType, class ValueType, class FunctorType,

@@ -368,6 +368,16 @@ class CudaTeamMember {
   }
 };
 
+/// \brief Team member of a TeamPolicy with StaticVectorLength<VectorLength>.
+///
+/// A CudaTeamMember whose vector length (blockDim.x) is known at compile
+/// time. Operations without an overload for it use the CudaTeamMember ones.
+template <int VectorLength>
+class CudaStaticVectorTeamMember : public CudaTeamMember {
+ public:
+  using CudaTeamMember::CudaTeamMember;
+};
+
 }  // namespace Impl
 }  // namespace Kokkos
 

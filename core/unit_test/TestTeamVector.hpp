@@ -1203,4 +1203,176 @@ TEST(TEST_CATEGORY, thread_vector_scan_return_value) {
       TEST_EXECSPACE, Kokkos::Max<T, TEST_EXECSPACE>>();
 }
 
+#if !defined(KOKKOS_ENABLE_OPENACC)
+namespace VectorOperations {
+KOKKOS_INLINE_FUNCTION long range_sum(int begin, int end) {
+  return (long(end) * (end - 1) - long(begin) * (begin - 1)) / 2;
+}
+
+KOKKOS_INLINE_FUNCTION long contribution(int i) { return (i * 7) % 11; }
+
+KOKKOS_INLINE_FUNCTION long range_max(int begin, int end) {
+  long result = Kokkos::reduction_identity<long>::max();
+  for (int k = begin; k < end; ++k)
+    result = Kokkos::max(result, contribution(k));
+  return result;
+}
+
+using complex_t = Kokkos::complex<double>;
+
+KOKKOS_INLINE_FUNCTION complex_t complex_contribution(int i) {
+  return complex_t(i, contribution(i));
+}
+
+KOKKOS_INLINE_FUNCTION complex_t complex_range_sum(int begin, int end) {
+  complex_t result = 0;
+  for (int k = begin; k < end; ++k) result += complex_contribution(k);
+  return result;
+}
+
+// Every vector operation of a team thread, plus team-level reductions, over
+// ranges with zero, partial, and multiple vector-length chunks and nonzero
+// starts. Each lane checks every result it receives.
+template <class Policy>
+void check_vector_operations() {
+  using execution_space = typename Policy::execution_space;
+  using member_t        = typename Policy::member_type;
+
+  constexpr int static_length =
+      Policy::traits::static_vector_length::vector_length;
+  constexpr int vector_length = static_length != 0 ? static_length : 8;
+  if (vector_length > Policy::vector_length_max()) return;
+
+  const int league = 4;
+  const int team_size =
+      std::min(4, Policy(1, 1, vector_length)
+                      .team_size_max(KOKKOS_LAMBDA(const member_t &){},
+                                     Kokkos::ParallelForTag{}));
+
+  for (auto [b, e] : std::initializer_list<std::pair<int, int>>{
+           {0, 0}, {4, 13}, {2, 5}, {3, 16}, {1, 70}}) {
+    const int begin = b;
+    const int end   = e;
+    Kokkos::View<int, execution_space> errors("errors");
+    Kokkos::View<long **, execution_space> thread_sums("thread_sums", league,
+                                                       team_size);
+    Kokkos::View<int **, execution_space> single_counts("single_counts", league,
+                                                        team_size);
+
+    Kokkos::parallel_for(
+        Policy(league, team_size, vector_length),
+        KOKKOS_LAMBDA(const member_t &team) {
+          const long expected_sum = range_sum(begin, end);
+          const long expected_max = range_max(begin, end);
+          const int league_rank   = team.league_rank();
+          const int team_rank     = team.team_rank();
+          auto range              = Kokkos::ThreadVectorRange(team, begin, end);
+
+          int broadcast = 0;
+          Kokkos::single(
+              Kokkos::PerThread(team), [&](int &val) { val = end + 1; },
+              broadcast);
+          if (broadcast != end + 1) Kokkos::atomic_add(&errors(), 1);
+
+          Kokkos::single(Kokkos::PerThread(team), [&]() {
+            Kokkos::atomic_add(&single_counts(league_rank, team_rank), 1);
+          });
+          if (single_counts(league_rank, team_rank) != 1)
+            Kokkos::atomic_add(&errors(), 1);
+
+          Kokkos::parallel_for(range, [&](const int i) {
+            Kokkos::atomic_add(&thread_sums(league_rank, team_rank), long(i));
+          });
+          if (thread_sums(league_rank, team_rank) != expected_sum)
+            Kokkos::atomic_add(&errors(), 1);
+
+          long reduced_sum = 0;
+          Kokkos::parallel_reduce(
+              range, [&](const int i, long &val) { val += i; }, reduced_sum);
+          if (reduced_sum != expected_sum) Kokkos::atomic_add(&errors(), 1);
+
+          long reduced_max = 0;
+          Kokkos::parallel_reduce(
+              range,
+              [&](const int i, long &val) {
+                val = Kokkos::max(val, contribution(i));
+              },
+              Kokkos::Max<long>(reduced_max));
+          if (reduced_max != expected_max) Kokkos::atomic_add(&errors(), 1);
+
+          Kokkos::parallel_scan(range,
+                                [&](const int i, long &val, const bool final) {
+                                  if (final && val != range_sum(begin, i))
+                                    Kokkos::atomic_add(&errors(), 1);
+                                  val += i;
+                                });
+
+          long scanned_sum = 0;
+          Kokkos::parallel_scan(
+              range, [&](const int i, long &val, const bool) { val += i; },
+              scanned_sum);
+          if (scanned_sum != expected_sum) Kokkos::atomic_add(&errors(), 1);
+
+          long scanned_max = 0;
+          Kokkos::parallel_scan(
+              range,
+              [&](const int i, long &val, const bool final) {
+                if (final && val != range_max(begin, i))
+                  Kokkos::atomic_add(&errors(), 1);
+                val = Kokkos::max(val, contribution(i));
+              },
+              Kokkos::Max<long>(scanned_max));
+          if (scanned_max != expected_max) Kokkos::atomic_add(&errors(), 1);
+
+          complex_t reduced_complex;
+          Kokkos::parallel_reduce(
+              range,
+              [&](const int i, complex_t &val) {
+                val += complex_contribution(i);
+              },
+              reduced_complex);
+          if (reduced_complex != complex_range_sum(begin, end))
+            Kokkos::atomic_add(&errors(), 1);
+
+          Kokkos::parallel_scan(
+              range, [&](const int i, complex_t &val, const bool final) {
+                if (final && val != complex_range_sum(begin, i))
+                  Kokkos::atomic_add(&errors(), 1);
+                val += complex_contribution(i);
+              });
+
+          long team_vector_sum = 0;
+          Kokkos::parallel_reduce(
+              Kokkos::TeamVectorRange(team, begin, end),
+              [&](const int k, long &val) { val += k; }, team_vector_sum);
+          if (team_vector_sum != expected_sum) Kokkos::atomic_add(&errors(), 1);
+
+          long team_thread_sum = 0;
+          Kokkos::parallel_reduce(
+              Kokkos::TeamThreadRange(team, begin, end),
+              [&](const int k, long &val) { val += k; }, team_thread_sum);
+          if (team_thread_sum != expected_sum) Kokkos::atomic_add(&errors(), 1);
+        });
+
+    int h_errors = 0;
+    Kokkos::deep_copy(h_errors, errors);
+    ASSERT_EQ(h_errors, 0) << "vector length " << vector_length << ", range ["
+                           << begin << ", " << end << ")";
+  }
+}
+}  // namespace VectorOperations
+
+TEST(TEST_CATEGORY, team_vector_static_vector_length) {
+  using Kokkos::Experimental::StaticVectorLength;
+  VectorOperations::check_vector_operations<
+      Kokkos::TeamPolicy<TEST_EXECSPACE>>();
+  VectorOperations::check_vector_operations<
+      Kokkos::TeamPolicy<TEST_EXECSPACE, StaticVectorLength<1>>>();
+  VectorOperations::check_vector_operations<
+      Kokkos::TeamPolicy<TEST_EXECSPACE, StaticVectorLength<8>>>();
+  VectorOperations::check_vector_operations<
+      Kokkos::TeamPolicy<TEST_EXECSPACE, StaticVectorLength<32>>>();
+}
+#endif
+
 }  // namespace Test

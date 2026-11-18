@@ -187,6 +187,12 @@ TEST(TEST_CATEGORY, team_policy_static_vector_length) {
       Kokkos::TeamPolicy<TEST_EXECSPACE,
                          Kokkos::Experimental::StaticVectorLength<4>>;
 
+  // Operations without an overload for the static member type use the
+  // run-time member's.
+  static_assert(
+      std::is_base_of_v<Kokkos::TeamPolicy<TEST_EXECSPACE>::member_type,
+                        policy_t::member_type>);
+
   if (policy_t::vector_length_max() < 4) {
     GTEST_SKIP() << "vector length 4 exceeds vector_length_max()";
   }
