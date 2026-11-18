@@ -690,6 +690,13 @@ class TeamPolicy
           << ") must be greater than or equal to 1";
       Kokkos::abort(err.str().c_str());
     }
+    if (static_vector_length != 0 && vector_length != static_vector_length) {
+      std::stringstream err;
+      err << "Kokkos::TeamPolicy error: vector_length (" << vector_length
+          << ") does not match StaticVectorLength (" << static_vector_length
+          << ")";
+      Kokkos::abort(err.str().c_str());
+    }
 #ifndef KOKKOS_ENABLE_DEPRECATED_CODE_5
     int const vector_length_max = internal_policy::vector_length_max();
     if (vector_length > vector_length_max) {

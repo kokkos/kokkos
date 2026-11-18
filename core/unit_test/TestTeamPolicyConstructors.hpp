@@ -285,4 +285,30 @@ TEST(TEST_CATEGORY_DEATH, team_policy_invalid_vector_length) {
 #endif
 }
 
+TEST(TEST_CATEGORY_DEATH, team_policy_static_vector_length_mismatch) {
+  using policy_t =
+      Kokkos::TeamPolicy<TEST_EXECSPACE,
+                         Kokkos::Experimental::StaticVectorLength<4>>;
+
+  if (policy_t::vector_length_max() < 4) {
+    GTEST_SKIP() << "vector length 4 exceeds vector_length_max()";
+  }
+
+  EXPECT_DEATH(policy_t(1, 1, 2),
+               "Kokkos::TeamPolicy error: vector_length \\(2\\) does not "
+               "match StaticVectorLength \\(4\\)");
+
+  EXPECT_DEATH(policy_t(1, Kokkos::AUTO, 8),
+               "Kokkos::TeamPolicy error: vector_length \\(8\\) does not "
+               "match StaticVectorLength \\(4\\)");
+
+  EXPECT_DEATH(policy_t(TEST_EXECSPACE{}, 1, 1, 1),
+               "Kokkos::TeamPolicy error: vector_length \\(1\\) does not "
+               "match StaticVectorLength \\(4\\)");
+
+  EXPECT_DEATH(policy_t(TEST_EXECSPACE{}, 1, Kokkos::AUTO, 16),
+               "Kokkos::TeamPolicy error: vector_length \\(16\\) does not "
+               "match StaticVectorLength \\(4\\)");
+}
+
 }  // namespace
