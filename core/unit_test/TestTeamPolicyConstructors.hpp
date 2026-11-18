@@ -214,6 +214,29 @@ TEST(TEST_CATEGORY, team_policy_static_vector_length) {
 #endif
 }
 
+// Converting a policy into a StaticVectorLength<N> one keeps a vector length of
+// N and maps AUTO to N.
+TEST(TEST_CATEGORY, team_policy_static_vector_length_conversion) {
+#ifdef KOKKOS_ENABLE_CUDA
+  if constexpr (std::is_same_v<TEST_EXECSPACE, Kokkos::Cuda>) {
+    using runtime_t = Kokkos::TeamPolicy<TEST_EXECSPACE>;
+    using static_t =
+        Kokkos::TeamPolicy<TEST_EXECSPACE,
+                           Kokkos::Experimental::StaticVectorLength<4>>;
+
+    ASSERT_EQ(static_t(runtime_t(1, 1, 4)).impl_vector_length(), 4);
+
+    const static_t from_auto(runtime_t(1, 1, Kokkos::AUTO));
+    ASSERT_EQ(from_auto.impl_vector_length(), 4);
+    ASSERT_FALSE(from_auto.impl_auto_vector_length());
+
+    ASSERT_EQ(runtime_t(static_t(1, 1)).impl_vector_length(), 4);
+    return;
+  }
+#endif
+  GTEST_SKIP() << "Only Cuda checks the vector length of converted policies";
+}
+
 TEST(TEST_CATEGORY_DEATH, team_policy_invalid_league_size) {
   EXPECT_DEATH(Kokkos::TeamPolicy<TEST_EXECSPACE>(-1, 1),
                "Kokkos::TeamPolicy error: league_size \\(-1\\) must be greater "
@@ -313,6 +336,26 @@ TEST(TEST_CATEGORY_DEATH, team_policy_static_vector_length_mismatch) {
   EXPECT_DEATH(policy_t(TEST_EXECSPACE{}, 1, Kokkos::AUTO, 16),
                "Kokkos::TeamPolicy error: vector_length \\(16\\) does not "
                "match StaticVectorLength \\(4\\)");
+}
+
+// Converting a policy into a StaticVectorLength<N> one aborts if the source
+// has a vector length other than N or AUTO.
+TEST(TEST_CATEGORY_DEATH,
+     team_policy_static_vector_length_conversion_mismatch) {
+#ifdef KOKKOS_ENABLE_CUDA
+  if constexpr (std::is_same_v<TEST_EXECSPACE, Kokkos::Cuda>) {
+    using runtime_t = Kokkos::TeamPolicy<TEST_EXECSPACE>;
+    using static_t =
+        Kokkos::TeamPolicy<TEST_EXECSPACE,
+                           Kokkos::Experimental::StaticVectorLength<4>>;
+
+    EXPECT_DEATH(static_t(runtime_t(1, 1, 2)),
+                 "Kokkos::TeamPolicy<Cuda>: Converted policy has vector length "
+                 "2, which does not match StaticVectorLength 4");
+    return;
+  }
+#endif
+  GTEST_SKIP() << "Only Cuda checks the vector length of converted policies";
 }
 
 }  // namespace

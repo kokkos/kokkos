@@ -85,6 +85,20 @@ class TeamPolicyInternal<Kokkos::Cuda, Properties...>
     m_space                  = p.m_space;
     m_tune_team              = p.m_tune_team;
     m_tune_vector            = p.m_tune_vector;
+
+    // A source that asked for AUTO gets N, like AUTO does at construction
+    if constexpr (static_vector_length != 0) {
+      if (m_tune_vector) {
+        m_vector_length = static_vector_length;
+        m_tune_vector   = false;
+      } else if (m_vector_length != static_vector_length) {
+        std::stringstream error;
+        error << "Kokkos::TeamPolicy<Cuda>: Converted policy has vector length "
+              << m_vector_length << ", which does not match StaticVectorLength "
+              << static_vector_length;
+        Kokkos::abort(error.str().c_str());
+      }
+    }
   }
 
   //----------------------------------------
