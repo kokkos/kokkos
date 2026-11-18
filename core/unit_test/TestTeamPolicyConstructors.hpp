@@ -180,7 +180,8 @@ TEST(TEST_CATEGORY, team_policy_impl_set_space) {
 }
 
 // A StaticVectorLength<N> policy can be constructed in every form on every
-// backend. On Cuda it runs with vector length N and does not tune it.
+// backend and never tunes its vector length. On Cuda it runs with vector
+// length N.
 TEST(TEST_CATEGORY, team_policy_static_vector_length) {
   using policy_t =
       Kokkos::TeamPolicy<TEST_EXECSPACE,
@@ -200,11 +201,14 @@ TEST(TEST_CATEGORY, team_policy_static_vector_length) {
       policy_t(1, Kokkos::AUTO, Kokkos::AUTO),
   };
 
+  for (const auto& policy : policies) {
+    ASSERT_FALSE(policy.impl_auto_vector_length());
+  }
+
 #ifdef KOKKOS_ENABLE_CUDA
   if constexpr (std::is_same_v<TEST_EXECSPACE, Kokkos::Cuda>) {
     for (const auto& policy : policies) {
       ASSERT_EQ(policy.impl_vector_length(), 4);
-      ASSERT_FALSE(policy.impl_auto_vector_length());
     }
   }
 #endif

@@ -714,6 +714,14 @@ class TeamPolicy
 #endif
     return vector_length;
   }
+  // AUTO requests StaticVectorLength<N>'s N, if any
+  static auto validate_vector_length_argument(Kokkos::AUTO_t) {
+    if constexpr (static_vector_length != 0) {
+      return validate_vector_length_argument(static_vector_length);
+    } else {
+      return Kokkos::AUTO;
+    }
+  }
 
  public:
   using traits = Impl::PolicyTraits<Properties...>;
@@ -737,12 +745,14 @@ class TeamPolicy
 
   TeamPolicy(const typename traits::execution_space& space_, int league_size,
              Kokkos::AUTO_t, Kokkos::AUTO_t)
-      : internal_policy(space_, league_size, Kokkos::AUTO, Kokkos::AUTO) {}
+      : internal_policy(space_, league_size, Kokkos::AUTO,
+                        validate_vector_length_argument(Kokkos::AUTO)) {}
 
   TeamPolicy(const typename traits::execution_space& space_, int league_size,
              const int team_size, Kokkos::AUTO_t)
       : internal_policy(space_, validate_league_size_argument(league_size),
-                        validate_team_size_argument(team_size), Kokkos::AUTO) {}
+                        validate_team_size_argument(team_size),
+                        validate_vector_length_argument(Kokkos::AUTO)) {}
 
   /** \brief  Construct policy with the default instance of the execution space
    */
@@ -760,11 +770,13 @@ class TeamPolicy
 
   TeamPolicy(int league_size, Kokkos::AUTO_t, Kokkos::AUTO_t)
       : internal_policy(validate_league_size_argument(league_size),
-                        Kokkos::AUTO, Kokkos::AUTO) {}
+                        Kokkos::AUTO,
+                        validate_vector_length_argument(Kokkos::AUTO)) {}
 
   TeamPolicy(int league_size, int team_size, Kokkos::AUTO_t)
       : internal_policy(validate_league_size_argument(league_size),
-                        validate_team_size_argument(team_size), Kokkos::AUTO) {}
+                        validate_team_size_argument(team_size),
+                        validate_vector_length_argument(Kokkos::AUTO)) {}
 
   template <class... OtherProperties>
   TeamPolicy(const TeamPolicy<OtherProperties...>& p) : internal_policy(p) {
