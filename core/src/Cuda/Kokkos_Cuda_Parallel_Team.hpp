@@ -47,6 +47,17 @@ class TeamPolicyInternal<Kokkos::Cuda, Properties...>
  private:
   static constexpr int MAX_WARP = 8;
 
+  // 0 means the vector length is only known at run time
+  static constexpr int static_vector_length =
+      traits::static_vector_length::vector_length;
+  static_assert(
+      static_vector_length == 0 ||
+          (static_vector_length <=
+               static_cast<int>(Impl::CudaTraits::WarpSize) &&
+           Kokkos::has_single_bit(static_cast<unsigned>(static_vector_length))),
+      "Kokkos::TeamPolicy<Cuda>: StaticVectorLength must be a power of 2 no "
+      "larger than the warp size");
+
   typename traits::execution_space m_space;
   int m_league_size;
   int m_team_size;
@@ -249,7 +260,7 @@ class TeamPolicyInternal<Kokkos::Cuda, Properties...>
       : m_space(),
         m_league_size(0),
         m_team_size(-1),
-        m_vector_length(0),
+        m_vector_length(static_vector_length),
         m_team_scratch_size{0, 0},
         m_thread_scratch_size{0, 0},
         m_chunk_size(Impl::CudaTraits::WarpSize),
@@ -262,12 +273,16 @@ class TeamPolicyInternal<Kokkos::Cuda, Properties...>
       : m_space(std::move(space)),
         m_league_size(league_size_),
         m_team_size(team_size_request),
-        m_vector_length(impl_determine_vector_length(vector_length_request)),
+        m_vector_length(
+            static_vector_length != 0
+                ? static_vector_length
+                : impl_determine_vector_length(vector_length_request)),
         m_team_scratch_size{0, 0},
         m_thread_scratch_size{0, 0},
         m_chunk_size(Impl::CudaTraits::WarpSize),
         m_tune_team(bool(team_size_request <= 0)),
-        m_tune_vector(bool(vector_length_request <= 0)) {
+        m_tune_vector(static_vector_length == 0 &&
+                      bool(vector_length_request <= 0)) {
     // Make sure league size is permissible
     const int maxGridSizeX = m_space.cuda_device_prop().maxGridSize[0];
     if (league_size_ >= maxGridSizeX)

@@ -179,6 +179,30 @@ TEST(TEST_CATEGORY, team_policy_impl_set_space) {
   ASSERT_EQ(policy_new.league_size(), 42);
 }
 
+// A StaticVectorLength<N> policy runs with vector length N and does not tune
+// it.
+TEST(TEST_CATEGORY, team_policy_static_vector_length) {
+#ifdef KOKKOS_ENABLE_CUDA
+  if constexpr (std::is_same_v<TEST_EXECSPACE, Kokkos::Cuda>) {
+    using policy_t =
+        Kokkos::TeamPolicy<TEST_EXECSPACE,
+                           Kokkos::Experimental::StaticVectorLength<4>>;
+
+    ASSERT_EQ(policy_t().impl_vector_length(), 4);
+    ASSERT_EQ(policy_t(1, 1, 4).impl_vector_length(), 4);
+    ASSERT_EQ(policy_t(1, Kokkos::AUTO, 4).impl_vector_length(), 4);
+    ASSERT_EQ(policy_t(1, 1, Kokkos::AUTO).impl_vector_length(), 4);
+    ASSERT_EQ(policy_t(1, Kokkos::AUTO, Kokkos::AUTO).impl_vector_length(), 4);
+
+    ASSERT_FALSE(policy_t(1, 1, Kokkos::AUTO).impl_auto_vector_length());
+    ASSERT_FALSE(
+        policy_t(1, Kokkos::AUTO, Kokkos::AUTO).impl_auto_vector_length());
+    return;
+  }
+#endif
+  GTEST_SKIP() << "StaticVectorLength is only honored by Cuda";
+}
+
 TEST(TEST_CATEGORY_DEATH, team_policy_invalid_league_size) {
   EXPECT_DEATH(Kokkos::TeamPolicy<TEST_EXECSPACE>(-1, 1),
                "Kokkos::TeamPolicy error: league_size \\(-1\\) must be greater "
