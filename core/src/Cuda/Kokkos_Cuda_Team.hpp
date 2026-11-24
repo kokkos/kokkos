@@ -19,6 +19,12 @@
 #include <Cuda/Kokkos_Cuda_BlockSize_Deduction.hpp>
 #include <Kokkos_Vectorization.hpp>
 
+#include <cuda/std/version>
+// cuda::ptx::elect_sync requires CCCL >= 3.1.0.
+#if defined(CCCL_VERSION) && CCCL_VERSION >= 3001000
+#include <cuda/ptx>
+#endif
+
 #include <impl/Kokkos_Tools.hpp>
 #include <type_traits>
 #include <typeinfo>
@@ -95,6 +101,66 @@ inline constexpr bool cuda_vector_length_is_one_v = false;
 template <>
 inline constexpr bool cuda_vector_length_is_one_v<CudaStaticVectorLength<1>> =
     true;
+
+/// True if the vector length is known at compile time to be 32, i.e. each team
+/// thread is one full warp.
+template <class VectorLength>
+inline constexpr bool cuda_vector_length_is_warp_v = false;
+
+template <>
+inline constexpr bool cuda_vector_length_is_warp_v<CudaStaticVectorLength<32>> =
+    true;
+
+/// \brief True on exactly one lane of the calling warp.
+///
+/// For Hopper, Blackwell, and Rubin, elects with elect.sync, which requires
+/// sm_90 or newer: cuda::ptx::elect_sync (CCCL >= 3.1.0) or the equivalent
+/// PTX. The elected lane is unspecified. Otherwise, elects lane 0. Requires
+/// blockDim.x == 32 and all 32 lanes to call it convergently.
+///
+/// The overload with leader_lane also sets it to the elected lane on every
+/// lane; it uses the PTX, as cuda::ptx::elect_sync does not return the lane.
+#if defined(KOKKOS_ARCH_HOPPER) || defined(KOKKOS_ARCH_BLACKWELL) || \
+    defined(KOKKOS_ARCH_RUBIN)
+__device__ __forceinline__ bool cuda_vector_is_elected() {
+#if defined(CCCL_VERSION) && CCCL_VERSION >= 3001000
+  return cuda::ptx::elect_sync(0xffffffffu);
+#else
+  unsigned is_elected;
+  asm volatile(
+      "{\n\t"
+      ".reg .pred p;\n\t"
+      "elect.sync _|p, %1;\n\t"
+      "selp.u32 %0, 1, 0, p;\n"
+      "}"
+      : "=r"(is_elected)
+      : "r"(0xffffffffu));
+  return is_elected != 0;
+#endif
+}
+
+__device__ __forceinline__ bool cuda_vector_is_elected(unsigned& leader_lane) {
+  unsigned is_elected;
+  asm volatile(
+      "{\n\t"
+      ".reg .pred p;\n\t"
+      "elect.sync %0|p, %2;\n\t"
+      "selp.u32 %1, 1, 0, p;\n"
+      "}"
+      : "=r"(leader_lane), "=r"(is_elected)
+      : "r"(0xffffffffu));
+  return is_elected != 0;
+}
+#else
+__device__ __forceinline__ bool cuda_vector_is_elected() {
+  return threadIdx.x == 0;
+}
+
+__device__ __forceinline__ bool cuda_vector_is_elected(unsigned& leader_lane) {
+  leader_lane = 0;
+  return threadIdx.x == 0;
+}
+#endif
 
 /// \brief Synchronize the vector lanes of the calling team thread.
 ///
@@ -1304,9 +1370,13 @@ namespace Kokkos {
 
 namespace Impl {
 
-/// \brief single(PerThread): lambda() runs on the first vector lane, then the
-///        vector lanes synchronize. vector_length is blockDim.x or a
+/// \brief single(PerThread): lambda() runs on one vector lane, then the vector
+///        lanes synchronize. vector_length is blockDim.x or a
 ///        CudaStaticVectorLength.
+///
+/// The lane is the first one, or for CudaStaticVectorLength<32> the one chosen
+/// by cuda_vector_is_elected(). elect.sync is used only for a full warp: over a
+/// partial-warp mask it elects one lane per vector.
 template <class VectorLength, class FunctorType>
 KOKKOS_INLINE_FUNCTION void cuda_vector_single(VectorLength vector_length,
                                                const FunctorType& lambda) {
@@ -1315,6 +1385,11 @@ KOKKOS_INLINE_FUNCTION void cuda_vector_single(VectorLength vector_length,
   KOKKOS_IF_ON_DEVICE((
       if constexpr (cuda_vector_length_is_one_v<VectorLength>) {
         lambda();
+      } else if constexpr (cuda_vector_length_is_warp_v<VectorLength>) {
+        if (cuda_vector_is_elected()) {
+          lambda();
+        }
+        cuda_team_vector_barrier(vector_length);
       } else {
         if (threadIdx.x == 0) {
           lambda();
@@ -1323,8 +1398,9 @@ KOKKOS_INLINE_FUNCTION void cuda_vector_single(VectorLength vector_length,
       }))
 }
 
-/// \brief single(PerThread) with a value: lambda(val) runs on the first
-///        vector lane, which then broadcasts val to the other lanes.
+/// \brief single(PerThread) with a value: lambda(val) runs on one vector lane,
+///        chosen as for cuda_vector_single(vector_length, lambda), which then
+///        broadcasts val to the other lanes.
 template <class VectorLength, class FunctorType, class ValueType>
 KOKKOS_INLINE_FUNCTION void cuda_vector_single(VectorLength vector_length,
                                                const FunctorType& lambda,
@@ -1335,6 +1411,12 @@ KOKKOS_INLINE_FUNCTION void cuda_vector_single(VectorLength vector_length,
   KOKKOS_IF_ON_DEVICE((
       if constexpr (cuda_vector_length_is_one_v<VectorLength>) {
         lambda(val);
+      } else if constexpr (cuda_vector_length_is_warp_v<VectorLength>) {
+        unsigned leader_lane;
+        if (cuda_vector_is_elected(leader_lane)) {
+          lambda(val);
+        }
+        in_place_shfl(val, val, leader_lane, 32u, 0xffffffffu);
       } else {
         if (threadIdx.x == 0) {
           lambda(val);
