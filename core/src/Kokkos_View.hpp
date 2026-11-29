@@ -786,10 +786,12 @@ class View
 
 // FIXME_NVCC: nvcc 12.2 and 12.3 view these as ambiguous even though they have
 // exclusive requirements clauses. 12.6 Also has some issues though it manifests
-// differently. Clang with CUDA also had segfaults in CI
+// differently. Clang with CUDA also had segfaults in CI.
+// nvcc 13.0 and later select the right overload.
 // Define the workaround here since this condition will be re-used.
 // We undef KOKKOS_IMPL_VIEW_HOOKS_NVCC_WORKAROUND later.
-#if defined(KOKKOS_COMPILER_NVCC) || defined(KOKKOS_COMPILER_NVHPC) || \
+#if (defined(KOKKOS_COMPILER_NVCC) && KOKKOS_COMPILER_NVCC < 1300) ||  \
+    defined(KOKKOS_COMPILER_NVHPC) ||                                  \
     (defined(KOKKOS_COMPILER_CLANG) && KOKKOS_COMPILER_CLANG < 1600 && \
      defined(KOKKOS_ENABLE_CUDA))
 #define KOKKOS_IMPL_VIEW_HOOKS_NVCC_WORKAROUND 1
