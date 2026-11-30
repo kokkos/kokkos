@@ -437,6 +437,10 @@ class HPX {
           ex::then(Kokkos::Experimental::HPX::
                        impl_decrement_active_parallel_region_count) |
           ex::ensure_started();
+#if !defined(KOKKOS_ENABLE_IMPL_HPX_ASYNC_DISPATCH)
+    impl_instance_fence_locked(
+        "Kokkos::Experimental::HPX: fence due to forced synchronizations");
+#endif
   }
 
   static constexpr const char *name() noexcept { return "HPX"; }
