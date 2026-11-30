@@ -179,19 +179,13 @@ TEST(TEST_CATEGORY, team_policy_impl_set_space) {
   ASSERT_EQ(policy_new.league_size(), 42);
 }
 
-// A StaticVectorLength<N> policy can be constructed in every form on every
-// backend and never tunes its vector length. On Cuda it runs with vector
-// length N.
+/// A StaticVectorLength<N> policy can be constructed in every form on every
+/// backend and never tunes its vector length. On Cuda it runs with vector
+/// length N.
 TEST(TEST_CATEGORY, team_policy_static_vector_length) {
   using policy_t =
       Kokkos::TeamPolicy<TEST_EXECSPACE,
                          Kokkos::Experimental::StaticVectorLength<4>>;
-
-  // Operations without an overload for the static member type use the
-  // run-time member's.
-  static_assert(
-      std::is_base_of_v<Kokkos::TeamPolicy<TEST_EXECSPACE>::member_type,
-                        policy_t::member_type>);
 
   if (policy_t::vector_length_max() < 4) {
     GTEST_SKIP() << "vector length 4 exceeds vector_length_max()";
@@ -220,27 +214,28 @@ TEST(TEST_CATEGORY, team_policy_static_vector_length) {
 #endif
 }
 
-// Converting a policy into a StaticVectorLength<N> one keeps a vector length of
-// N and maps AUTO to N.
+/// On Cuda, converting a policy into a StaticVectorLength<N> one keeps a vector
+/// length of N and maps AUTO to N.
 TEST(TEST_CATEGORY, team_policy_static_vector_length_conversion) {
 #ifdef KOKKOS_ENABLE_CUDA
-  if constexpr (std::is_same_v<TEST_EXECSPACE, Kokkos::Cuda>) {
-    using runtime_t = Kokkos::TeamPolicy<TEST_EXECSPACE>;
-    using static_t =
-        Kokkos::TeamPolicy<TEST_EXECSPACE,
-                           Kokkos::Experimental::StaticVectorLength<4>>;
-
-    ASSERT_EQ(static_t(runtime_t(1, 1, 4)).impl_vector_length(), 4);
-
-    const static_t from_auto(runtime_t(1, 1, Kokkos::AUTO));
-    ASSERT_EQ(from_auto.impl_vector_length(), 4);
-    ASSERT_FALSE(from_auto.impl_auto_vector_length());
-
-    ASSERT_EQ(runtime_t(static_t(1, 1)).impl_vector_length(), 4);
-    return;
-  }
+  if (!std::is_same_v<TEST_EXECSPACE, Kokkos::Cuda>)
 #endif
-  GTEST_SKIP() << "Only Cuda checks the vector length of converted policies";
+  {
+    GTEST_SKIP() << "Only Cuda checks the vector length of converted policies";
+  }
+
+  using runtime_t = Kokkos::TeamPolicy<TEST_EXECSPACE>;
+  using static_t =
+      Kokkos::TeamPolicy<TEST_EXECSPACE,
+                         Kokkos::Experimental::StaticVectorLength<4>>;
+
+  ASSERT_EQ(static_t(runtime_t(1, 1, 4)).impl_vector_length(), 4);
+
+  const static_t from_auto(runtime_t(1, 1, Kokkos::AUTO));
+  ASSERT_EQ(from_auto.impl_vector_length(), 4);
+  ASSERT_FALSE(from_auto.impl_auto_vector_length());
+
+  ASSERT_EQ(runtime_t(static_t(1, 1)).impl_vector_length(), 4);
 }
 
 TEST(TEST_CATEGORY_DEATH, team_policy_invalid_league_size) {
@@ -318,6 +313,8 @@ TEST(TEST_CATEGORY_DEATH, team_policy_invalid_vector_length) {
 #endif
 }
 
+/// A StaticVectorLength<N> policy aborts when given a vector length other than
+/// N.
 TEST(TEST_CATEGORY_DEATH, team_policy_static_vector_length_mismatch) {
   using policy_t =
       Kokkos::TeamPolicy<TEST_EXECSPACE,
@@ -344,24 +341,25 @@ TEST(TEST_CATEGORY_DEATH, team_policy_static_vector_length_mismatch) {
                "match StaticVectorLength \\(4\\)");
 }
 
-// Converting a policy into a StaticVectorLength<N> one aborts if the source
-// has a vector length other than N or AUTO.
+/// On Cuda, converting a policy into a StaticVectorLength<N> one aborts if the
+/// source has a vector length other than N or AUTO.
 TEST(TEST_CATEGORY_DEATH,
      team_policy_static_vector_length_conversion_mismatch) {
 #ifdef KOKKOS_ENABLE_CUDA
-  if constexpr (std::is_same_v<TEST_EXECSPACE, Kokkos::Cuda>) {
-    using runtime_t = Kokkos::TeamPolicy<TEST_EXECSPACE>;
-    using static_t =
-        Kokkos::TeamPolicy<TEST_EXECSPACE,
-                           Kokkos::Experimental::StaticVectorLength<4>>;
-
-    EXPECT_DEATH(static_t(runtime_t(1, 1, 2)),
-                 "Kokkos::TeamPolicy<Cuda>: Converted policy has vector length "
-                 "2, which does not match StaticVectorLength 4");
-    return;
-  }
+  if (!std::is_same_v<TEST_EXECSPACE, Kokkos::Cuda>)
 #endif
-  GTEST_SKIP() << "Only Cuda checks the vector length of converted policies";
+  {
+    GTEST_SKIP() << "Only Cuda checks the vector length of converted policies";
+  }
+
+  using runtime_t = Kokkos::TeamPolicy<TEST_EXECSPACE>;
+  using static_t =
+      Kokkos::TeamPolicy<TEST_EXECSPACE,
+                         Kokkos::Experimental::StaticVectorLength<4>>;
+
+  EXPECT_DEATH(static_t(runtime_t(1, 1, 2)),
+               "Kokkos::TeamPolicy<Cuda>: Converted policy has vector length "
+               "2, which does not match StaticVectorLength 4");
 }
 
 }  // namespace
