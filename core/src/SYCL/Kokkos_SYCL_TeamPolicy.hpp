@@ -349,7 +349,7 @@ class Kokkos::Impl::TeamPolicyInternal<Kokkos::SYCL, Properties...>
       // to be submitted for it to be introspected.
       using ParallelForImpl =
           Impl::ParallelFor<FunctorType, TeamPolicy<Properties...>,
-                                        Kokkos::SYCL>;
+                            Kokkos::SYCL>;
       auto lambda = ParallelForImpl::create_team_for_lambda(
           functor_wrapper, team_scratch_memory_L0, scratch_size, shmem_begin,
           /*global_scratch_ptr*/ nullptr, /*scratch_locks*/ nullptr,
@@ -416,7 +416,7 @@ class Kokkos::Impl::TeamPolicyInternal<Kokkos::SYCL, Properties...>
       // to be submitted for it to be introspected.
       auto lambda =
           Impl::ParallelReduce<CombinedFunctorReducerType,
-                                           TeamPolicy<Properties...>, Kokkos::SYCL>::
+                               TeamPolicy<Properties...>, Kokkos::SYCL>::
               create_team_reduction_lambda(
                   /* local_mem */ {1, cgh},
                   /* results_ptr */ nullptr,
