@@ -6,6 +6,7 @@
 
 #include <type_traits>
 #include <utility>
+#include <cstddef>
 
 namespace Kokkos::Impl {
 
