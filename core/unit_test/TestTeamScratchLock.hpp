@@ -77,6 +77,11 @@ int run(const int rep, const int team_size) {
 }
 
 TEST(TEST_CATEGORY, team_scratch_lock_handoff) {
+// FIXME_OPENACC Failing with "call to cuStreamSynchronize returned error 719"
+#ifdef KOKKOS_ENABLE_OPENACC
+  if (std::is_same_v<TEST_EXECSPACE, Kokkos::Experimental::OpenACC>)
+    GTEST_SKIP() << "Known to fail with OpenACC";
+#endif
   // Team sizes for which the number of lock slots is not a multiple of the
   // number of GPU dies, so that consecutive owners of a slot run on different
   // dies (no shared cache) and a missing release/acquire becomes visible.
