@@ -436,13 +436,14 @@ __device__ inline int64_t cuda_get_scratch_index(Cuda::size_type league_size,
                         (static_cast<int64_t>(blockDim.x) * blockDim.y)));
     threadid = blockIdx.x % wraparound_len;
     threadid *= static_cast<int64_t>(blockDim.x) * blockDim.y;
-    int done = 0;
+    bool done = 0;
     while (!done) {
-      // acquire: scratch accesses must not be reordered before taking the lock
-      done =
-          (0 == desul::atomic_compare_exchange(
-                    &scratch_locks[threadid], int32_t(0), int32_t(1),
-                    desul::MemoryOrderAcquire(), desul::MemoryScopeDevice()));
+      // acquire on success, relaxed on failure (we just retry)
+      int32_t expected = 0;
+      done             = desul::atomic_compare_exchange_strong(
+          &scratch_locks[threadid], expected, /*desired*/ int32_t(1),
+          desul::MemoryOrderAcquire(), desul::MemoryOrderRelaxed(),
+          desul::MemoryScopeDevice());
       if (!done) {
         threadid += static_cast<int64_t>(blockDim.x) * blockDim.y;
         if ((threadid + static_cast<int64_t>(blockDim.x) * blockDim.y) >=
