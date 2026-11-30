@@ -13,5 +13,7 @@ foreach(Tag Threads;OpenMP;Cuda;HPX;HIP)
     set(SOURCES TestMain.cpp Test${Tag}.cpp)
 
     kokkos_add_executable_and_test(ContainersPerformanceTest_${Tag} SOURCES ${SOURCES})
+    # Don't use HWM_TRACKER
+    set_property(TEST Kokkos_ContainersPerformanceTest_${Tag} PROPERTY ENVIRONMENT_MODIFICATION)
   endif()
 endforeach()
