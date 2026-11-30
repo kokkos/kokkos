@@ -505,7 +505,7 @@ class Kokkos::Impl::ParallelReduce<CombinedFunctorReducerType,
         ParallelReduceTag{});
     if (m_team_size > max_team_size) {
       std::stringstream error;
-      error << "Kokkos::parallel_for<SYCL>: Requested too large team size. "
+      error << "Kokkos::parallel_reduce<SYCL>: Requested too large team size. "
                "Requested: "
             << m_team_size << ", Maximum: " << max_team_size;
       Kokkos::Impl::throw_runtime_exception(error.str().c_str());
