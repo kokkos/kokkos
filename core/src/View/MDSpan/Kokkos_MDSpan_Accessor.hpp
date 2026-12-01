@@ -493,9 +493,12 @@ class ReferenceCountedAccessor {
       const ReferenceCountedAccessor<OtherSpace, OtherNestedAccessor>& other)
       : m_nested_acc(other.nested_accessor()) {}
 
-  template <class OtherElementType,
-            class = std::enable_if_t<std::is_convertible_v<
-                OtherElementType (*)[], element_type (*)[]>>>
+  template <
+      class OtherElementType,
+      class = std::enable_if_t<
+          std::is_convertible_v<OtherElementType (*)[], element_type (*)[]> &&
+          std::is_constructible_v<NestedAccessor,
+                                  default_accessor<OtherElementType>>>>
   KOKKOS_FUNCTION constexpr ReferenceCountedAccessor(
       const default_accessor<OtherElementType>& other)
       : m_nested_acc(other) {}

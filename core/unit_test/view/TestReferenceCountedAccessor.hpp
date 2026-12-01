@@ -254,6 +254,7 @@ void test_refcountedacc_ctors() {
   const_acc_t c_acc1(defacc);
   const_acc_t c_acc2(c_defacc);
   static_assert(!std::is_constructible_v<acc_t, const_defacc_t>);
+  static_assert(!std::is_constructible_v<nested_acc_t, defacc_t>);
 
   unused_variable_sink(acc);
   unused_variable_sink(c_acc1);
