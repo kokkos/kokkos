@@ -106,12 +106,13 @@ void test_loc_reducer_array_rank3() {
   const array_type max_pos{23, 2, 11};
 
   Kokkos::View<float***, TEST_EXECSPACE> a("a", upper[0], upper[1], upper[2]);
-  auto h_a = Kokkos::create_mirror_view(a);
-  Kokkos::deep_copy(h_a, fill_value);
+  Kokkos::deep_copy(a, fill_value);
   // Set min and max value
-  h_a(min_pos[0], min_pos[1], min_pos[2]) = min_value;
-  h_a(max_pos[0], max_pos[1], max_pos[2]) = max_value;
-  Kokkos::deep_copy(a, h_a);
+  Kokkos::single(
+      "Set the test values", KOKKOS_LAMBDA() {
+        a(min_pos[0], min_pos[1], min_pos[2]) = min_value;
+        a(max_pos[0], max_pos[1], max_pos[2]) = max_value;
+      });
 
   value_type result;
   reducer_type reducer(result);
