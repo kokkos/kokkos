@@ -599,9 +599,9 @@
   KOKKOS_FORCEINLINE_FUNCTION constexpr V partial_gather_from(               \
       R&& in, typename I::mask_type const& mmask, const I& indices,          \
       simd_flags<Flags...> flag = simd_flag_default) {                       \
+    const auto in_size = Impl::Ranges::size(in);                             \
     const typename I::mask_type mask([&](Impl::simd_size_t i) {              \
-      return mmask[i] &&                                                     \
-             Impl::is_index_in_range(indices[i], Impl::Ranges::size(in));    \
+      return mmask[i] && Impl::is_index_in_range(indices[i], in_size);       \
     });                                                                      \
     KOKKOS_SIMD_IMPL_DEFINE_MASKED_GATHER_FROM_AVX2_FN(DATA_TYPE,            \
                                                        MASK_DATA_TYPE, ABI)  \
@@ -614,8 +614,9 @@
   KOKKOS_FORCEINLINE_FUNCTION constexpr V partial_gather_from(               \
       R&& in, const I& indices,                                              \
       simd_flags<Flags...> flag = simd_flag_default) {                       \
+    const auto in_size = Impl::Ranges::size(in);                             \
     const typename I::mask_type mask([&](Impl::simd_size_t i) {              \
-      return Impl::is_index_in_range(indices[i], Impl::Ranges::size(in));    \
+      return Impl::is_index_in_range(indices[i], in_size);                   \
     });                                                                      \
     KOKKOS_SIMD_IMPL_DEFINE_MASKED_GATHER_FROM_AVX2_FN(DATA_TYPE,            \
                                                        MASK_DATA_TYPE, ABI)  \
@@ -639,44 +640,45 @@
     if (mask[lane]) out[indices[lane]] = v[lane];             \
   }
 
-#define KOKKOS_SIMD_IMPL_DEFINE_MASKED_SCATTER_TO_AVX2(DATA_TYPE, ABI)     \
-  template <Impl::SimdVecType V, Impl::Ranges::contiguous_range R,         \
-            Impl::SimdIntegral I, typename... Flags>                       \
-    requires Impl::Ranges::sized_range<R> &&                               \
-             std::same_as<V, basic_simd<DATA_TYPE, ABI>>                   \
-  KOKKOS_FORCEINLINE_FUNCTION constexpr void unchecked_scatter_to(         \
-      const V& v, R&& out, const typename I::mask_type& mask,              \
-      const I& indices,                                                    \
-      [[maybe_unused]] simd_flags<Flags...> flag = simd_flag_default) {    \
-    KOKKOS_SIMD_IMPL_DEFINE_MASKED_SCATTER_TO_AVX2_FN()                    \
-  }                                                                        \
-                                                                           \
-  template <Impl::SimdVecType V, Impl::Ranges::contiguous_range R,         \
-            Impl::SimdIntegral I, typename... Flags>                       \
-    requires Impl::Ranges::sized_range<R> &&                               \
-             std::same_as<V, basic_simd<DATA_TYPE, ABI>>                   \
-  KOKKOS_FORCEINLINE_FUNCTION constexpr void partial_scatter_to(           \
-      const V& v, R&& out, const typename I::mask_type& mmask,             \
-      const I& indices,                                                    \
-      [[maybe_unused]] simd_flags<Flags...> flag = simd_flag_default) {    \
-    const typename I::mask_type mask([&](Impl::simd_size_t i) {            \
-      return mmask[i] &&                                                   \
-             Impl::is_index_in_range(indices[i], Impl::Ranges::size(out)); \
-    });                                                                    \
-    KOKKOS_SIMD_IMPL_DEFINE_MASKED_SCATTER_TO_AVX2_FN()                    \
-  }                                                                        \
-                                                                           \
-  template <Impl::SimdVecType V, Impl::Ranges::contiguous_range R,         \
-            Impl::SimdIntegral I, typename... Flags>                       \
-    requires Impl::Ranges::sized_range<R> &&                               \
-             std::same_as<V, basic_simd<DATA_TYPE, ABI>>                   \
-  KOKKOS_FORCEINLINE_FUNCTION constexpr void partial_scatter_to(           \
-      const V& v, R&& out, const I& indices,                               \
-      [[maybe_unused]] simd_flags<Flags...> flag = simd_flag_default) {    \
-    const typename I::mask_type mask([&](Impl::simd_size_t i) {            \
-      return Impl::is_index_in_range(indices[i], Impl::Ranges::size(out)); \
-    });                                                                    \
-    KOKKOS_SIMD_IMPL_DEFINE_MASKED_SCATTER_TO_AVX2_FN()                    \
+#define KOKKOS_SIMD_IMPL_DEFINE_MASKED_SCATTER_TO_AVX2(DATA_TYPE, ABI)  \
+  template <Impl::SimdVecType V, Impl::Ranges::contiguous_range R,      \
+            Impl::SimdIntegral I, typename... Flags>                    \
+    requires Impl::Ranges::sized_range<R> &&                            \
+             std::same_as<V, basic_simd<DATA_TYPE, ABI>>                \
+  KOKKOS_FORCEINLINE_FUNCTION constexpr void unchecked_scatter_to(      \
+      const V& v, R&& out, const typename I::mask_type& mask,           \
+      const I& indices,                                                 \
+      [[maybe_unused]] simd_flags<Flags...> flag = simd_flag_default) { \
+    KOKKOS_SIMD_IMPL_DEFINE_MASKED_SCATTER_TO_AVX2_FN()                 \
+  }                                                                     \
+                                                                        \
+  template <Impl::SimdVecType V, Impl::Ranges::contiguous_range R,      \
+            Impl::SimdIntegral I, typename... Flags>                    \
+    requires Impl::Ranges::sized_range<R> &&                            \
+             std::same_as<V, basic_simd<DATA_TYPE, ABI>>                \
+  KOKKOS_FORCEINLINE_FUNCTION constexpr void partial_scatter_to(        \
+      const V& v, R&& out, const typename I::mask_type& mmask,          \
+      const I& indices,                                                 \
+      [[maybe_unused]] simd_flags<Flags...> flag = simd_flag_default) { \
+    const auto out_size = Impl::Ranges::size(out);                      \
+    const typename I::mask_type mask([&](Impl::simd_size_t i) {         \
+      return mmask[i] && Impl::is_index_in_range(indices[i], out_size); \
+    });                                                                 \
+    KOKKOS_SIMD_IMPL_DEFINE_MASKED_SCATTER_TO_AVX2_FN()                 \
+  }                                                                     \
+                                                                        \
+  template <Impl::SimdVecType V, Impl::Ranges::contiguous_range R,      \
+            Impl::SimdIntegral I, typename... Flags>                    \
+    requires Impl::Ranges::sized_range<R> &&                            \
+             std::same_as<V, basic_simd<DATA_TYPE, ABI>>                \
+  KOKKOS_FORCEINLINE_FUNCTION constexpr void partial_scatter_to(        \
+      const V& v, R&& out, const I& indices,                            \
+      [[maybe_unused]] simd_flags<Flags...> flag = simd_flag_default) { \
+    const auto out_size = Impl::Ranges::size(out);                      \
+    const typename I::mask_type mask([&](Impl::simd_size_t i) {         \
+      return Impl::is_index_in_range(indices[i], out_size);             \
+    });                                                                 \
+    KOKKOS_SIMD_IMPL_DEFINE_MASKED_SCATTER_TO_AVX2_FN()                 \
   }
 
 #define KOKKOS_SIMD_IMPL_DEFINE_MEMORY_PERMUTE_FN_AVX2(DATA_TYPE,            \
@@ -758,9 +760,9 @@
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr V partial_gather_from(      \
       R&& in, const typename I::mask_type& mmask, const I& indices,           \
       [[maybe_unused]] simd_flags<Flags...> flag = simd_flag_default) {       \
+    const auto in_size = Impl::Ranges::size(in);                              \
     const typename I::mask_type mask([&](Impl::simd_size_t i) {               \
-      return mmask[i] &&                                                      \
-             Impl::is_index_in_range(indices[i], Impl::Ranges::size(in));     \
+      return mmask[i] && Impl::is_index_in_range(indices[i], in_size);        \
     });                                                                       \
     EXPR                                                                      \
   }                                                                           \
@@ -772,8 +774,9 @@
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr V partial_gather_from(      \
       R&& in, const I& indices,                                               \
       [[maybe_unused]] simd_flags<Flags...> flag = simd_flag_default) {       \
+    const auto in_size = Impl::Ranges::size(in);                              \
     const typename I::mask_type mask([&](Impl::simd_size_t i) {               \
-      return Impl::is_index_in_range(indices[i], Impl::Ranges::size(in));     \
+      return Impl::is_index_in_range(indices[i], in_size);                    \
     });                                                                       \
     EXPR                                                                      \
   }
@@ -791,9 +794,9 @@
       const V& v, R&& out, const typename I::mask_type& mmask,                 \
       const I& indices,                                                        \
       [[maybe_unused]] simd_flags<Flags...> flag = simd_flag_default) {        \
+    const auto out_size = Impl::Ranges::size(out);                             \
     const typename I::mask_type mask([&](Impl::simd_size_t i) {                \
-      return mmask[i] &&                                                       \
-             Impl::is_index_in_range(indices[i], Impl::Ranges::size(out));     \
+      return mmask[i] && Impl::is_index_in_range(indices[i], out_size);        \
     });                                                                        \
     EXPR                                                                       \
   }                                                                            \
@@ -805,8 +808,9 @@
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr void partial_scatter_to(     \
       const V& v, R&& out, const I& indices,                                   \
       [[maybe_unused]] simd_flags<Flags...> flag = simd_flag_default) {        \
+    const auto out_size = Impl::Ranges::size(out);                             \
     const typename I::mask_type mask([&](Impl::simd_size_t i) {                \
-      return Impl::is_index_in_range(indices[i], Impl::Ranges::size(out));     \
+      return Impl::is_index_in_range(indices[i], out_size);                    \
     });                                                                        \
     EXPR                                                                       \
   }
