@@ -334,8 +334,8 @@ class TeamPolicyInternal<HIP, Properties...>
   template <BlockType BlockSize, class ClosureType, class ValueType,
             class FunctorType>
   int internal_team_size_common(FunctorType const& f) const {
-    const unsigned shmem_block = team_scratch_size(0) + 2 * sizeof(double);
-    unsigned shmem_thread      = thread_scratch_size(0) + sizeof(double);
+    unsigned shmem_block  = team_scratch_size(0) + 2 * sizeof(double);
+    unsigned shmem_thread = thread_scratch_size(0) + sizeof(double);
     using Tag = typename PatternTagFromImplSpecialization<ClosureType>::type;
     if constexpr (std::is_same_v<Tag, ParallelReduceTag>) {
       using Interface =
@@ -343,8 +343,14 @@ class TeamPolicyInternal<HIP, Properties...>
       using Analysis =
           Impl::FunctorAnalysis<Interface, typename ClosureType::Policy,
                                 FunctorType, ValueType>;
-      shmem_thread +=
-          ((Analysis::StaticValueSize != 0) ? 0 : Analysis::value_size(f));
+      // Dynamic array reductions do not use the shuffle path. The launch
+      // reserves (team_size + 2) * value_size bytes; the per-thread term
+      // covers team_size and the extra two slots are block-level.
+      if (Analysis::StaticValueSize == 0) {
+        const unsigned value_size = Analysis::value_size(f);
+        shmem_thread += value_size;
+        shmem_block += 2 * value_size;
+      }
     }
     const int vector_length = impl_vector_length();
 

@@ -100,8 +100,9 @@ bool gpu_arch_can_access_system_allocations(int device_id) {
       has_prefix("gfx950"))
     return true;
   if (has_prefix("gfx906") || has_prefix("gfx1030") || has_prefix("gfx1100") ||
-      has_prefix("gfx1101") || has_prefix("gfx1103") || has_prefix("gfx1151") ||
-      has_prefix("gfx1152") || has_prefix("gfx1201"))
+      has_prefix("gfx1101") || has_prefix("gfx1103") || has_prefix("gfx1150") ||
+      has_prefix("gfx1151") || has_prefix("gfx1152") || has_prefix("gfx1153") ||
+      has_prefix("gfx1201"))
     return false;
 
   // Conservative fallback: unsupported/unknown architecture.
