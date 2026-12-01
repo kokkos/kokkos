@@ -24,6 +24,22 @@ namespace Impl {
 #pragma acc routine seq
 template <class T, class MemoryOrder, class MemoryScope>
 T device_atomic_exchange(T* dest, T value, MemoryOrder, MemoryScope /*scope*/) {
+  // With OpenACC, the DESUL_IF_ON_HOST macro is always empty.  (This
+  // is because `if target` and acc_on_device don't work like `if
+  // constexpr`.)  Thus, all atomic_* operations go unconditionally to
+  // device_atomic_* in OpenACC builds, even if they are happening on
+  // "host" (not inside an OpenACC parallel region).  We thus call the
+  // corresponding host_atomic_* operation if we're on host.
+  //
+  // This requires that we work around an issue: the code protected by
+  // `if (acc_on_device(acc_device_host))` still needs to be
+  // well-formed for use in an OpenACC parallel region.  host_atomic_*
+  // ends up calling GCC intrinsics.
+  if constexpr (std::is_integral_v<T>) {
+    if (acc_on_device(acc_device_host)) {
+      return host_atomic_exchange(dest, value, MemoryOrder(), MemoryScope());
+    }
+  }
   if constexpr (std::is_arithmetic_v<T> && ((sizeof(T) == 4) || (sizeof(T) == 8))) {
     T return_val;
 #pragma acc atomic capture
@@ -55,6 +71,11 @@ T device_atomic_exchange(T* dest, T value, MemoryOrder, MemoryScope /*scope*/) {
 template <class T, class MemoryOrder, class MemoryScope>
 T device_atomic_compare_exchange(
     T* dest, T compare, T value, MemoryOrder, MemoryScope scope) {
+  if constexpr (std::is_integral_v<T>) {
+    if (acc_on_device(acc_device_host)) {
+      return host_atomic_compare_exchange(dest, compare, value, MemoryOrder(), scope);
+    }
+  }
   // Floating point types treated separetely to work around compiler errors
   // "parse invalid cast opcode for cast from 'i32' to 'float'".
   // Also not just "forwarding" arguments to atomicCAS because it does not have an
