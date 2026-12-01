@@ -5,8 +5,7 @@
 #define KOKKOS_SYCL_WORKGROUP_REDUCTION_HPP
 
 #include <Kokkos_Macros.hpp>
-
-#include <cstring>
+#include <cstring>  // std::memcpy
 
 namespace Kokkos::Impl::SYCLReduction {
 
