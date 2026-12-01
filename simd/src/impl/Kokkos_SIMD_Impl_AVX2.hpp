@@ -576,6 +576,9 @@ struct simd_mask_native_ops<std::int64_t, simd_abi::avx2_fixed_size<4>,
           -std::int64_t(v(std::integral_constant<simd_size_t, 2>())),
           -std::int64_t(v(std::integral_constant<simd_size_t, 3>()))))
 
+  KOKKOS_SIMD_IMPL_DEFINE_CONVERSION_FN_HOST(
+      vector_type, convert_from, float, abi_type,
+      _mm256_cvtepi32_epi64(_mm_castps_si128(v)))
   KOKKOS_SIMD_IMPL_DEFINE_CONVERSION_FN_HOST(vector_type, convert_from,
                                              std::int32_t, abi_type,
                                              _mm256_cvtepi32_epi64(v))
@@ -629,6 +632,9 @@ struct simd_mask_native_ops<std::uint64_t, simd_abi::avx2_fixed_size<4>,
           -std::int64_t(v(std::integral_constant<simd_size_t, 2>())),
           -std::int64_t(v(std::integral_constant<simd_size_t, 3>()))))
 
+  KOKKOS_SIMD_IMPL_DEFINE_CONVERSION_FN_HOST(
+      vector_type, convert_from, float, abi_type,
+      _mm256_cvtepi32_epi64(_mm_castps_si128(v)))
   KOKKOS_SIMD_IMPL_DEFINE_CONVERSION_FN_HOST(vector_type, convert_from,
                                              std::int32_t, abi_type,
                                              _mm256_cvtepi32_epi64(v))
