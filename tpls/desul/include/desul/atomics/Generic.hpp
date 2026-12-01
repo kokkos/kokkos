@@ -30,7 +30,6 @@ DESUL_IMPL_ACC_ROUTINE_DIRECTIVE
 template <class T, class MemoryOrder, class MemoryScope>
 DESUL_INLINE_FUNCTION T
 atomic_exchange(T* dest, T val, MemoryOrder order, MemoryScope scope) {
-  DESUL_IF_ON_HOST_INTEGRAL(T, return Impl::host_atomic_exchange(dest, val, order, scope);)
   DESUL_IF_ON_DEVICE(return Impl::device_atomic_exchange(dest, val, order, scope);)
   DESUL_IF_ON_HOST(return Impl::host_atomic_exchange(dest, val, order, scope);)
 }
@@ -39,8 +38,6 @@ DESUL_IMPL_ACC_ROUTINE_DIRECTIVE
 template <class T, class MemoryOrder, class MemoryScope>
 DESUL_INLINE_FUNCTION T
 atomic_compare_exchange(T* dest, T cmp, T val, MemoryOrder order, MemoryScope scope) {
-  DESUL_IF_ON_HOST_INTEGRAL(
-      T, return Impl::host_atomic_compare_exchange(dest, cmp, val, order, scope);)
   DESUL_IF_ON_DEVICE(
       return Impl::device_atomic_compare_exchange(dest, cmp, val, order, scope);)
   DESUL_IF_ON_HOST(
