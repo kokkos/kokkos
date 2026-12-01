@@ -274,9 +274,8 @@ struct AtomicAccessorRelaxed {
 //============= Reference Counted Accessor and DataHandle =============
 //=====================================================================
 
-// ADL customization point used by View internals to get a raw pointer from a
-// data handle.
-// Provide an corresponding overload in a handle's namespace.
+// Internal helper used by View internals to get a raw pointer from a data
+// handle.
 template <class HandleType>
 KOKKOS_INLINE_FUNCTION constexpr auto ptr_from_data_handle(
     const HandleType& handle) {
