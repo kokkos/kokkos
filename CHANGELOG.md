@@ -10,7 +10,7 @@
 #### SIMD:
 * Restore the conversion operator and constructor from host intrinsic types for AVX2 [\#9733](https://github.com/kokkos/kokkos/pull/9733)
 * Use the native AVX2 mask conversions between element types again instead of the slower element-wise fallback (performance regression) [\#9784](https://github.com/kokkos/kokkos/pull/9784)
-* Add missing mask conversions from `int64_t`/`uint64_t` to `float` for AVX2 [\#9819](https://github.com/kokkos/kokkos/pull/9819)
+* Add missing mask conversions from `float` to `int64_t`/`uint64_t` for AVX2 [\#9819](https://github.com/kokkos/kokkos/pull/9819)
 
 ## 5.3.0
 
