@@ -305,7 +305,6 @@ class OffsetView : public View<DataType, Properties...> {
     for (size_t i = 0; i < base_t::rank(); ++i) m_begins[i] = invalid_index();
   }
 
-  // interoperability with View
  private:
   using view_type =
       View<typename traits::data_type, typename traits::array_layout,
@@ -326,9 +325,8 @@ class OffsetView : public View<DataType, Properties...> {
   KOKKOS_FUNCTION OffsetView(const View<RT, RP...>& aview,
                              const index_list_type& begins)
       : base_t(aview) {
-    // No view constructor properties are given, so there is no label, just as
-    // for a View constructed from properties without one.
-    runtime_check_begins(begins, "");
+    KOKKOS_IF_ON_HOST((runtime_check_begins(begins, base_t::label().c_str());));
+    KOKKOS_IF_ON_DEVICE((runtime_check_begins(begins, "");))
     for (size_t i = 0; i < base_t::rank(); ++i) {
       m_begins[i] = at(begins, i);
     }
@@ -337,8 +335,6 @@ class OffsetView : public View<DataType, Properties...> {
   KOKKOS_FUNCTION OffsetView(const View<RT, RP...>& aview,
                              const begins_type& beg)
       : base_t(aview), m_begins(beg) {}
-
-  // may assign unmanaged from managed.
 
   template <class RT, class... RP>
   KOKKOS_FUNCTION OffsetView(const OffsetView<RT, RP...>& rhs)
@@ -380,15 +376,12 @@ class OffsetView : public View<DataType, Properties...> {
 
   template <typename Range>
   KOKKOS_FUNCTION static int64_t at(const Range& a, size_t pos) {
-    // For Kokkos::Array the size is a compile-time constant, so this check is
-    // free; it also keeps callers that query every possible rank in bounds.
     if (pos >= a.size()) return invalid_index();
     return *(a.begin() + pos);
   }
 
-  // Whether an index range holds exactly one entry per rank. The length of
-  // fixed-size ranges is already enforced by the constructor constraints, so
-  // only runtime-sized ranges (index_list_type) are checked.
+  // The length of fixed-size ranges are already enforced by the constructor
+  // constraints, only runtime-sized ranges (index_list_type) are checked.
   template <typename Range>
   KOKKOS_FUNCTION static constexpr bool rank_is_equal_size(const Range& r) {
     if constexpr (Impl::IsFixedIntegralIndexRange<Range, base_t::rank()>) {
@@ -476,7 +469,6 @@ class OffsetView : public View<DataType, Properties...> {
   }
 
   // Check begins given alongside already known extents.
-  // label names the view in the error message.
   KOKKOS_FUNCTION static void runtime_check_begins(
       const index_list_type& begins, const char* label) {
     if (has_valid_range(begins)) return;
@@ -614,25 +606,30 @@ class OffsetView : public View<DataType, Properties...> {
                       index_list_type begins_, index_list_type ends_)
       : OffsetView(begins_ends_tag{}, arg_prop, begins_, ends_) {
 #ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
-    static_assert(base_t::rank() != 2,
-                  "Change of behavior for OffsetView. The end index of the "
-                  "label/view_alloc constructors changed from inclusive to "
-                  "exclusive! The pointer constructors OffsetView(ptr, begins, "
-                  "ends) were and still are exclusive.");
+    static_assert(
+        base_t::rank() != 2,
+        "Change of behavior for OffsetView. The end index of the "
+        "label/view_alloc constructors changed from inclusive to "
+        "exclusive! If the calling constructor uses an exclusive "
+        "end index, configure Kokkos with "
+        "'Kokkos_ENABLE_DEPRECATED_CODE_5=OFF' to remove the assert.");
 #endif
   }
 
   template <Kokkos::Impl::ViewLabel Label>
   explicit OffsetView(const Label& arg_label, index_list_type begins_,
                       index_list_type ends_)
-      : OffsetView(Kokkos::Impl::ViewCtorProp<std::string>(arg_label), begins_,
+      : OffsetView(begins_ends_tag{},
+                   Kokkos::Impl::ViewCtorProp<std::string>(arg_label), begins_,
                    ends_) {
 #ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
-    static_assert(base_t::rank() != 2,
-                  "Change of behavior for OffsetView. The end index of the "
-                  "label/view_alloc constructors changed from inclusive to "
-                  "exclusive! The pointer constructors OffsetView(ptr, begins, "
-                  "ends) were and still are exclusive.");
+    static_assert(
+        base_t::rank() != 2,
+        "Change of behavior for OffsetView. The end index of the "
+        "label/view_alloc constructors changed from inclusive to "
+        "exclusive! If the calling constructor uses an exclusive "
+        "end index, configure Kokkos with "
+        "'Kokkos_ENABLE_DEPRECATED_CODE_5=OFF' to remove the assert.");
 #endif
   }
 
