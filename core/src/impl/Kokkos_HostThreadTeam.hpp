@@ -736,10 +736,9 @@ KOKKOS_INLINE_FUNCTION void parallel_for_impl(
 
   for (iType i = loop_boundaries.start; i < loop_boundaries.end;
        i += loop_boundaries.increment) {
-    if constexpr (Impl::is_invocable_normal_functor<iType, Closure>) {
+    if constexpr (Impl::is_invocable_by_index<iType, Closure>) {
       closure(i);
-    } else if constexpr (Impl::is_invocable_member_functor<iType, Closure,
-                                                           Member>) {
+    } else if constexpr (Impl::is_invocable_by_handle<iType, Closure, Member>) {
       closure(thread_handle_t(loop_boundaries.member), i);
     } else {
       static_assert(Kokkos::Impl::always_false<Closure>::value,
@@ -783,7 +782,7 @@ KOKKOS_INLINE_FUNCTION void parallel_for_impl(
 #endif
   for (iType i = loop_boundaries.start; i < loop_boundaries.end;
        i += loop_boundaries.increment) {
-    if constexpr (Impl::is_invocable_normal_functor<iType, Closure>) {
+    if constexpr (Impl::is_invocable_by_index<iType, Closure>) {
       closure(i);
     } else {
       static_assert(Kokkos::Impl::always_false<Closure>::value,
