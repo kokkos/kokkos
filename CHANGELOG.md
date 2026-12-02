@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 5.3.1
+
+[Full Changelog](https://github.com/kokkos/kokkos/compare/5.3.0...5.3.1)
+
+### Bug Fixes
+* Workaround bogus GCC 12.1-12.3 warning in MDRangePolicy precondition check [\#9772](https://github.com/kokkos/kokkos/pull/9772)
+* Fix AVX2 mask conversions between element types using the element-wise fallback instead of the native conversion (performance regression) [\#9784](https://github.com/kokkos/kokkos/pull/9784)
+* simd: restored host intrinsic conversion operator and constructor for AVX2 [\#9773](https://github.com/kokkos/kokkos/pull/9733)
+* Add missing `float` mask conversions for AVX2 `int64_t` / `uint64_t` [\#9819](https://github.com/kokkos/kokkos/pull/9819)
+
 ## 5.3.0
 
 [Full Changelog](https://github.com/kokkos/kokkos/compare/5.2.2...5.3.0)
