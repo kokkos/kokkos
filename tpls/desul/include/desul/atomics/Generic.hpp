@@ -161,7 +161,6 @@ template <class T, class MemoryOrder, class MemoryScope>
 DESUL_INLINE_FUNCTION T atomic_load(const T* const dest,
                                     MemoryOrder order,
                                     MemoryScope scope) {
-  DESUL_IF_ON_HOST_INTEGRAL(T, return Impl::host_atomic_load(dest, order, scope);)
   DESUL_IF_ON_DEVICE(return Impl::device_atomic_load(dest, order, scope);)
   DESUL_IF_ON_HOST(return Impl::host_atomic_load(dest, order, scope);)
 }
