@@ -444,7 +444,7 @@ jobs:
             -DCMAKE_CXX_STANDARD=23 \
             -DCMAKE_CXX_COMPILER=g++ \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_CLANG_TIDY="clang-tidy;-warnings-as-errors=*" \
+            -DCMAKE_CXX_CLANG_TIDY="clang-tidy;--config-file=${GITHUB_WORKSPACE}/.clang-tidy-extra;--warnings-as-errors=*" \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo
 
       - name: build_and_install_kokkos
