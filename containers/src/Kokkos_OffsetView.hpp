@@ -346,6 +346,15 @@ class OffsetView : public View<DataType, Properties...> {
   KOKKOS_FUNCTION static constexpr const char* unmanaged_label() {
     return "UNMANAGED";
   }
+  template <typename... P>
+  static constexpr const std::string label_from_view_ctor_prop(
+      const Kokkos::Impl::ViewCtorProp<P...>& arg_prop) {
+    return Kokkos::Impl::ViewCtorProp<P...>::has_pointer
+               ? unmanaged_label()
+               : Kokkos::Impl::get_property<Kokkos::Impl::LabelTag>(
+                     Kokkos::Impl::with_properties_if_unset(arg_prop,
+                                                            std::string{}));
+  }
 
   // Copies a fixed-size index range into begins_type. Host-only, since the
   // members of std::array and std::span can't be called in device code.
@@ -518,10 +527,7 @@ class OffsetView : public View<DataType, Properties...> {
              const B& begins_, const E& ends_)
       : base_t(arg_prop, compute_layout_from_begins_ends(
                              begins_, ends_,
-                             Kokkos::Impl::get_property<Kokkos::Impl::LabelTag>(
-                                 Kokkos::Impl::with_properties_if_unset(
-                                     arg_prop, std::string{}))
-                                 .c_str())) {
+                             label_from_view_ctor_prop(arg_prop).c_str())) {
     for (size_t i = 0; i < m_begins.size(); ++i) m_begins[i] = at(begins_, i);
   }
 
@@ -650,7 +656,37 @@ class OffsetView : public View<DataType, Properties...> {
                    ends_) {}
 
 #ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
-  // Deprecated: use begin/end range constructors instead.
+ private:
+  using deprecated_ranges_type = std::array<std::pair<int64_t, int64_t>, 8>;
+
+  static begins_type deprecated_ranges_to_begins(
+      const deprecated_ranges_type& ranges, const char* label) {
+    Impl::OffsetViewErrorMessage msg;
+    msg << "label=(\"" << label << "\")\n";
+    bool has_valid_begin{true};
+    for (size_t i = base_t::rank(); i < ranges.size(); ++i) {
+      if (ranges[i].first == invalid_index()) continue;
+      msg << "OffsetView of rank " << base_t::rank()
+          << " requires invalid index in dimension " << i << "\n"
+          << "The acutal given index is " << ranges[i].first << "]\n";
+      has_valid_begin = false;
+    }
+    if (not has_valid_begin) Kokkos::abort(msg.c_str());
+    begins_type begins{};
+    for (size_t i = 0; i < base_t::rank(); ++i) begins[i] = ranges[i].first;
+    return begins;
+  }
+
+  static begins_type deprecated_ranges_to_ends(
+      const deprecated_ranges_type& ranges) {
+    begins_type ends{};
+    for (size_t i = 0; i < base_t::rank(); ++i)
+      ends[i] = ranges[i].second == invalid_index() ? invalid_index()
+                                                    : ranges[i].second + 1;
+    return ends;
+  }
+
+ public:
   template <Kokkos::Impl::ViewLabel Label>
   KOKKOS_DEPRECATED_WITH_COMMENT(
       "OffsetView pair constructors are deprecated. Use begins/ends range "
@@ -665,34 +701,14 @@ class OffsetView : public View<DataType, Properties...> {
       const std::pair<int64_t, int64_t> range5 = invalid_range(),
       const std::pair<int64_t, int64_t> range6 = invalid_range(),
       const std::pair<int64_t, int64_t> range7 = invalid_range())
-      : OffsetView(Kokkos::Impl::ViewCtorProp<std::string>(arg_label),
-                   typename traits::array_layout(
-                       range0.first == invalid_index()
-                           ? KOKKOS_IMPL_CTOR_DEFAULT_ARG - 1
-                           : range0.second - range0.first + 1,
-                       range1.first == invalid_index()
-                           ? KOKKOS_IMPL_CTOR_DEFAULT_ARG
-                           : range1.second - range1.first + 1,
-                       range2.first == invalid_index()
-                           ? KOKKOS_IMPL_CTOR_DEFAULT_ARG
-                           : range2.second - range2.first + 1,
-                       range3.first == invalid_index()
-                           ? KOKKOS_IMPL_CTOR_DEFAULT_ARG
-                           : range3.second - range3.first + 1,
-                       range4.first == invalid_index()
-                           ? KOKKOS_IMPL_CTOR_DEFAULT_ARG
-                           : range4.second - range4.first + 1,
-                       range5.first == invalid_index()
-                           ? KOKKOS_IMPL_CTOR_DEFAULT_ARG
-                           : range5.second - range5.first + 1,
-                       range6.first == invalid_index()
-                           ? KOKKOS_IMPL_CTOR_DEFAULT_ARG
-                           : range6.second - range6.first + 1,
-                       range7.first == invalid_index()
-                           ? KOKKOS_IMPL_CTOR_DEFAULT_ARG
-                           : range7.second - range7.first + 1),
-                   {range0.first, range1.first, range2.first, range3.first,
-                    range4.first, range5.first, range6.first, range7.first}) {
+      : OffsetView(
+            begins_ends_tag{},
+            Kokkos::Impl::ViewCtorProp<std::string>(arg_label),
+            deprecated_ranges_to_begins({range0, range1, range2, range3, range4,
+                                         range5, range6, range7},
+                                        std::string(arg_label).c_str()),
+            deprecated_ranges_to_ends({range0, range1, range2, range3, range4,
+                                       range5, range6, range7})) {
     static_assert(
         base_t::rank() != 2,
         "OffsetView: pair constructors are ambiguous for rank-2 views — "
@@ -715,34 +731,14 @@ class OffsetView : public View<DataType, Properties...> {
       const std::pair<int64_t, int64_t> range5 = invalid_range(),
       const std::pair<int64_t, int64_t> range6 = invalid_range(),
       const std::pair<int64_t, int64_t> range7 = invalid_range())
-      : OffsetView(arg_prop,
-                   typename traits::array_layout(
-                       range0.first == invalid_index()
-                           ? KOKKOS_IMPL_CTOR_DEFAULT_ARG
-                           : range0.second - range0.first + 1,
-                       range1.first == invalid_index()
-                           ? KOKKOS_IMPL_CTOR_DEFAULT_ARG
-                           : range1.second - range1.first + 1,
-                       range2.first == invalid_index()
-                           ? KOKKOS_IMPL_CTOR_DEFAULT_ARG
-                           : range2.second - range2.first + 1,
-                       range3.first == invalid_index()
-                           ? KOKKOS_IMPL_CTOR_DEFAULT_ARG
-                           : range3.second - range3.first + 1,
-                       range4.first == invalid_index()
-                           ? KOKKOS_IMPL_CTOR_DEFAULT_ARG
-                           : range4.second - range4.first + 1,
-                       range5.first == invalid_index()
-                           ? KOKKOS_IMPL_CTOR_DEFAULT_ARG
-                           : range5.second - range5.first + 1,
-                       range6.first == invalid_index()
-                           ? KOKKOS_IMPL_CTOR_DEFAULT_ARG
-                           : range6.second - range6.first + 1,
-                       range7.first == invalid_index()
-                           ? KOKKOS_IMPL_CTOR_DEFAULT_ARG
-                           : range7.second - range7.first + 1),
-                   {range0.first, range1.first, range2.first, range3.first,
-                    range4.first, range5.first, range6.first, range7.first}) {
+      : OffsetView(
+            begins_ends_tag{}, arg_prop,
+            deprecated_ranges_to_begins(
+                {range0, range1, range2, range3, range4, range5, range6,
+                 range7},
+                label_from_view_ctor_prop(arg_prop).c_str()),
+            deprecated_ranges_to_ends({range0, range1, range2, range3, range4,
+                                       range5, range6, range7})) {
     static_assert(
         base_t::rank() != 2,
         "OffsetView: pair constructors are ambiguous for rank-2 views — "
@@ -758,7 +754,10 @@ class OffsetView : public View<DataType, Properties...> {
       typename traits::array_layout const& arg_layout,
       const index_list_type begins)
       : base_t(arg_prop, arg_layout) {
-    runtime_check_begins(begins, unmanaged_label());
+    KOKKOS_IF_ON_HOST(
+        (runtime_check_begins(begins,
+                              label_from_view_ctor_prop(arg_prop).c_str());))
+    KOKKOS_IF_ON_DEVICE((runtime_check_begins(begins, "");))
     for (size_t i = 0; i < begins.size(); ++i) {
       m_begins[i] = begins.begin()[i];
     }
@@ -773,10 +772,12 @@ class OffsetView : public View<DataType, Properties...> {
     requires(!Kokkos::Impl::ViewCtorProp<P...>::has_pointer)
   explicit OffsetView(const Kokkos::Impl::ViewCtorProp<P...>& arg_prop,
                       typename traits::array_layout const& arg_layout,
-                      const index_list_type minIndices)
+                      const index_list_type begins)
       : base_t(arg_prop, arg_layout) {
-    for (size_t i = 0; i < base_t::rank(); ++i)
-      m_begins[i] = minIndices.begin()[i];
+    runtime_check_begins(begins, base_t::label().c_str());
+    for (size_t i = 0; i < base_t::rank(); ++i) {
+      m_begins[i] = begins.begin()[i];
+    }
   }
 };
 
@@ -1005,12 +1006,14 @@ inline auto create_mirror(const Kokkos::Experimental::OffsetView<T, P...>& src,
     auto prop_copy = Impl::with_properties_if_unset(
         arg_prop, std::string(src.label()).append("_mirror"));
 
-    return typename Kokkos::Impl::MirrorOffsetViewType<
-        Space, T, P...>::dest_view_type(prop_copy, src.layout(),
-                                        {src.begin(0), src.begin(1),
-                                         src.begin(2), src.begin(3),
-                                         src.begin(4), src.begin(5),
-                                         src.begin(6), src.begin(7)});
+    using dest_view_type =
+        typename Kokkos::Impl::MirrorOffsetViewType<Space, T,
+                                                    P...>::dest_view_type;
+    constexpr size_t rank = Kokkos::Experimental::OffsetView<T, P...>::rank();
+
+    return [&]<size_t... I>(std::index_sequence<I...>) {
+      return dest_view_type(prop_copy, src.layout(), {src.begin(I)...});
+    }(std::make_index_sequence<rank>{});
   } else {
     return typename Kokkos::Experimental::OffsetView<T, P...>::host_mirror_type(
         Kokkos::create_mirror(arg_prop, src.view()), src.begins());
