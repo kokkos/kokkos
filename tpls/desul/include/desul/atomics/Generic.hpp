@@ -171,7 +171,6 @@ DESUL_INLINE_FUNCTION void atomic_store(T* const dest,
                                         const T val,
                                         MemoryOrder order,
                                         MemoryScope scope) {
-  DESUL_IF_ON_HOST_INTEGRAL(T, return Impl::host_atomic_store(dest, val, order, scope);)
   DESUL_IF_ON_DEVICE(return Impl::device_atomic_store(dest, val, order, scope);)
   DESUL_IF_ON_HOST(return Impl::host_atomic_store(dest, val, order, scope);)
 }
