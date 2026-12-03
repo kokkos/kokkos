@@ -50,8 +50,6 @@ atomic_compare_exchange(T* dest, T cmp, T val, MemoryOrder order, MemoryScope sc
   template <class T, class MemoryOrder, class MemoryScope>                            \
   DESUL_INLINE_FUNCTION T atomic_fetch##_OP(                                          \
       T* const dest, const T val, MemoryOrder order, MemoryScope scope) {             \
-    DESUL_IF_ON_HOST_INTEGRAL(                                                        \
-        T, return Impl::host_atomic_fetch##_OP(dest, val, order, scope);)             \
     DESUL_IF_ON_DEVICE(                                                               \
         return Impl::device_atomic_fetch##_OP(dest, val, order, scope);)              \
     DESUL_IF_ON_HOST(return Impl::host_atomic_fetch##_OP(dest, val, order, scope);)   \
@@ -61,8 +59,6 @@ atomic_compare_exchange(T* dest, T cmp, T val, MemoryOrder order, MemoryScope sc
   template <class T, class MemoryOrder, class MemoryScope>                            \
   DESUL_INLINE_FUNCTION T atomic##_OP##_fetch(                                        \
       T* const dest, const T val, MemoryOrder order, MemoryScope scope) {             \
-    DESUL_IF_ON_HOST_INTEGRAL(                                                        \
-        T, return Impl::host_atomic##_OP##_fetch(dest, val, order, scope);)           \
     DESUL_IF_ON_DEVICE(                                                               \
         return Impl::device_atomic##_OP##_fetch(dest, val, order, scope);)            \
     DESUL_IF_ON_HOST(return Impl::host_atomic##_OP##_fetch(dest, val, order, scope);) \
@@ -72,8 +68,6 @@ atomic_compare_exchange(T* dest, T cmp, T val, MemoryOrder order, MemoryScope sc
   template <class T, class MemoryOrder, class MemoryScope>                            \
   DESUL_INLINE_FUNCTION void atomic##_OP(                                             \
       T* const dest, const T val, MemoryOrder order, MemoryScope scope) {             \
-    DESUL_IF_ON_HOST_INTEGRAL(                                                        \
-        T, return Impl::host_atomic##_OP(dest, val, order, scope);)                   \
     DESUL_IF_ON_DEVICE(Impl::device_atomic##_OP(dest, val, order, scope);)            \
     DESUL_IF_ON_HOST(Impl::host_atomic##_OP(dest, val, order, scope);)                \
   }
