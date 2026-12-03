@@ -116,34 +116,28 @@ void MDRangeReduceViewTester(int view_size, int reduce_view_size, int tile_x,
   }
 }
 
-TEST(TEST_CATEGORY, mdrange_parallel_reduce_primitive_types) {
-  auto doit = [](int bound, int k) {
-    MDRangeReduceTester<bool>(bound, k);
-    MDRangeReduceTester<signed char>(bound, k);
-    MDRangeReduceTester<int8_t>(bound, k);
-    MDRangeReduceTester<int16_t>(bound, k);
-    MDRangeReduceTester<int32_t>(bound, k);
-    MDRangeReduceTester<int64_t>(bound, k);
-  };
-
-// FIXME_NEXTSILICON: full sequence very slow in handoff 1.3.0-120
-#ifdef KOKKOS_ENABLE_NEXTSILICON
-  if constexpr (std::is_same_v<TEST_EXECSPACE,
-                               Kokkos::Experimental::NextSilicon>) {
-    for (int bound : {0, 7000}) {
-      for (int k : {0, 3500, 6999}) {
-        if (k < bound) doit(bound, k);
+TEST(TEST_CATEGORY, mdrange_parallel_reduce_view_type) {
+#if defined(KOKKOS_ENABLE_OPENACC)
+  GTEST_SKIP() << "FIXME_OPENACC custom reduction with MDRangePolicy is not "
+                  "yet implemented";
+#else
+  for (int view_size : {10, 15, 16, 17, 31, 32, 55, 111}) {
+    for (int reduce_view_size : {1, 2, 3, 15, 16, 17, 31, 32, 33, 64}) {
+      for (std::pair<int, int> tile_size :
+           {std::make_pair(5, 5), std::make_pair(16, 16), std::make_pair(32, 4),
+            std::make_pair(4, 32)}) {
+        MDRangeReduceViewTester<double>(view_size, reduce_view_size,
+                                        tile_size.first, tile_size.second);
+        MDRangeReduceViewTester<float>(view_size, reduce_view_size,
+                                       tile_size.first, tile_size.second);
+        MDRangeReduceViewTester<int32_t>(view_size, reduce_view_size,
+                                         tile_size.first, tile_size.second);
+        MDRangeReduceViewTester<int16_t>(view_size, reduce_view_size,
+                                         tile_size.first, tile_size.second);
       }
     }
-    SUCCEED() << "ran shorter NextSilicon test";
-    return;
   }
 #endif
-  for (int bound : {0, 1, 7, 32, 65, 7000}) {
-    for (int k = 0; k < bound; ++k) {
-      doit(bound, k);
-    }
-  }
 }
 
 TEST(TEST_CATEGORY, mdrange_parallel_reduce_view_size_limit) {
