@@ -32,6 +32,11 @@ KOKKOS_FORCEINLINE_FUNCTION auto simd_mask_convert_from(From const& other) {
     return Ops::template convert_from<U>(other);
   }
 }
+
+template <typename Abi>
+concept Avx2Abi = std::same_as<Abi, simd_abi::avx2_fixed_size<4>> ||
+                  std::same_as<Abi, simd_abi::avx2_fixed_size<8>>;
+
 }  // namespace Impl
 
 template <typename T, Impl::simd_size_t N>
@@ -208,17 +213,19 @@ KOKKOS_SIMD_IMPL_DEFINE_MATH_FN(std::uint64_t,
 
 namespace Experimental {
 
-KOKKOS_SIMD_IMPL_DEFINE_LOAD_STORE_FN_AVX2(double, simd_abi::avx2_fixed_size<4>)
-KOKKOS_SIMD_IMPL_DEFINE_LOAD_STORE_FN_AVX2(float, simd_abi::avx2_fixed_size<4>)
-KOKKOS_SIMD_IMPL_DEFINE_LOAD_STORE_FN_AVX2(float, simd_abi::avx2_fixed_size<8>)
-KOKKOS_SIMD_IMPL_DEFINE_LOAD_STORE_FN_AVX2(std::int32_t,
-                                           simd_abi::avx2_fixed_size<4>)
-KOKKOS_SIMD_IMPL_DEFINE_LOAD_STORE_FN_AVX2(std::int32_t,
-                                           simd_abi::avx2_fixed_size<8>)
-KOKKOS_SIMD_IMPL_DEFINE_LOAD_STORE_FN_AVX2(std::int64_t,
-                                           simd_abi::avx2_fixed_size<4>)
-KOKKOS_SIMD_IMPL_DEFINE_LOAD_STORE_FN_AVX2(std::uint64_t,
-                                           simd_abi::avx2_fixed_size<4>)
+KOKKOS_SIMD_IMPL_DEFINE_LOAD_FN_AVX2(Impl::Avx2Abi)
+
+KOKKOS_SIMD_IMPL_DEFINE_STORE_FN_AVX2(double, simd_abi::avx2_fixed_size<4>)
+KOKKOS_SIMD_IMPL_DEFINE_STORE_FN_AVX2(float, simd_abi::avx2_fixed_size<4>)
+KOKKOS_SIMD_IMPL_DEFINE_STORE_FN_AVX2(float, simd_abi::avx2_fixed_size<8>)
+KOKKOS_SIMD_IMPL_DEFINE_STORE_FN_AVX2(std::int32_t,
+                                      simd_abi::avx2_fixed_size<4>)
+KOKKOS_SIMD_IMPL_DEFINE_STORE_FN_AVX2(std::int32_t,
+                                      simd_abi::avx2_fixed_size<8>)
+KOKKOS_SIMD_IMPL_DEFINE_STORE_FN_AVX2(std::int64_t,
+                                      simd_abi::avx2_fixed_size<4>)
+KOKKOS_SIMD_IMPL_DEFINE_STORE_FN_AVX2(std::uint64_t,
+                                      simd_abi::avx2_fixed_size<4>)
 
 #ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
 KOKKOS_SIMD_IMPL_DEFINE_MASKED_FN_AVX2(condition)

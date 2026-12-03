@@ -421,58 +421,110 @@ copysign(Experimental::basic_simd<T, Experimental::simd_abi::scalar> const& a,
 
 namespace Experimental {
 
-template <typename SimdType, typename... Flags>
-  requires Impl::ScalarAbi<typename SimdType::abi_type>
+template <typename SimdType, typename Ptr, typename... Flags>
+  requires Impl::ScalarAbi<typename SimdType::abi_type> &&
+           std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_FORCEINLINE_FUNCTION constexpr SimdType simd_unchecked_load(
-    const typename SimdType::value_type* ptr,
-    simd_flags<Flags...> flag = simd_flag_default) {
+    Ptr&& ptr, simd_flags<Flags...> flag = simd_flag_default) {
   return SimdType(ptr, flag);
 }
 
-template <typename T, typename... Flags>
+template <typename Ptr, typename T, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_FORCEINLINE_FUNCTION constexpr basic_simd<T, simd_abi::scalar>
-simd_unchecked_load(const T* ptr,
-                    basic_simd_mask<T, simd_abi::scalar> const& mask,
+simd_unchecked_load(Ptr&& ptr, basic_simd_mask<T, simd_abi::scalar> const& mask,
                     simd_flags<Flags...> flag = simd_flag_default) {
   return basic_simd<T, simd_abi::scalar>(ptr, mask, flag);
 }
 
-template <typename SimdType, typename... Flags>
-  requires Impl::ScalarAbi<typename SimdType::abi_type>
+template <typename SimdType, typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>> &&
+           Impl::ScalarAbi<typename SimdType::abi_type>
 KOKKOS_FORCEINLINE_FUNCTION constexpr SimdType simd_unchecked_load(
-    const typename SimdType::value_type* ptr,
-    typename SimdType::mask_type const& mask,
+    Ptr&& ptr, typename SimdType::mask_type const& mask,
     simd_flags<Flags...> flag = simd_flag_default) {
   return SimdType(ptr, mask, flag);
 }
 
-template <typename T, typename... Flags>
+template <typename SimdType, Impl::Ranges::contiguous_range R,
+          typename... Flags>
+  requires Impl::ScalarAbi<typename SimdType::abi_type> &&
+           Impl::Ranges::sized_range<R>
+KOKKOS_FORCEINLINE_FUNCTION constexpr SimdType simd_unchecked_load(
+    R&& r, simd_flags<Flags...> flag = simd_flag_default) {
+  Impl::check_static_range_size<SimdType>(r);
+  return SimdType(Impl::Ranges::data(r), flag);
+}
+
+template <Impl::Ranges::contiguous_range R, typename... Flags,
+          typename T = Impl::Ranges::range_value_t<R>>
+  requires Impl::Ranges::sized_range<R>
 KOKKOS_FORCEINLINE_FUNCTION constexpr basic_simd<T, simd_abi::scalar>
-simd_partial_load(const T* ptr,
-                  basic_simd_mask<T, simd_abi::scalar> const& mask,
+simd_unchecked_load(R&& r, basic_simd_mask<T, simd_abi::scalar> const& mask,
+                    simd_flags<Flags...> flag = simd_flag_default) {
+  Impl::check_static_range_size<basic_simd<T, simd_abi::scalar>>(r);
+  return basic_simd<T, simd_abi::scalar>(Impl::Ranges::data(r), mask, flag);
+}
+
+template <typename SimdType, Impl::Ranges::contiguous_range R,
+          typename... Flags>
+  requires Impl::ScalarAbi<typename SimdType::abi_type> &&
+           Impl::Ranges::sized_range<R>
+KOKKOS_FORCEINLINE_FUNCTION constexpr SimdType simd_unchecked_load(
+    R&& r, typename SimdType::mask_type const& mask,
+    simd_flags<Flags...> flag = simd_flag_default) {
+  Impl::check_static_range_size<SimdType>(r);
+  return SimdType(Impl::Ranges::data(r), mask, flag);
+}
+
+template <typename T, typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
+KOKKOS_FORCEINLINE_FUNCTION constexpr basic_simd<T, simd_abi::scalar>
+simd_partial_load(Ptr&& ptr, basic_simd_mask<T, simd_abi::scalar> const& mask,
                   simd_flags<Flags...> flag = simd_flag_default) {
   return basic_simd<T, simd_abi::scalar>(ptr, mask, flag);
 }
 
-template <typename SimdType, typename... Flags>
-  requires Impl::ScalarAbi<typename SimdType::abi_type>
+template <typename SimdType, typename Ptr, typename... Flags>
+  requires Impl::ScalarAbi<typename SimdType::abi_type> &&
+           std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_FORCEINLINE_FUNCTION constexpr SimdType simd_partial_load(
-    const typename SimdType::value_type* ptr,
-    typename SimdType::mask_type const& mask,
+    Ptr&& ptr, typename SimdType::mask_type const& mask,
     simd_flags<Flags...> flag = simd_flag_default) {
   return SimdType(ptr, mask, flag);
 }
 
-template <typename T, typename... Flags>
+template <Impl::Ranges::contiguous_range R, typename... Flags,
+          typename T = Impl::Ranges::range_value_t<R>>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_FORCEINLINE_FUNCTION constexpr basic_simd<T, simd_abi::scalar>
+simd_partial_load(R&& r, basic_simd_mask<T, simd_abi::scalar> const& mask,
+                  simd_flags<Flags...> flag = simd_flag_default) {
+  return basic_simd<T, simd_abi::scalar>(Impl::Ranges::data(r), mask, flag);
+}
+
+template <typename SimdType, Impl::Ranges::contiguous_range R,
+          typename... Flags>
+  requires Impl::ScalarAbi<typename SimdType::abi_type> &&
+           Impl::Ranges::sized_range<R>
+KOKKOS_FORCEINLINE_FUNCTION constexpr SimdType simd_partial_load(
+    R&& r, typename SimdType::mask_type const& mask,
+    simd_flags<Flags...> flag = simd_flag_default) {
+  return SimdType(Impl::Ranges::data(r), mask, flag);
+}
+
+template <typename T, typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_FORCEINLINE_FUNCTION constexpr void simd_unchecked_store(
-    basic_simd<T, simd_abi::scalar> const& simd, T* ptr,
+    basic_simd<T, simd_abi::scalar> const& simd, Ptr&& ptr,
     [[maybe_unused]] simd_flags<Flags...> flag = simd_flag_default) {
   *ptr = simd[0];
 }
 
-template <typename T, typename... Flags>
+template <typename T, typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_FORCEINLINE_FUNCTION constexpr void simd_unchecked_store(
-    basic_simd<T, simd_abi::scalar> const& simd, T* ptr,
+    basic_simd<T, simd_abi::scalar> const& simd, Ptr&& ptr,
     typename basic_simd<T, simd_abi::scalar>::mask_type const& mask,
     [[maybe_unused]] simd_flags<Flags...> flag = simd_flag_default) {
   if (mask) {
@@ -480,13 +532,48 @@ KOKKOS_FORCEINLINE_FUNCTION constexpr void simd_unchecked_store(
   }
 }
 
-template <typename T, typename... Flags>
+template <typename T, Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_FORCEINLINE_FUNCTION constexpr void simd_unchecked_store(
+    basic_simd<T, simd_abi::scalar> const& simd, R&& r,
+    [[maybe_unused]] simd_flags<Flags...> flag = simd_flag_default) {
+  Impl::check_static_range_size<basic_simd<T, simd_abi::scalar>>(r);
+
+  Impl::Ranges::data(r)[0] = simd[0];
+}
+
+template <typename T, Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_FORCEINLINE_FUNCTION constexpr void simd_unchecked_store(
+    basic_simd<T, simd_abi::scalar> const& simd, R&& r,
+    typename basic_simd<T, simd_abi::scalar>::mask_type const& mask,
+    [[maybe_unused]] simd_flags<Flags...> flag = simd_flag_default) {
+  Impl::check_static_range_size<basic_simd<T, simd_abi::scalar>>(r);
+
+  if (mask) {
+    Impl::Ranges::data(r)[0] = simd[0];
+  }
+}
+
+template <typename T, typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_FORCEINLINE_FUNCTION constexpr void simd_partial_store(
-    basic_simd<T, simd_abi::scalar> const& simd, T* ptr,
+    basic_simd<T, simd_abi::scalar> const& simd, Ptr&& ptr,
     typename basic_simd<T, simd_abi::scalar>::mask_type const& mask,
     [[maybe_unused]] simd_flags<Flags...> flag = simd_flag_default) {
   if (mask) {
     *ptr = simd[0];
+  }
+}
+
+template <typename T, Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_FORCEINLINE_FUNCTION constexpr void simd_partial_store(
+    basic_simd<T, simd_abi::scalar> const& simd, R&& r,
+    typename basic_simd<T, simd_abi::scalar>::mask_type const& mask,
+    [[maybe_unused]] simd_flags<Flags...> flag = simd_flag_default) {
+  if (mask[0] && Impl::Ranges::size(r) > 0) {
+    Impl::Ranges::data(r)[0] = simd[0];
   }
 }
 
