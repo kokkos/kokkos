@@ -79,9 +79,9 @@ class ParallelFor<FunctorType, Kokkos::RangePolicy<Traits...>, Kokkos::Cuda> {
         this->template exec_range<WorkTag>(iwork + i);
       }
 #else
-// clang-tidy 17 reports '#pragma unroll' as an unknown pragma in C++20 mode
-#if !defined(KOKKOS_COMPILER_CLANG) || defined(KOKKOS_COMPILER_NVCC) || \
-    (KOKKOS_COMPILER_CLANG >= 1800)
+// clang-tidy 17 reports '#pragma unroll' as an unknown pragma for CUDA in
+// C++20 mode
+#if !defined(__clang_analyzer__) || (__clang_major__ >= 18)
 #pragma unroll
 #endif
       for (Member b = 0; b < batch_size; ++b) {
