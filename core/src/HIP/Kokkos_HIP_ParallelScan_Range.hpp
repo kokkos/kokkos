@@ -170,7 +170,7 @@ class ParallelScanHIPBase {
 
       // Copy previous block's accumulation total into thread[0] prefix and
       // inclusive scan value of this block
-      for (size_type i = threadIdx.y; i < word_count.value; ++i) {
+      for (unsigned i = threadIdx.y; i < word_count.value; ++i) {
         shared_data[i + word_count.value] = shared_data[i] = shared_accum[i];
       }
 
@@ -195,7 +195,7 @@ class ParallelScanHIPBase {
       {
         word_size_type* const block_total =
             shared_data + word_count.value * blockDim.y;
-        for (size_type i = threadIdx.y; i < word_count.value; ++i) {
+        for (unsigned i = threadIdx.y; i < word_count.value; ++i) {
           shared_accum[i] = block_total[i];
         }
       }
