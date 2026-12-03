@@ -15,6 +15,19 @@ SPDX-License-Identifier: (BSD-3-Clause)
 namespace desul {
 namespace Impl {
 
+// `if(acc_on_device(...))` doesn't work like `if constexpr`; you
+// can't put `static_assert(false)` inside it.  One way to trigger a
+// build-time error inside `if(acc_on_device(...))` is to call a
+// declared but undefined function, such as one of the functions
+// below.  Build errors will show up at link time (not at compile
+// time) with the name of the function.
+
+#pragma acc routine seq
+void device_atomic_load_with_MemoryOrderAcquire_is_unsupported_in_OpenACC_backend();
+
+#pragma acc routine seq
+void device_atomic_store_with_MemoryOrderRelease_is_unsupported_in_OpenACC_backend();
+
 #ifdef __NVCOMPILER
 
 template <class T>
@@ -431,9 +444,9 @@ template <class T>
 std::enable_if_t<is_openacc_arithmetic_type_v<T>, void> device_atomic_store(
     T* const ptr, const T val, MemoryOrderRelease, MemoryScopeDevice) {
   if (acc_on_device(acc_device_not_host)) {
-    printf(
-        "DESUL error in device_atomic_store(MemoryOrderRelease): Not supported atomic "
-        "operation in the OpenACC backend\n");
+    // FIXME_OPENACC DESUL's OpenACC backend does not currently
+    // support device_atomic_store with MemoryOrderRelease.
+    device_atomic_store_with_MemoryOrderRelease_is_unsupported_in_OpenACC_backend();
   }
 #pragma acc atomic write
   *ptr = val;
@@ -454,9 +467,9 @@ template <class T>
 std::enable_if_t<is_openacc_arithmetic_type_v<T>, T> device_atomic_load(
     const T* const ptr, MemoryOrderAcquire, MemoryScopeDevice) {
   if (acc_on_device(acc_device_not_host)) {
-    printf(
-        "DESUL error in device_atomic_load(MemoryOrderAcquire): Not supported atomic "
-        "operation in the OpenACC backend\n");
+    // FIXME_OPENACC DESUL's OpenACC backend does not currently
+    // support device_atomic_load with MemoryOrderAcquire.
+    device_atomic_load_with_MemoryOrderAcquire_is_unsupported_in_OpenACC_backend();
   }
   T retval;
 #pragma acc atomic read
