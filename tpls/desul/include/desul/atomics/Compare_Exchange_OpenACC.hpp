@@ -96,7 +96,9 @@ T device_atomic_compare_exchange(
 #endif
     return atomicCAS(dest, compare, value);
   } else {
-    // FIXME_OPENACC
+    // FIXME_OPENACC if(acc_on_device(...)) doesn't work like if constexpr,
+    // so we can't put a static_assert in there.  One way to report an error
+    // at build time would be to try to call a declared but undefined function.
     if (acc_on_device(acc_device_not_host)) {
       printf(
           "DESUL error in device_atomic_compare_exchange(): Not supported atomic "
