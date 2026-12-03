@@ -128,7 +128,8 @@ inline constexpr bool cuda_vector_length_is_warp_v<CudaStaticVectorLength<32>> =
 /// blockDim.x == 32 and all 32 lanes to call it convergently.
 ///
 /// The overload with leader_lane also sets it to the elected lane on every
-/// lane; it uses the PTX, as cuda::ptx::elect_sync does not return the lane.
+/// lane. cuda::ptx::elect_sync does not return the lane, so with CCCL the lane
+/// is found with a warp ballot.
 #if defined(KOKKOS_ARCH_HOPPER) || defined(KOKKOS_ARCH_BLACKWELL) || \
     defined(KOKKOS_ARCH_RUBIN)
 __device__ __forceinline__ bool cuda_vector_is_elected() {
@@ -149,6 +150,11 @@ __device__ __forceinline__ bool cuda_vector_is_elected() {
 }
 
 __device__ __forceinline__ bool cuda_vector_is_elected(unsigned& leader_lane) {
+#if defined(CCCL_VERSION) && CCCL_VERSION >= 3001000
+  const bool is_elected = cuda::ptx::elect_sync(0xffffffffu);
+  leader_lane           = __ffs(__ballot_sync(0xffffffffu, is_elected)) - 1;
+  return is_elected;
+#else
   unsigned is_elected;
   asm volatile(
       "{\n\t"
@@ -159,6 +165,7 @@ __device__ __forceinline__ bool cuda_vector_is_elected(unsigned& leader_lane) {
       : "=r"(leader_lane), "=r"(is_elected)
       : "r"(0xffffffffu));
   return is_elected != 0;
+#endif
 }
 #else
 __device__ __forceinline__ bool cuda_vector_is_elected() {
