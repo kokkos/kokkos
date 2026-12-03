@@ -757,7 +757,8 @@ struct MDRangeTuner : public ExtendableTunerMixin<MDRangeTuner<MDRangeRank>> {
   template <typename Policy, typename Tuple, size_t... Indices>
   void set_policy_tile(Policy& policy, const Tuple& tuple,
                        const std::index_sequence<Indices...>&) {
-    policy.impl_change_tile_size({std::get<Indices>(tuple)...});
+    policy.impl_change_tile_size({static_cast<typename Policy::index_type>(
+        std::get<Indices>(tuple))...});
   }
   template <typename... Properties>
   auto tune(const Kokkos::MDRangePolicy<Properties...>& policy_in) {
