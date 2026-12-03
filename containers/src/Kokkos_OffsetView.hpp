@@ -347,7 +347,7 @@ class OffsetView : public View<DataType, Properties...> {
     return "UNMANAGED";
   }
   template <typename... P>
-  static constexpr const std::string label_from_view_ctor_prop(
+  static const std::string label_from_view_ctor_prop(
       const Kokkos::Impl::ViewCtorProp<P...>& arg_prop) {
     return Kokkos::Impl::ViewCtorProp<P...>::has_pointer
                ? unmanaged_label()
@@ -780,15 +780,6 @@ class OffsetView : public View<DataType, Properties...> {
     }
   }
 };
-
-/** \brief Temporary free function rank()
- *         until rank() is implemented
- *         in the View
- */
-template <typename D, class... P>
-KOKKOS_INLINE_FUNCTION constexpr unsigned rank(const OffsetView<D, P...>& V) {
-  return V.rank();
-}  // Temporary until added to view
 
 //----------------------------------------------------------------------------
 //----------------------------------------------------------------------------
