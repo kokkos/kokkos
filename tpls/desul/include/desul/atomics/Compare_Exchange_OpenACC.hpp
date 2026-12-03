@@ -21,6 +21,25 @@ namespace Impl {
 
 #ifdef __NVCOMPILER
 
+// `if(acc_on_device(...))` doesn't work like `if constexpr`; you
+// can't put `static_assert(false)` inside it.  One way to trigger a
+// build-time error inside `if(acc_on_device(...))` is to call a
+// declared but undefined function, such as one of the functions
+// below.  Build errors will show up at link time (not at compile
+// time) with the name of the function.
+
+#pragma acc routine seq
+void device_atomic_exchange_for_non_arithmetic_types_is_unsupported_in_OpenACC_backend();
+
+#pragma acc routine seq
+void device_atomic_compare_exchange_for_non_integral_types_is_unsupported_in_OpenACC_backend();
+
+#pragma acc routine seq
+void device_atomic_exchange_for_non_arithmetic_types_is_unsupported_in_OpenACC_backend();
+
+#pragma acc routine seq
+void device_atomic_compare_exchange_is_unsupported_in_OpenACC_backend();
+
 #pragma acc routine seq
 template <class T, class MemoryOrder, class MemoryScope>
 T device_atomic_exchange(T* dest, T value, MemoryOrder, MemoryScope /*scope*/) {
@@ -51,9 +70,11 @@ T device_atomic_exchange(T* dest, T value, MemoryOrder, MemoryScope /*scope*/) {
   } else {
     // FIXME_OPENACC
     if (acc_on_device(acc_device_not_host)) {
-      printf(
-          "DESUL error in device_atomic_exchange(): Not supported atomic operation in "
-          "the OpenACC backend\n");
+      // FIXME_OPENACC DESUL's OpenACC backend does not currently
+      // support device_atomic_exchange for types that are not
+      // arithmetic types, or for arithmetic types that are not 4 or 8
+      // bytes.
+      device_atomic_exchange_for_non_arithmetic_types_is_unsupported_in_OpenACC_backend();
     }
     //  Acquire a lock for the address
     // while (!lock_address_openacc((void*)dest, scope)) {
@@ -89,6 +110,8 @@ T device_atomic_compare_exchange(
                                  *reinterpret_cast<cas_t*>(&compare),
                                  *reinterpret_cast<cas_t*>(&value));
     return reinterpret_cast<T&>(return_val);
+
+    // FIXME_OPENACC Kokkos doesn't support pre-Pascal GPUs.
 #ifdef DESUL_CUDA_ARCH_IS_PRE_PASCAL
   } else if constexpr (std::is_same_v<T, float>) {
 #else
@@ -96,13 +119,12 @@ T device_atomic_compare_exchange(
 #endif
     return atomicCAS(dest, compare, value);
   } else {
-    // FIXME_OPENACC if(acc_on_device(...)) doesn't work like if constexpr,
-    // so we can't put a static_assert in there.  One way to report an error
-    // at build time would be to try to call a declared but undefined function.
     if (acc_on_device(acc_device_not_host)) {
-      printf(
-          "DESUL error in device_atomic_compare_exchange(): Not supported atomic "
-          "operation in the OpenACC backend\n");
+      // FIXME_OPENACC DESUL's OpenACC backend does not currently
+      // support device_atomic_compare_exchange for types that are not
+      // integral types, or for integral types that are not 4 or 8
+      // bytes.
+      device_atomic_compare_exchange_for_non_integral_types_is_unsupported_in_OpenACC_backend();
     }
     T current_val = *dest;
     // Acquire a lock for the address
@@ -132,10 +154,11 @@ T device_atomic_exchange(T* dest, T value, MemoryOrder, MemoryScope) {
     }
     return return_val;
   } else {
-    // FIXME_OPENACC
-    printf(
-        "DESUL error in device_atomic_exchange(): Not supported atomic operation in "
-        "the OpenACC backend\n");
+    // FIXME_OPENACC DESUL's OpenACC backend does not currently
+    // support device_atomic_exchange for types that are not
+    // arithmetic types.
+    device_atomic_exchange_for_non_arithmetic_types_is_unsupported_in_OpenACC_backend();
+
     //  Acquire a lock for the address
     // while (!lock_address_openacc((void*)dest, scope)) {
     // }
@@ -152,10 +175,10 @@ T device_atomic_exchange(T* dest, T value, MemoryOrder, MemoryScope) {
 template <class T, class MemoryOrder, class MemoryScope>
 T device_atomic_compare_exchange(
     T* dest, T compare, T value, MemoryOrder, MemoryScope scope) {
-  // FIXME_OPENACC
-  printf(
-      "DESUL error in device_atomic_compare_exchange(): Not supported atomic operation "
-      "in the OpenACC backend\n");
+  // FIXME_OPENACC DESUL's OpenACC backend does not currently support
+  // device_atomic_compare_exchange.
+  device_atomic_compare_exchange_is_unsupported_in_OpenACC_backend();
+
   T current_val = *dest;
   // Acquire a lock for the address
   // while (!lock_address_openacc((void*)dest, scope)) {
