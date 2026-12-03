@@ -968,7 +968,8 @@ if(KOKKOS_ENABLE_SYCL)
   endif()
 endif()
 
-# Check support for device_global variables
+# Check support for device_global variables. This requires support for free
+# function workgroup queries and global device variables.
 # FIXME_SYCL If SYCL_EXT_ONEAPI_DEVICE_GLOBAL is defined, we can use device
 #   global variables with shared libraries using the "non-separable compilation"
 #   implementation. Otherwise, the feature is not supported when building shared
@@ -981,11 +982,16 @@ endif()
 if(KOKKOS_ENABLE_SYCL)
   string(REPLACE ";" " " CMAKE_REQUIRED_FLAGS "${KOKKOS_COMPILE_OPTIONS}")
   include(CheckCXXSymbolExists)
-  if(Kokkos_ARCH_INTEL_BMG
-     OR Kokkos_ARCH_INTEL_PVC
-     OR Kokkos_ARCH_INTEL_GEN
-     OR (KOKKOS_ENABLE_UNSUPPORTED_ARCHS AND KOKKOS_CXX_COMPILER_ID STREQUAL IntelLLVM
-         AND KOKKOS_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 2025.1.1)
+  check_cxx_symbol_exists(
+    SYCL_EXT_ONEAPI_FREE_FUNCTION_QUERIES "sycl/sycl.hpp" KOKKOS_IMPL_HAVE_SYCL_EXT_ONEAPI_FREE_FUNCTION_QUERIES
+  )
+  if(KOKKOS_IMPL_HAVE_SYCL_EXT_ONEAPI_FREE_FUNCTION_QUERIES
+     AND (Kokkos_ARCH_INTEL_BMG
+          OR Kokkos_ARCH_INTEL_PVC
+          OR Kokkos_ARCH_INTEL_GEN
+          OR (KOKKOS_ENABLE_UNSUPPORTED_ARCHS AND KOKKOS_CXX_COMPILER_ID STREQUAL IntelLLVM
+              AND KOKKOS_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 2025.1.1)
+         )
   )
     check_cxx_symbol_exists(
       SYCL_EXT_ONEAPI_DEVICE_GLOBAL "sycl/sycl.hpp" KOKKOS_IMPL_HAVE_SYCL_EXT_ONEAPI_DEVICE_GLOBAL
@@ -994,6 +1000,7 @@ if(KOKKOS_ENABLE_SYCL)
       set(KOKKOS_IMPL_SYCL_DEVICE_GLOBAL_SUPPORTED ON)
       # Use the non-separable compilation implementation to support shared libraries as well.
       compiler_specific_flags(DEFAULT -DDESUL_SYCL_DEVICE_GLOBAL_SUPPORTED)
+      set(KOKKOS_IMPL_SYCL_LOCK_TABLE_ATOMICS_SUPPORTED ON)
     elseif(NOT BUILD_SHARED_LIBS AND KOKKOS_ENABLE_SYCL_RELOCATABLE_DEVICE_CODE)
       include(CheckCXXSourceCompiles)
       check_cxx_source_compiles(
@@ -1018,6 +1025,7 @@ if(KOKKOS_ENABLE_SYCL)
       if(KOKKOS_IMPL_SYCL_DEVICE_GLOBAL_SUPPORTED)
         # Only the separable compilation implementation is supported.
         compiler_specific_flags(DEFAULT -fsycl-device-code-split=off -DDESUL_SYCL_DEVICE_GLOBAL_SUPPORTED)
+        set(KOKKOS_IMPL_SYCL_LOCK_TABLE_ATOMICS_SUPPORTED ON)
       endif()
     endif()
   endif()
