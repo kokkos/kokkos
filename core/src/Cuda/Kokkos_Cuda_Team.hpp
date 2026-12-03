@@ -93,6 +93,15 @@ struct CudaStaticVectorLength {
   KOKKOS_FUNCTION constexpr operator unsigned() const { return VectorLength; }
 };
 
+/// True if the vector length is a CudaStaticVectorLength, i.e. known at
+/// compile time.
+template <class VectorLength>
+inline constexpr bool cuda_vector_length_is_static_v = false;
+
+template <int VectorLength>
+inline constexpr bool
+    cuda_vector_length_is_static_v<CudaStaticVectorLength<VectorLength>> = true;
+
 /// True if the vector length is known at compile time to be 1: there is then
 /// nothing to check, synchronize, or broadcast across vector lanes.
 template <class VectorLength>
@@ -865,12 +874,19 @@ KOKKOS_INLINE_FUNCTION void cuda_thread_vector_for(VectorLength vector_length,
   (void)end;
   (void)closure;
   KOKKOS_IF_ON_DEVICE((
+      // unroll 1 for static vector lengths is based on empirical investigation
       if constexpr (cuda_vector_length_is_one_v<VectorLength>) {
         _Pragma("unroll 1") for (iType i = start; i < end; ++i) { closure(i); }
       } else {
-        _Pragma("unroll 1") for (iType i = start + threadIdx.x; i < end;
-                                 i += vector_length) {
-          closure(i);
+        if constexpr (cuda_vector_length_is_static_v<VectorLength>) {
+          _Pragma("unroll 1") for (iType i = start + threadIdx.x; i < end;
+                                   i += vector_length) {
+            closure(i);
+          }
+        } else {
+          for (iType i = start + threadIdx.x; i < end; i += vector_length) {
+            closure(i);
+          }
         }
 
         // Sync up all the threads that were in the vector
