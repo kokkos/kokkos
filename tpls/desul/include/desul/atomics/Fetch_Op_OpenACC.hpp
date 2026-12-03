@@ -328,14 +328,54 @@ std::enable_if_t<is_openacc_arithmetic_type_v<T>, T> device_atomic_max_fetch(
 #ifdef __NVCOMPILER
 #pragma acc routine seq
 template <class T>
-std::enable_if_t<is_openacc_arithmetic_type_v<T>, T> device_atomic_min_fetch(
+std::enable_if_t<is_openacc_integral_type_v<T>, T> device_atomic_min_fetch(
     T* ptr, const T val, MemoryOrderRelaxed, MemoryScopeDevice) {
   T tmp;
   tmp = atomicMin(ptr, val);
   tmp = std::min(tmp, val);
   return tmp;
 }
-#endif
+
+#pragma acc routine seq
+template <class T>
+float device_atomic_min_fetch(
+    float* ptr, const float val, MemoryOrderRelaxed, MemoryScopeDevice) {
+  static_assert(sizeof(int) == sizeof(float));
+
+  int* ptr_as_int = reinterpret_cast<int*>(ptr);
+  int old = *ptr_as_int;
+  int assumed;
+
+  do {
+    assumed = old;
+    if (__int_as_float(assumed) <= val) break;
+
+    old = atomicCAS(ptr_as_int, assumed, __float_as_int(val));
+  } while (assumed != old);
+
+  return __int_as_float(old);
+}
+
+#pragma acc routine seq
+template <class T>
+double device_atomic_min_fetch(
+    double* ptr, const double val, MemoryOrderRelaxed, MemoryScopeDevice) {
+  static_assert(sizeof(unsigned long long) == sizeof(double));
+
+  unsigned long long* ptr_as_ull = reinterpret_cast<unsigned long long*>(ptr);
+  unsigned long long old = *ptr_as_ull;
+  unsigned long long assumed;
+
+  do {
+    assumed = old;
+    if (__longlong_as_double(assumed) <= val) break;
+
+    old = atomicCAS(ptr_as_ull, assumed, __double_as_longlong(val));
+  } while (assumed != old);
+
+  return __longlong_as_double(old);
+}
+#endif // __NVCOMPILER
 
 #pragma acc routine seq
 template <class T>
