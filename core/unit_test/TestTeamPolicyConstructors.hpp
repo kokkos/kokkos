@@ -206,6 +206,7 @@ TEST(TEST_CATEGORY, team_policy_static_vector_length) {
                  << " exceeds vector_length_max()";
   }
 
+  const TEST_EXECSPACE space;
   const policy_t policies[] = {
       policy_t(),
       policy_t(1, 1),
@@ -214,6 +215,12 @@ TEST(TEST_CATEGORY, team_policy_static_vector_length) {
       policy_t(1, Kokkos::AUTO, length),
       policy_t(1, 1, Kokkos::AUTO),
       policy_t(1, Kokkos::AUTO, Kokkos::AUTO),
+      policy_t(space, 1, 1),
+      policy_t(space, 1, Kokkos::AUTO),
+      policy_t(space, 1, 1, length),
+      policy_t(space, 1, Kokkos::AUTO, length),
+      policy_t(space, 1, 1, Kokkos::AUTO),
+      policy_t(space, 1, Kokkos::AUTO, Kokkos::AUTO),
   };
 
   for (const auto& policy : policies) {
