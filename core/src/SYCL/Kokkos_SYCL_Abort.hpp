@@ -16,11 +16,9 @@ namespace Impl {
 
 inline void sycl_abort(char const* msg) {
 #if defined(__ACPP__)
-  // FIXME_ACPP __assert_fail does not exist on macOS, and Kokkos::printf only
-  // prints on the host. In device code, use AdaptiveCpp's assert builtin: its
-  // host (OpenMP) device prints the message and aborts, while on Metal the
-  // kernel continues ("SYCL doesn't abort", as below).
-  Kokkos::printf("Aborting with message %s.\n", msg);
+  // FIXME_ACPP Kokkos::printf is a no-op on AdaptiveCpp devices and
+  // __assert_fail does not exist on macOS. Use AdaptiveCpp's device assert
+  // builtin instead. When implemented, this still behaves as a no-op.
   __acpp_if_target_device(
       __acpp_sscp_assert_fail(msg, __FILE__, __LINE__, "Kokkos::abort"););
 // FIXME_WINDOWS __assert_fail isn't defined
