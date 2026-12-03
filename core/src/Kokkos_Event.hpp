@@ -51,10 +51,8 @@ struct EventResource {
       Kokkos::View<uint64_t,
                    Kokkos::Device<ExecutionSpace, flag_memory_space_t>>;
 
-  EventResource(const std::string& label_, const flag_t& flag_,
-                const ExecutionSpace& exec_)
-      : label(label_), counter(0), flag(flag_), exec(exec_), lock() {}
-  std::string label;
+  EventResource(const flag_t& flag_, const ExecutionSpace& exec_)
+      : counter(0), flag(flag_), exec(exec_), lock() {}
 
   uint64_t counter;
   flag_t flag;
@@ -109,27 +107,25 @@ class Event {
  public:
   explicit Event(const std::string& label_)
       : m_handle(std::make_shared<resource_t>(
-            label_, flag_t(std::string("Kokkos::Event::flag:" + label_)),
-            execution_space())) {}
+            flag_t(label_), execution_space())) {}
 
   Event(const std::string& label_, const execution_space& exec_space)
-      : m_handle(std::make_shared<resource_t>(
-            label_, flag_t(std::string("Kokkos::Event::flag:") + label_),
-            execution_space())) {
+      : Event(label_) {
     record(exec_space);
   }
 
   // Create an event at the current spot in the execution space queue
   void record(const execution_space& exec_space) {
     KOKKOS_EXPECTS(bool(m_handle));
+    const auto kernel_label = "Kokkos::Event:" + label();
     std::lock_guard<std::mutex> guard(m_handle->lock);
     m_handle->exec = exec_space;
     desul::atomic_inc(&m_handle->counter, desul::MemoryOrderSeqCst(),
                       desul::MemoryScopeNode());
     auto flag = m_handle->flag;
     Kokkos::parallel_for(
-        std::string("Kokkos::Event::record:" + m_handle->label),
-        Kokkos::RangePolicy(exec_space, 0, 1), KOKKOS_LAMBDA(int) {
+        kernel_label, Kokkos::RangePolicy(exec_space, 0, 1),
+        KOKKOS_LAMBDA(int) {
           desul::atomic_inc(&(flag()), desul::MemoryOrderSeqCst(),
                             desul::MemoryScopeNode());
         });
@@ -151,9 +147,9 @@ class Event {
                               desul::MemoryScopeNode());
   }
 
-  const std::string& label() const {
+  std::string label() const {
     KOKKOS_EXPECTS(bool(m_handle));
-    return m_handle->label;
+    return m_handle->flag.label();
   }
 
   // Enqueue a dependency on the event in an execution space instance

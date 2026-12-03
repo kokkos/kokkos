@@ -99,7 +99,7 @@ class Event<Kokkos::Cuda> {
     return false;
   }
 
-  const std::string& label() const {
+  std::string label() const {
     KOKKOS_EXPECTS(bool(m_handle));
     return m_handle->m_label;
   }
