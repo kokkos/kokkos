@@ -400,11 +400,10 @@ __device__ inline int64_t hip_get_scratch_index(HIP::size_type league_size,
     threadid *= static_cast<int64_t>(blockDim.x * blockDim.y);
     bool done = 0;
     while (!done) {
-      // acquire on success, relaxed on failure (we just retry)
       int32_t expected = 0;
       done             = desul::atomic_compare_exchange_strong(
           &scratch_locks[threadid], expected, /*desired*/ int32_t(1),
-          desul::MemoryOrderAcquire(), desul::MemoryOrderRelaxed(),
+          desul::MemoryOrderRelaxed(), desul::MemoryOrderRelaxed(),
           desul::MemoryScopeDevice());
       if (!done) {
         threadid += static_cast<int64_t>(blockDim.x * blockDim.y);
@@ -425,8 +424,11 @@ __device__ inline void hip_release_scratch_index(int32_t* scratch_locks,
   __syncthreads();
   if (threadIdx.x == 0 && threadIdx.y == 0) {
     // release: publish this block's scratch writes before freeing the lock
+    // FIXME Use desul::atomic_thread_fence(desul::MemoryOrderRelease{},
+    // desul::MemoryScopeDevice()); once it respects the memory order
+    __builtin_amdgcn_fence(__ATOMIC_RELEASE, "agent");
     desul::atomic_store(&scratch_locks[threadid], int32_t(0),
-                        desul::MemoryOrderRelease(),
+                        desul::MemoryOrderRelaxed(),
                         desul::MemoryScopeDevice());
   }
 }
