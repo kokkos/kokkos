@@ -7,6 +7,7 @@ import kokkos.core;
 #else
 #include <Kokkos_Core.hpp>
 #endif
+#include <type_traits>
 
 namespace {
 
@@ -24,5 +25,31 @@ struct DerivedPolicy : Kokkos::TeamPolicy<> {
     const Kokkos::TeamPolicy<>& policy) {
   return DerivedPolicy(policy);
 }
+
+using Kokkos::Experimental::StaticVectorLength;
+
+/// The StaticVectorLength<N> of a TeamPolicy, found among any other properties.
+/// N is 0, meaning the vector length is only known at run time, if none is
+/// given.
+template <class... Properties>
+constexpr int static_vector_length_of = Kokkos::TeamPolicy<
+    Properties...>::traits::static_vector_length::vector_length;
+
+static_assert(StaticVectorLength<>::vector_length == 0);
+static_assert(StaticVectorLength<8>::vector_length == 8);
+static_assert(static_vector_length_of<> == 0);
+static_assert(static_vector_length_of<StaticVectorLength<4>> == 4);
+static_assert(static_vector_length_of<Kokkos::DefaultExecutionSpace,
+                                      Kokkos::Schedule<Kokkos::Dynamic>,
+                                      StaticVectorLength<16>> == 16);
+
+#ifdef KOKKOS_ENABLE_CUDA
+// Operations without an overload for the static member type use the run-time
+// member's.
+static_assert(
+    std::is_base_of_v<
+        Kokkos::TeamPolicy<Kokkos::Cuda>::member_type,
+        Kokkos::TeamPolicy<Kokkos::Cuda, StaticVectorLength<4>>::member_type>);
+#endif
 
 }  // namespace

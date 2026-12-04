@@ -588,6 +588,7 @@ if(Kokkos_ENABLE_CUDA)
     cuda/TestCuda_TeamScratchStreams.cpp
     ${Cuda_SOURCES3}
     cuda/TestCuda_Spaces.cpp
+    cuda/TestCuda_VectorElect.cpp
     ${Cuda_SOURCES_SHAREDSPACE}
   )
 
