@@ -3080,6 +3080,13 @@ TEST(TEST_CATEGORY, mathematical_functions_binary_predicates) {
   const long double lx[] = {2.l, 3.l, 2.l};
   const long double ly[] = {3.l, 2.l, 2.l};
   test_all_predicates(lx, ly);
+#if !__FINITE_MATH_ONLY__
+  constexpr long double linf = std::numeric_limits<long double>::infinity();
+  constexpr long double lnan = std::numeric_limits<long double>::quiet_NaN();
+  const long double lx_nan[] = {lnan, 2.l, lnan, linf, -linf};
+  const long double ly_nan[] = {2.l, lnan, lnan, 2.l, linf};
+  test_all_predicates(lx_nan, ly_nan);
+#endif
 #endif
 }
 
