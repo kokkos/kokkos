@@ -612,13 +612,13 @@ class OffsetView : public View<DataType, Properties...> {
                       index_list_type begins_, index_list_type ends_)
       : OffsetView(begins_ends_tag{}, arg_prop, begins_, ends_) {
 #ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
-    static_assert(
-        base_t::rank() != 2,
-        "Change of behavior for OffsetView. The end index of the "
-        "label/view_alloc constructors changed from inclusive to "
-        "exclusive! If the calling constructor uses an exclusive "
-        "end index, configure Kokkos with "
-        "'Kokkos_ENABLE_DEPRECATED_CODE_5=OFF' to remove the assert.");
+    static_assert(base_t::rank() != 2,
+                  "Change of behavior for OffsetView. The end index of the "
+                  "label/view_alloc constructors changed from inclusive to "
+                  "exclusive! If the calling constructor uses an exclusive "
+                  "end index, replace the index list with Kokkos::Array or "
+                  "configure Kokkos with 'Kokkos_ENABLE_DEPRECATED_CODE_5=OFF' "
+                  "to remove the assert.");
 #endif
   }
 
@@ -629,13 +629,13 @@ class OffsetView : public View<DataType, Properties...> {
                    Kokkos::Impl::ViewCtorProp<std::string>(arg_label), begins_,
                    ends_) {
 #ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
-    static_assert(
-        base_t::rank() != 2,
-        "Change of behavior for OffsetView. The end index of the "
-        "label/view_alloc constructors changed from inclusive to "
-        "exclusive! If the calling constructor uses an exclusive "
-        "end index, configure Kokkos with "
-        "'Kokkos_ENABLE_DEPRECATED_CODE_5=OFF' to remove the assert.");
+    static_assert(base_t::rank() != 2,
+                  "Change of behavior for OffsetView. The end index of the "
+                  "label/view_alloc constructors changed from inclusive to "
+                  "exclusive! If the calling constructor uses an exclusive "
+                  "end index, replace the index list with Kokkos::Array or "
+                  "configure Kokkos with 'Kokkos_ENABLE_DEPRECATED_CODE_5=OFF' "
+                  "to remove the assert.");
 #endif
   }
 
