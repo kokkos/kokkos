@@ -709,11 +709,11 @@ DEFINE_TYPE_NAME(long double)
 // device implementation would never be exercised. The pointee of a View is not
 // covered by that guarantee, so the loads and the eval stay in the kernel.
 template <class Space, class T, std::size_t N>
-Kokkos::View<T*, Space> make_case_view(const T (&x)[N]) {
-  Kokkos::View<T*, Space> v("math_test_cases", N);
-  auto h = Kokkos::create_mirror_view(v);
-  for (std::size_t i = 0; i < N; ++i) h(i) = x[i];
-  Kokkos::deep_copy(v, h);
+Kokkos::View<T[N], Space> make_case_view(const T (&x)[N]) {
+  Kokkos::View<T[N], Space> v("math_test_cases");
+  Kokkos::deep_copy(
+      v,
+      Kokkos::View<const T[N], Kokkos::HostSpace, Kokkos::MemoryUnmanaged>(x));
   return v;
 }
 
@@ -735,8 +735,8 @@ template <class Space, class Func, class Arg, std::size_t N,
           class Ret = math_unary_function_return_type_t<Arg>>
 struct TestMathUnaryFunction : KokkosTest::FloatingPointComparison {
   TEST_MATH_FUNCTION_CLANG_TIDY_15_SPECIAL_MEMBERS(TestMathUnaryFunction)
-  Kokkos::View<Arg*, Space> val_;
-  Kokkos::View<Ret*, Space> res_;
+  Kokkos::View<Arg[N], Space> val_;
+  Kokkos::View<Ret[N], Space> res_;
   TestMathUnaryFunction(const Arg (&val)[N])
       : val_(make_case_view<Space>(val)) {
     Ret res[N];
@@ -799,8 +799,8 @@ void do_test_half_math_unary_function(const Arg (&x)[N]) {
 template <class Space, class Func, class Arg, std::size_t N>
 struct TestIntMathUnaryFunction : KokkosTest::IntegerComparison {
   TEST_MATH_FUNCTION_CLANG_TIDY_15_SPECIAL_MEMBERS(TestIntMathUnaryFunction)
-  Kokkos::View<Arg*, Space> val_;
-  Kokkos::View<int*, Space> res_;
+  Kokkos::View<Arg[N], Space> val_;
+  Kokkos::View<int[N], Space> res_;
   TestIntMathUnaryFunction(const Arg (&val)[N])
       : val_(make_case_view<Space>(val)) {
     int res[N];
@@ -865,9 +865,9 @@ template <class Space, class Func, class Arg1, class Arg2, std::size_t N,
           class Ret = math_binary_function_return_type_t<Arg1, Arg2>>
 struct TestMathBinaryFunction : KokkosTest::FloatingPointComparison {
   TEST_MATH_FUNCTION_CLANG_TIDY_15_SPECIAL_MEMBERS(TestMathBinaryFunction)
-  Kokkos::View<Arg1*, Space> val1_;
-  Kokkos::View<Arg2*, Space> val2_;
-  Kokkos::View<Ret*, Space> res_;
+  Kokkos::View<Arg1[N], Space> val1_;
+  Kokkos::View<Arg2[N], Space> val2_;
+  Kokkos::View<Ret[N], Space> res_;
   TestMathBinaryFunction(const Arg1 (&val1)[N], const Arg2 (&val2)[N])
       : val1_(make_case_view<Space>(val1)), val2_(make_case_view<Space>(val2)) {
     Ret res[N];
@@ -907,9 +907,9 @@ template <class Space, class Func, class Arg1, class Arg2, std::size_t N,
           class Ret = math_unary_function_return_type_t<Arg1>>
 struct TestMathBinaryIntFunction : KokkosTest::FloatingPointComparison {
   TEST_MATH_FUNCTION_CLANG_TIDY_15_SPECIAL_MEMBERS(TestMathBinaryIntFunction)
-  Kokkos::View<Arg1*, Space> val1_;
-  Kokkos::View<Arg2*, Space> val2_;
-  Kokkos::View<Ret*, Space> res_;
+  Kokkos::View<Arg1[N], Space> val1_;
+  Kokkos::View<Arg2[N], Space> val2_;
+  Kokkos::View<Ret[N], Space> res_;
   TestMathBinaryIntFunction(const Arg1 (&val1)[N], const Arg2 (&val2)[N])
       : val1_(make_case_view<Space>(val1)), val2_(make_case_view<Space>(val2)) {
     Ret res[N];
@@ -949,9 +949,9 @@ template <class Space, class Func, class Arg, std::size_t N,
           class Ret = math_unary_function_return_type_t<Arg>>
 struct TestMathBinaryPtrFunction : KokkosTest::FloatingPointComparison {
   TEST_MATH_FUNCTION_CLANG_TIDY_15_SPECIAL_MEMBERS(TestMathBinaryPtrFunction)
-  Kokkos::View<Arg*, Space> val_;
-  Kokkos::View<Ret*, Space> res_frac_;
-  Kokkos::View<Ret*, Space> res_int_;
+  Kokkos::View<Arg[N], Space> val_;
+  Kokkos::View<Ret[N], Space> res_frac_;
+  Kokkos::View<Ret[N], Space> res_int_;
   const char* m_name;
   TestMathBinaryPtrFunction(const Arg (&val)[N])
       : val_(make_case_view<Space>(val)),
@@ -998,9 +998,9 @@ void do_test_math_binary_ptr_function(const Arg (&x)[N]) {
 template <class Space, class Func, class Arg1, class Arg2, std::size_t N>
 struct TestMathBinaryPredicate {
   TEST_MATH_FUNCTION_CLANG_TIDY_15_SPECIAL_MEMBERS(TestMathBinaryPredicate)
-  Kokkos::View<Arg1*, Space> val1_;
-  Kokkos::View<Arg2*, Space> val2_;
-  Kokkos::View<bool*, Space> res_;
+  Kokkos::View<Arg1[N], Space> val1_;
+  Kokkos::View<Arg2[N], Space> val2_;
+  Kokkos::View<bool[N], Space> res_;
   TestMathBinaryPredicate(const Arg1 (&val1)[N], const Arg2 (&val2)[N])
       : val1_(make_case_view<Space>(val1)), val2_(make_case_view<Space>(val2)) {
     bool res[N];
@@ -1040,9 +1040,9 @@ template <class Space, class Func, class Arg, std::size_t N,
           class Ret = math_unary_function_return_type_t<Arg>>
 struct TestMathBinaryIntPtrFunction : KokkosTest::FloatingPointComparison {
   TEST_MATH_FUNCTION_CLANG_TIDY_15_SPECIAL_MEMBERS(TestMathBinaryIntPtrFunction)
-  Kokkos::View<Arg*, Space> val_;
-  Kokkos::View<int*, Space> res1_;
-  Kokkos::View<Ret*, Space> res2_;
+  Kokkos::View<Arg[N], Space> val_;
+  Kokkos::View<int[N], Space> res1_;
+  Kokkos::View<Ret[N], Space> res2_;
   TestMathBinaryIntPtrFunction(const Arg (&val)[N])
       : val_(make_case_view<Space>(val)) {
     int res1[N];
@@ -1092,10 +1092,10 @@ template <class Space, class Func, class Arg1, class Arg2, std::size_t N,
 struct TestMathTernaryIntPtrFunction : KokkosTest::FloatingPointComparison {
   TEST_MATH_FUNCTION_CLANG_TIDY_15_SPECIAL_MEMBERS(
       TestMathTernaryIntPtrFunction)
-  Kokkos::View<Arg1*, Space> val1_;
-  Kokkos::View<Arg2*, Space> val2_;
-  Kokkos::View<int*, Space> val_;
-  Kokkos::View<Ret*, Space> res_;
+  Kokkos::View<Arg1[N], Space> val1_;
+  Kokkos::View<Arg2[N], Space> val2_;
+  Kokkos::View<int[N], Space> val_;
+  Kokkos::View<Ret[N], Space> res_;
   TestMathTernaryIntPtrFunction(const Arg1 (&val1)[N], const Arg2 (&val2)[N])
       : val1_(make_case_view<Space>(val1)), val2_(make_case_view<Space>(val2)) {
     int quo[N];
@@ -1142,10 +1142,10 @@ template <class Space, class Func, class Arg1, class Arg2, class Arg3,
           class Ret = math_ternary_function_return_type_t<Arg1, Arg2, Arg3>>
 struct TestMathTernaryFunction : KokkosTest::FloatingPointComparison {
   TEST_MATH_FUNCTION_CLANG_TIDY_15_SPECIAL_MEMBERS(TestMathTernaryFunction)
-  Kokkos::View<Arg1*, Space> val1_;
-  Kokkos::View<Arg2*, Space> val2_;
-  Kokkos::View<Arg3*, Space> val3_;
-  Kokkos::View<Ret*, Space> res_;
+  Kokkos::View<Arg1[N], Space> val1_;
+  Kokkos::View<Arg2[N], Space> val2_;
+  Kokkos::View<Arg3[N], Space> val3_;
+  Kokkos::View<Ret[N], Space> res_;
   TestMathTernaryFunction(const Arg1 (&val1)[N], const Arg2 (&val2)[N],
                           const Arg3 (&val3)[N])
       : val1_(make_case_view<Space>(val1)),
