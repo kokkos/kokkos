@@ -28,27 +28,7 @@ template <class MemorySpace, class DestroyFunctor>
 inline void deallocate_via_destroy_functor(SharedAllocationRecord<void, void>*);
 
 template <class MemorySpace>
-SharedAllocationRecord<MemorySpace, void>* allocate_shared_allocation_record(
-    MemorySpace const&, std::string const&, size_t);
-
-template <class MemorySpace>
-void* allocate_tracked_shared_allocation(MemorySpace const&, std::string const&,
-                                         size_t);
-
-template <class MemorySpace>
-SharedAllocationRecord<MemorySpace, void>* get_shared_allocation_record(void*);
-
-template <class MemorySpace>
-void deallocate_tracked_shared_allocation(void*);
-
-template <class MemorySpace>
 void deallocate_shared_allocation_record(SharedAllocationRecord<void, void>*);
-
-template <class MemorySpace, class ExecutionSpace>
-void* reallocate_tracked_shared_allocation(void*, size_t);
-
-template <class MemorySpace, class ExecutionSpace>
-void print_shared_allocation_records(std::ostream&, MemorySpace const&, bool);
 
 class SharedAllocationHeader {
  private:
@@ -64,12 +44,6 @@ class SharedAllocationHeader {
 
   template <class, class>
   friend class SharedAllocationRecord;
-  template <class MemorySpace>
-  friend SharedAllocationRecord<MemorySpace, void>*
-  get_shared_allocation_record(void*);
-  template <class MemorySpace, class ExecutionSpace>
-  friend void print_shared_allocation_records(std::ostream&, MemorySpace const&,
-                                              bool);
   friend void fill_host_accessible_header_info(
       SharedAllocationRecord<void, void>*, SharedAllocationHeader&,
       std::string const&);
@@ -88,23 +62,6 @@ class SharedAllocationHeader {
   KOKKOS_INLINE_FUNCTION
   const char* label() const { return m_label; }
 };
-
-template <class MemorySpace>
-SharedAllocationHeader* checked_allocation_with_header(MemorySpace const& space,
-                                                       std::string const& label,
-                                                       size_t alloc_size) {
-  return reinterpret_cast<SharedAllocationHeader*>(space.allocate(
-      label.c_str(), alloc_size + sizeof(SharedAllocationHeader), alloc_size));
-}
-
-template <class ExecutionSpace, class MemorySpace>
-SharedAllocationHeader* checked_allocation_with_header(
-    ExecutionSpace const& exec_space, MemorySpace const& space,
-    std::string const& label, size_t alloc_size) {
-  return reinterpret_cast<SharedAllocationHeader*>(
-      space.allocate(exec_space, label.c_str(),
-                     alloc_size + sizeof(SharedAllocationHeader), alloc_size));
-}
 
 void fill_host_accessible_header_info(SharedAllocationRecord<void, void>*,
                                       SharedAllocationHeader&,
@@ -151,9 +108,6 @@ class SharedAllocationRecord<void, void> {
 
   template <class, class>
   friend class SharedAllocationRecord;
-  template <class MemorySpace, class ExecutionSpace>
-  friend void print_shared_allocation_records(std::ostream&, MemorySpace const&,
-                                              bool);
 
   using function_type = void (*)(SharedAllocationRecord<void, void>*);
 
@@ -290,12 +244,6 @@ class SharedAllocationRecord<MemorySpace, void>
  private:
   using record_base_t = SharedAllocationRecord<void, void>;
 
-  template <class, class>
-  friend void* reallocate_tracked_shared_allocation(void*, size_t);
-  template <class MemorySpaceT, class ExecutionSpace>
-  friend void print_shared_allocation_records(std::ostream&,
-                                              MemorySpaceT const&, bool);
-
  protected:
   MemorySpace m_space;
 
@@ -321,8 +269,9 @@ class SharedAllocationRecord<MemorySpace, void>
 #ifdef KOKKOS_ENABLE_DEBUG
             &s_root_record,
 #endif
-            checked_allocation_with_header(execution_space, space, label,
-                                           alloc_size),
+            reinterpret_cast<SharedAllocationHeader*>(space.allocate(
+                execution_space, label.c_str(),
+                alloc_size + sizeof(SharedAllocationHeader), alloc_size)),
             sizeof(SharedAllocationHeader) + alloc_size, dealloc, label),
         m_space(space) {
     initialize_shared_allocation_header<MemorySpace>(
@@ -338,7 +287,10 @@ class SharedAllocationRecord<MemorySpace, void>
 #ifdef KOKKOS_ENABLE_DEBUG
             &s_root_record,
 #endif
-            checked_allocation_with_header(space, label, alloc_size),
+            reinterpret_cast<SharedAllocationHeader*>(space.allocate(
+                label.c_str(), alloc_size + sizeof(SharedAllocationHeader),
+                alloc_size)),
+
             sizeof(SharedAllocationHeader) + alloc_size, dealloc, label),
         m_space(space) {
     if constexpr (MemorySpaceAccess<HostSpace, MemorySpace>::accessible) {
@@ -362,20 +314,26 @@ class SharedAllocationRecord<MemorySpace, void>
 
   static derived_t* allocate(MemorySpace const& space, std::string const& label,
                              size_t alloc_size) {
-    return allocate_shared_allocation_record<MemorySpace>(space, label,
-                                                          alloc_size);
+    return new SharedAllocationRecord<MemorySpace, void>(space, label,
+                                                         alloc_size);
   }
 
   /**\brief Allocate tracked memory in the space. */
   static void* allocate_tracked(MemorySpace const& space,
                                 std::string const& label, size_t alloc_size) {
-    return allocate_tracked_shared_allocation<MemorySpace>(space, label,
-                                                           alloc_size);
+    if (!alloc_size) return nullptr;
+
+    auto* record = allocate(space, label, alloc_size);
+    SharedAllocationRecord<void, void>::increment(record);
+    return record->data();
   }
 
   /**\brief Deallocate tracked memory in the space. */
   static void deallocate_tracked(void* alloc_ptr) {
-    deallocate_tracked_shared_allocation<MemorySpace>(alloc_ptr);
+    if (alloc_ptr != nullptr) {
+      auto* record = get_record(alloc_ptr);
+      SharedAllocationRecord<void, void>::decrement(record);
+    }
   }
 
   /**\brief Reallocate tracked memory in the space.
@@ -384,12 +342,66 @@ class SharedAllocationRecord<MemorySpace, void>
    */
   template <class ExecutionSpace = typename MemorySpace::execution_space>
   static void* reallocate_tracked(void* alloc_ptr, size_t alloc_size) {
-    return reallocate_tracked_shared_allocation<MemorySpace, ExecutionSpace>(
-        alloc_ptr, alloc_size);
+    using record_type = SharedAllocationRecord<MemorySpace, void>;
+
+    record_type* const old_record = get_record(alloc_ptr);
+    record_type* const new_record =
+        allocate(old_record->m_space, old_record->get_label(), alloc_size);
+
+    Kokkos::Impl::DeepCopy<MemorySpace, MemorySpace>(
+        ExecutionSpace{}, new_record->data(), old_record->data(),
+        std::min(old_record->size(), new_record->size()));
+    Kokkos::fence(std::string("SharedAllocationRecord<") + MemorySpace::name() +
+                  ", void>::reallocate_tracked(): fence after copying data");
+
+    SharedAllocationRecord<void, void>::increment(new_record);
+    SharedAllocationRecord<void, void>::decrement(old_record);
+
+    return new_record->data();
   }
 
   static derived_t* get_record(void* alloc_ptr) {
-    return get_shared_allocation_record<MemorySpace>(alloc_ptr);
+    using record_type = SharedAllocationRecord<MemorySpace, void>;
+    using header_type = SharedAllocationHeader;
+
+    header_type const* const allocation_header =
+        alloc_ptr ? header_type::get_header(alloc_ptr) : nullptr;
+
+    if constexpr (MemorySpaceAccess<HostSpace, MemorySpace>::accessible) {
+      if (!alloc_ptr ||
+          allocation_header->m_record->head() != allocation_header) {
+        Kokkos::Impl::throw_runtime_exception(
+            std::string("Kokkos::Impl::SharedAllocationRecord<") +
+            std::string(MemorySpace::name()) +
+            std::string(", void>::get_record ERROR"));
+      }
+
+      return static_cast<record_type*>(allocation_header->m_record);
+    } else {
+      header_type header;
+      if (alloc_ptr) {
+        typename MemorySpace::execution_space execution_space;
+        Kokkos::Impl::DeepCopy<HostSpace, MemorySpace,
+                               decltype(execution_space)>(
+            execution_space, &header, allocation_header,
+            sizeof(SharedAllocationHeader));
+        execution_space.fence(
+            std::string("SharedAllocationRecord<") + MemorySpace::name() +
+            ", void>::get_record(): fence after copying header to HostSpace");
+      }
+
+      record_type* const record =
+          alloc_ptr ? static_cast<record_type*>(header.m_record) : nullptr;
+
+      if (!alloc_ptr || !record || record->head() != allocation_header) {
+        Kokkos::Impl::throw_runtime_exception(
+            std::string("Kokkos::Impl::SharedAllocationRecord<") +
+            std::string(MemorySpace::name()) +
+            std::string(", void>::get_record ERROR"));
+      }
+
+      return record;
+    }
   }
 
   std::string get_label() const override { return this->m_label; }
@@ -398,8 +410,96 @@ class SharedAllocationRecord<MemorySpace, void>
   template <class ExecutionSpace = Kokkos::DefaultHostExecutionSpace>
   static void print_records(std::ostream& stream, MemorySpace const& space,
                             bool detail = false) {
-    print_shared_allocation_records<MemorySpace, ExecutionSpace>(stream, space,
-                                                                 detail);
+#ifdef KOKKOS_ENABLE_DEBUG
+    if constexpr (MemorySpaceAccess<HostSpace, MemorySpace>::accessible) {
+      SharedAllocationRecord<void, void>::print_host_accessible_records(
+          stream, MemorySpace::name(),
+          &SharedAllocationRecord<MemorySpace, void>::s_root_record, detail);
+    } else {
+      SharedAllocationRecord<void, void>* record =
+          &SharedAllocationRecord<MemorySpace, void>::s_root_record;
+
+      char buffer[256];
+      SharedAllocationHeader header;
+
+      if (detail) {
+        do {
+          if (record->m_alloc_ptr) {
+            Kokkos::Impl::DeepCopy<HostSpace, MemorySpace, ExecutionSpace>(
+                ExecutionSpace{}, &header, record->m_alloc_ptr,
+                sizeof(SharedAllocationHeader));
+            Kokkos::fence(
+                "SharedAllocationRecord::print_records(): fence after copying "
+                "header to HostSpace");
+          } else {
+            header.m_label[0] = 0;
+          }
+
+          // Formatting dependent on sizeof(uintptr_t)
+          const char* format_string;
+
+          if (sizeof(uintptr_t) == sizeof(unsigned long)) {
+            format_string =
+                "%s addr( 0x%.12lx ) list( 0x%.12lx 0x%.12lx ) extent[ "
+                "0x%.12lx + %.8ld ] count(%d) dealloc(0x%.12lx) %s\n";
+          } else if (sizeof(uintptr_t) == sizeof(unsigned long long)) {
+            format_string =
+                "%s addr( 0x%.12llx ) list( 0x%.12llx 0x%.12llx ) extent[ "
+                "0x%.12llx + %.8ld ] count(%d) dealloc(0x%.12llx) %s\n";
+          }
+
+          std::snprintf(
+              buffer, 256, format_string, MemorySpace::execution_space::name(),
+              reinterpret_cast<uintptr_t>(record),
+              reinterpret_cast<uintptr_t>(record->m_prev),
+              reinterpret_cast<uintptr_t>(record->m_next),
+              reinterpret_cast<uintptr_t>(record->m_alloc_ptr),
+              record->m_alloc_size, record->m_count,
+              reinterpret_cast<uintptr_t>(record->m_dealloc), header.m_label);
+          stream << buffer;
+          record = record->m_next;
+        } while (record !=
+                 &SharedAllocationRecord<MemorySpace, void>::s_root_record);
+      } else {
+        do {
+          if (record->m_alloc_ptr) {
+            Kokkos::Impl::DeepCopy<HostSpace, MemorySpace, ExecutionSpace>(
+                ExecutionSpace{}, &header, record->m_alloc_ptr,
+                sizeof(SharedAllocationHeader));
+            Kokkos::fence(
+                "SharedAllocationRecord::print_records(): fence after copying "
+                "header to HostSpace");
+
+            // Formatting dependent on sizeof(uintptr_t)
+            const char* format_string;
+
+            if (sizeof(uintptr_t) == sizeof(unsigned long)) {
+              format_string = "%s [ 0x%.12lx + %ld ] %s\n";
+            } else if (sizeof(uintptr_t) == sizeof(unsigned long long)) {
+              format_string = "%s [ 0x%.12llx + %ld ] %s\n";
+            }
+
+            std::snprintf(buffer, 256, format_string,
+                          MemorySpace::execution_space::name(),
+                          reinterpret_cast<uintptr_t>(record->data()),
+                          record->size(), header.m_label);
+          } else {
+            std::snprintf(buffer, 256, "%s [ 0 + 0 ]\n",
+                          MemorySpace::execution_space::name());
+          }
+          stream << buffer;
+          record = record->m_next;
+        } while (record !=
+                 &SharedAllocationRecord<MemorySpace, void>::s_root_record);
+      }
+    }
+#else
+    Kokkos::Impl::throw_runtime_exception(
+        std::string("SharedAllocationHeader<") +
+        std::string(MemorySpace::name()) +
+        std::string(
+            ">::print_records only works with KOKKOS_ENABLE_DEBUG enabled"));
+#endif
   }
 };
 
@@ -711,200 +811,11 @@ inline void deallocate_via_destroy_functor(
 }
 
 template <class MemorySpace>
-SharedAllocationRecord<MemorySpace, void>* allocate_shared_allocation_record(
-    MemorySpace const& space, std::string const& label, size_t alloc_size) {
-  return new SharedAllocationRecord<MemorySpace, void>(space, label,
-                                                       alloc_size);
-}
-
-template <class MemorySpace>
-void* allocate_tracked_shared_allocation(MemorySpace const& space,
-                                         std::string const& label,
-                                         size_t alloc_size) {
-  if (!alloc_size) return nullptr;
-
-  auto* record =
-      allocate_shared_allocation_record<MemorySpace>(space, label, alloc_size);
-  SharedAllocationRecord<void, void>::increment(record);
-  return record->data();
-}
-
-template <class MemorySpace>
-SharedAllocationRecord<MemorySpace, void>* get_shared_allocation_record(
-    void* alloc_ptr) {
-  using record_type = SharedAllocationRecord<MemorySpace, void>;
-  using header_type = SharedAllocationHeader;
-
-  header_type const* const allocation_header =
-      alloc_ptr ? header_type::get_header(alloc_ptr) : nullptr;
-
-  if constexpr (MemorySpaceAccess<HostSpace, MemorySpace>::accessible) {
-    if (!alloc_ptr ||
-        allocation_header->m_record->head() != allocation_header) {
-      Kokkos::Impl::throw_runtime_exception(
-          std::string("Kokkos::Impl::SharedAllocationRecord<") +
-          std::string(MemorySpace::name()) +
-          std::string(", void>::get_record ERROR"));
-    }
-
-    return static_cast<record_type*>(allocation_header->m_record);
-  } else {
-    header_type header;
-    if (alloc_ptr) {
-      typename MemorySpace::execution_space execution_space;
-      Kokkos::Impl::DeepCopy<HostSpace, MemorySpace, decltype(execution_space)>(
-          execution_space, &header, allocation_header,
-          sizeof(SharedAllocationHeader));
-      execution_space.fence(
-          std::string("SharedAllocationRecord<") + MemorySpace::name() +
-          ", void>::get_record(): fence after copying header to HostSpace");
-    }
-
-    record_type* const record =
-        alloc_ptr ? static_cast<record_type*>(header.m_record) : nullptr;
-
-    if (!alloc_ptr || !record || record->head() != allocation_header) {
-      Kokkos::Impl::throw_runtime_exception(
-          std::string("Kokkos::Impl::SharedAllocationRecord<") +
-          std::string(MemorySpace::name()) +
-          std::string(", void>::get_record ERROR"));
-    }
-
-    return record;
-  }
-}
-
-template <class MemorySpace>
-void deallocate_tracked_shared_allocation(void* alloc_ptr) {
-  if (alloc_ptr != nullptr) {
-    auto* record = get_shared_allocation_record<MemorySpace>(alloc_ptr);
-    SharedAllocationRecord<void, void>::decrement(record);
-  }
-}
-
-template <class MemorySpace>
 inline void deallocate_shared_allocation_record(
     SharedAllocationRecord<void, void>* record_ptr) {
   delete static_cast<SharedAllocationRecord<MemorySpace, void>*>(record_ptr);
 }
 
-template <class MemorySpace, class ExecutionSpace>
-void* reallocate_tracked_shared_allocation(void* alloc_ptr, size_t alloc_size) {
-  using record_type = SharedAllocationRecord<MemorySpace, void>;
-
-  record_type* const old_record =
-      get_shared_allocation_record<MemorySpace>(alloc_ptr);
-  record_type* const new_record =
-      allocate_shared_allocation_record<MemorySpace>(
-          old_record->m_space, old_record->get_label(), alloc_size);
-
-  Kokkos::Impl::DeepCopy<MemorySpace, MemorySpace>(
-      ExecutionSpace{}, new_record->data(), old_record->data(),
-      std::min(old_record->size(), new_record->size()));
-  Kokkos::fence(std::string("SharedAllocationRecord<") + MemorySpace::name() +
-                ", void>::reallocate_tracked(): fence after copying data");
-
-  SharedAllocationRecord<void, void>::increment(new_record);
-  SharedAllocationRecord<void, void>::decrement(old_record);
-
-  return new_record->data();
-}
-
-template <class MemorySpace, class ExecutionSpace>
-void print_shared_allocation_records([[maybe_unused]] std::ostream& stream,
-                                     MemorySpace const&,
-                                     [[maybe_unused]] bool detail) {
-#ifdef KOKKOS_ENABLE_DEBUG
-  if constexpr (MemorySpaceAccess<HostSpace, MemorySpace>::accessible) {
-    SharedAllocationRecord<void, void>::print_host_accessible_records(
-        stream, MemorySpace::name(),
-        &SharedAllocationRecord<MemorySpace, void>::s_root_record, detail);
-  } else {
-    SharedAllocationRecord<void, void>* record =
-        &SharedAllocationRecord<MemorySpace, void>::s_root_record;
-
-    char buffer[256];
-    SharedAllocationHeader header;
-
-    if (detail) {
-      do {
-        if (record->m_alloc_ptr) {
-          Kokkos::Impl::DeepCopy<HostSpace, MemorySpace, ExecutionSpace>(
-              ExecutionSpace{}, &header, record->m_alloc_ptr,
-              sizeof(SharedAllocationHeader));
-          Kokkos::fence(
-              "SharedAllocationRecord::print_records(): fence after copying "
-              "header to HostSpace");
-        } else {
-          header.m_label[0] = 0;
-        }
-
-        // Formatting dependent on sizeof(uintptr_t)
-        const char* format_string;
-
-        if (sizeof(uintptr_t) == sizeof(unsigned long)) {
-          format_string =
-              "%s addr( 0x%.12lx ) list( 0x%.12lx 0x%.12lx ) extent[ "
-              "0x%.12lx + %.8ld ] count(%d) dealloc(0x%.12lx) %s\n";
-        } else if (sizeof(uintptr_t) == sizeof(unsigned long long)) {
-          format_string =
-              "%s addr( 0x%.12llx ) list( 0x%.12llx 0x%.12llx ) extent[ "
-              "0x%.12llx + %.8ld ] count(%d) dealloc(0x%.12llx) %s\n";
-        }
-
-        std::snprintf(
-            buffer, 256, format_string, MemorySpace::execution_space::name(),
-            reinterpret_cast<uintptr_t>(record),
-            reinterpret_cast<uintptr_t>(record->m_prev),
-            reinterpret_cast<uintptr_t>(record->m_next),
-            reinterpret_cast<uintptr_t>(record->m_alloc_ptr),
-            record->m_alloc_size, record->m_count,
-            reinterpret_cast<uintptr_t>(record->m_dealloc), header.m_label);
-        stream << buffer;
-        record = record->m_next;
-      } while (record !=
-               &SharedAllocationRecord<MemorySpace, void>::s_root_record);
-    } else {
-      do {
-        if (record->m_alloc_ptr) {
-          Kokkos::Impl::DeepCopy<HostSpace, MemorySpace, ExecutionSpace>(
-              ExecutionSpace{}, &header, record->m_alloc_ptr,
-              sizeof(SharedAllocationHeader));
-          Kokkos::fence(
-              "SharedAllocationRecord::print_records(): fence after copying "
-              "header to HostSpace");
-
-          // Formatting dependent on sizeof(uintptr_t)
-          const char* format_string;
-
-          if (sizeof(uintptr_t) == sizeof(unsigned long)) {
-            format_string = "%s [ 0x%.12lx + %ld ] %s\n";
-          } else if (sizeof(uintptr_t) == sizeof(unsigned long long)) {
-            format_string = "%s [ 0x%.12llx + %ld ] %s\n";
-          }
-
-          std::snprintf(buffer, 256, format_string,
-                        MemorySpace::execution_space::name(),
-                        reinterpret_cast<uintptr_t>(record->data()),
-                        record->size(), header.m_label);
-        } else {
-          std::snprintf(buffer, 256, "%s [ 0 + 0 ]\n",
-                        MemorySpace::execution_space::name());
-        }
-        stream << buffer;
-        record = record->m_next;
-      } while (record !=
-               &SharedAllocationRecord<MemorySpace, void>::s_root_record);
-    }
-  }
-#else
-  Kokkos::Impl::throw_runtime_exception(
-      std::string("SharedAllocationHeader<") +
-      std::string(MemorySpace::name()) +
-      std::string(
-          ">::print_records only works with KOKKOS_ENABLE_DEBUG enabled"));
-#endif
-}
 } /* namespace Impl */
 } /* namespace Kokkos */
 
