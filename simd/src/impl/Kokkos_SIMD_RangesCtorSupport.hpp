@@ -24,6 +24,7 @@ namespace Kokkos::Experimental::Impl::Ranges {
 using std::ranges::contiguous_range;
 using std::ranges::data;
 using std::ranges::range_value_t;
+using std::ranges::size;
 using std::ranges::sized_range;
 }  // namespace Kokkos::Experimental::Impl::Ranges
 #else
@@ -70,6 +71,11 @@ concept sized_range = Impl::range<R> && []() {
   using std::size;
   return requires(R& r) { size(r); };
 }();
+
+inline constexpr auto size = []<sized_range R>(R&& r) {
+  using std::size;
+  return size(r);
+};
 
 template <class R>
 concept contiguous_range =
