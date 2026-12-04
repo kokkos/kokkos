@@ -30,6 +30,7 @@
 #include <Kokkos_Core_fwd.hpp>
 #include <Kokkos_View.hpp>
 #include <impl/Kokkos_Single.hpp>
+#include <atomic>
 #include <mutex>
 #include <thread>
 #include <type_traits>
@@ -55,7 +56,7 @@ struct EventResource {
   EventResource(const flag_t& flag_, const ExecutionSpace& exec_)
       : counter(0), flag(flag_), exec(exec_), lock() {}
 
-  uint64_t counter;
+  std::atomic<uint64_t> counter;
   flag_t flag;
 
   ExecutionSpace exec;
@@ -121,8 +122,7 @@ class Event {
     const auto kernel_label = "Kokkos::Event:" + label();
     std::lock_guard<std::mutex> guard(m_handle->lock);
     m_handle->exec = exec_space;
-    desul::atomic_inc(&m_handle->counter, desul::MemoryOrderSeqCst(),
-                      desul::MemoryScopeNode());
+    m_handle->counter.fetch_add(1, std::memory_order_seq_cst);
     auto flag = m_handle->flag;
     Kokkos::single(
         kernel_label, Kokkos::SinglePolicy(exec_space), KOKKOS_LAMBDA() {
@@ -143,8 +143,7 @@ class Event {
     KOKKOS_EXPECTS(bool(m_handle));
     return desul::atomic_load(&m_handle->flag(), desul::MemoryOrderAcquire(),
                               desul::MemoryScopeNode()) ==
-           desul::atomic_load(&m_handle->counter, desul::MemoryOrderAcquire(),
-                              desul::MemoryScopeNode());
+           m_handle->counter.load(std::memory_order_acquire);
   }
 
   std::string label() const {
