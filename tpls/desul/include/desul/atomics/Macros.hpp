@@ -130,7 +130,6 @@ static constexpr bool desul_impl_omp_on_host() { return false; }
 
 #if defined(DESUL_HAVE_OPENACC_ATOMICS)
 #include <openacc.h>
-#include <type_traits>
 #ifdef __NVCOMPILER
 // FIXME_OPENACC We cannot determine in a constant expresion whether we are on host or
 // on device with NVHPC.  We use the device implementation on both sides.
