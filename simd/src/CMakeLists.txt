@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# SPDX-FileCopyrightText: Copyright Contributors to the Kokkos project
+
 #I have to leave these here for tribits
 kokkos_include_directories(${CMAKE_CURRENT_BINARY_DIR})
 kokkos_include_directories(${CMAKE_CURRENT_SOURCE_DIR})
@@ -56,7 +59,7 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/Kokkos_SIMD.hpp" "${CMAKE_CURRENT_BIN
         DESTINATION ${KOKKOS_HEADER_DIR}
 )
 
-set(SIMD_MODULES Kokkos_SIMD.cppm Kokkos_SIMD_Impl.cppm)
+set(SIMD_MODULES Kokkos_SIMD.cppm Kokkos_SIMD_Impl.cppm Kokkos_SIMD_Detail.cppm)
 
 #-----------------------------------------------------------------------------
 

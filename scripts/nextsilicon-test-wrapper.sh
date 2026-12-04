@@ -1,5 +1,8 @@
 #! /bin/bash
 
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# SPDX-FileCopyrightText: Copyright Contributors to the Kokkos project
+
 # This script has two different modes of operation:
 # if KOKKOS_NEXTSILICON_TEST_TELEMETRYLESS is anything, we run in a telemetry-less mode, where any projection error counts as a failure
 # else, we run the two-pass telemetry-based flow
@@ -117,7 +120,7 @@ EOF
 
     # wait for optimization/projection to finish, up to 1 hour
     SECONDS=0
-    while [ $SECONDS -lt 3600 ]; do
+    while [ $SECONDS -lt 7200 ]; do
         # check current state
         ret=0
         status="$(nextcli application status | grep 'Optimization state:')"

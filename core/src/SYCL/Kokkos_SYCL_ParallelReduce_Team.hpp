@@ -58,7 +58,9 @@ class Kokkos::Impl::ParallelReduce<CombinedFunctorReducerType,
       const size_t (&scratch_size)[2], const int shmem_begin,
       const sycl::global_ptr<char> global_scratch_ptr,
       const sycl::local_accessor<unsigned int> num_teams_done,
-      const sycl::global_ptr<unsigned int> scratch_flags) {
+      const sycl::global_ptr<unsigned int> scratch_flags,
+      const sycl::global_ptr<int32_t> scratch_locks,
+      const size_t num_scratch_locks) {
     auto lambda = [=](sycl::nd_item<2> item) {
       auto n_wgroups  = item.get_group_range()[1];
       int wgroup_size = item.get_local_range()[0] * item.get_local_range()[1];
@@ -71,6 +73,18 @@ class Kokkos::Impl::ParallelReduce<CombinedFunctorReducerType,
       const FunctorType& functor = functor_reducer.get_functor();
       const ReducerType& reducer = functor_reducer.get_reducer();
 
+// FIXME_SYCL_OUT_OF_ORDER_QUEUES
+#ifdef KOKKOS_ENABLE_IMPL_SYCL_OUT_OF_ORDER_QUEUES
+      (void)scratch_locks;
+      (void)num_scratch_locks;
+      size_t threadid = item.get_group(1);
+#else
+      size_t threadid = 0;
+      if (scratch_size[1] > 0)
+        threadid =
+            sycl_get_scratch_index(item, scratch_locks, num_scratch_locks);
+#endif
+
       if constexpr (!SYCLReduction::use_shuffle_based_algorithm<ReducerType>) {
         reference_type update =
             reducer.init(&local_mem[local_id * value_count]);
@@ -80,8 +94,8 @@ class Kokkos::Impl::ParallelReduce<CombinedFunctorReducerType,
               team_scratch_memory_L0
                   .get_multi_ptr<sycl::access::decorated::yes>(),
               shmem_begin, scratch_size[0],
-              global_scratch_ptr + item.get_group(1) * scratch_size[1],
-              scratch_size[1], item, league_rank, league_size);
+              global_scratch_ptr + threadid * scratch_size[1], scratch_size[1],
+              item, league_rank, league_size);
           if constexpr (std::is_void_v<WorkTag>)
             functor(team_member, update);
           else
@@ -132,8 +146,8 @@ class Kokkos::Impl::ParallelReduce<CombinedFunctorReducerType,
               team_scratch_memory_L0
                   .get_multi_ptr<sycl::access::decorated::yes>(),
               shmem_begin, scratch_size[0],
-              global_scratch_ptr + item.get_group(1) * scratch_size[1],
-              scratch_size[1], item, league_rank, league_size);
+              global_scratch_ptr + threadid * scratch_size[1], scratch_size[1],
+              item, league_rank, league_size);
           if constexpr (std::is_void_v<WorkTag>)
             functor(team_member, update);
           else
@@ -173,6 +187,10 @@ class Kokkos::Impl::ParallelReduce<CombinedFunctorReducerType,
                        item.get_local_range()[0] * item.get_local_range()[1]));
         }
       }
+#ifndef KOKKOS_ENABLE_IMPL_SYCL_OUT_OF_ORDER_QUEUES
+      if (scratch_size[1] > 0)
+        sycl_release_scratch_index(item, scratch_locks, threadid);
+#endif
     };
     return lambda;
   }
@@ -296,24 +314,20 @@ class Kokkos::Impl::ParallelReduce<CombinedFunctorReducerType,
             /* results_ptr */ nullptr,
             /* device_accessible_result_ptr */ nullptr, functor_reducer_wrapper,
             value_count, league_size, team_scratch_memory_L0, scratch_size,
-            shmem_begin, global_scratch_ptr, num_teams_done, scratch_flags);
+            shmem_begin, global_scratch_ptr, num_teams_done, scratch_flags,
+            /*scratch_locks*/ nullptr, /*num_scratch_locks*/ 0);
 
-        static sycl::kernel kernel = [&] {
-          sycl::kernel_id functor_kernel_id =
-              sycl::get_kernel_id<decltype(dummy_reduction_lambda)>();
-          auto kernel_bundle =
-              sycl::get_kernel_bundle<sycl::bundle_state::executable>(
-                  q.get_context(), std::vector{functor_kernel_id});
-          return kernel_bundle.get_kernel(functor_kernel_id);
-        }();
-        auto max_sg_size = kernel.get_info<
+        // Ensure the same kernel bundle is used both for launching and for
+        // querying TeamPolicy::team_size_max/recommended.
+        const Impl::SYCLKernelBundleAndKernel bundle_and_kernel =
+            Impl::sycl_get_kernel_bundle_and_kernel<
+                decltype(dummy_reduction_lambda)>(q);
+        const sycl::kernel& kernel = bundle_and_kernel.kernel;
+        auto max_sg_size           = kernel.get_info<
             sycl::info::kernel_device_specific::max_sub_group_size>(
             q.get_device());
         auto final_vector_size = std::min<int>(m_vector_size, max_sg_size);
-        // FIXME_SYCL For some reason, explicitly enforcing the kernel bundle to
-        // be used gives a runtime error.
-
-        //     cgh.use_kernel_bundle(kernel_bundle);
+        cgh.use_kernel_bundle(bundle_and_kernel.bundle);
 
         auto wgroup_size = m_team_size * final_vector_size;
         std::size_t size = std::size_t(m_league_size) * wgroup_size;
@@ -344,7 +358,9 @@ class Kokkos::Impl::ParallelReduce<CombinedFunctorReducerType,
             local_mem, results_ptr, device_accessible_result_ptr,
             functor_reducer_wrapper, value_count, league_size,
             team_scratch_memory_L0, scratch_size, shmem_begin,
-            global_scratch_ptr, num_teams_done, scratch_flags);
+            global_scratch_ptr, num_teams_done, scratch_flags,
+            space.impl_internal_space_instance()->m_scratch_locks,
+            space.impl_internal_space_instance()->m_num_scratch_locks);
 
 #ifndef KOKKOS_IMPL_SYCL_USE_IN_ORDER_QUEUES
         cgh.depends_on(memcpy_event);
@@ -407,7 +423,16 @@ class Kokkos::Impl::ParallelReduce<CombinedFunctorReducerType,
     const sycl::global_ptr<char> global_scratch_ptr =
         static_cast<sycl::global_ptr<char>>(instance.resize_team_scratch_space(
             scratch_pool_id,
-            static_cast<ptrdiff_t>(m_scratch_size[1]) * m_league_size));
+#ifdef KOKKOS_ENABLE_IMPL_SYCL_OUT_OF_ORDER_QUEUES
+            static_cast<ptrdiff_t>(m_scratch_size[1]) * m_league_size
+#else
+            m_scratch_size[1] *
+                std::min<ptrdiff_t>(
+                    instance.m_num_scratch_locks /
+                        static_cast<size_t>(m_team_size * m_vector_size),
+                    m_league_size)
+#endif
+            ));
 
     using IndirectKernelMem = Kokkos::Impl::SYCLInternal::IndirectKernelMem;
     IndirectKernelMem& indirectKernelMem = instance.get_indirect_kernel_mem();
@@ -480,7 +505,7 @@ class Kokkos::Impl::ParallelReduce<CombinedFunctorReducerType,
         ParallelReduceTag{});
     if (m_team_size > max_team_size) {
       std::stringstream error;
-      error << "Kokkos::parallel_for<SYCL>: Requested too large team size. "
+      error << "Kokkos::parallel_reduce<SYCL>: Requested too large team size. "
                "Requested: "
             << m_team_size << ", Maximum: " << max_team_size;
       Kokkos::Impl::throw_runtime_exception(error.str().c_str());

@@ -36,8 +36,8 @@ pipeline {
                           rm -rf spack && \
                           git clone https://github.com/spack/spack.git && \
                           . ./spack/share/spack/setup-env.sh && \
-                          spack install -v --only=dependencies kokkos@develop+tests && \
-                          spack install -v --only=package ${CDASH_ARGS} kokkos@develop+tests cxxstd=20 && \
+                          spack install -v --only=dependencies --test=root kokkos@develop && \
+                          spack install -v --only=package --test=root ${CDASH_ARGS} kokkos@develop cxxstd=20 && \
                           spack load cmake && \
                           spack test run ${CDASH_ARGS} kokkos && \
                           spack test results -l
@@ -75,8 +75,8 @@ pipeline {
                           rm -rf spack && \
                           git clone https://github.com/spack/spack.git --depth=1 && \
                           . ./spack/share/spack/setup-env.sh && \
-                          spack install -v --only=dependencies kokkos@develop+cuda+wrapper+tests cuda_arch=80 ^cuda@12.9.0 && \
-                          spack install -v --only=package ${CDASH_ARGS} kokkos@develop+cuda+wrapper+tests cuda_arch=80 ^cuda@12.9.0 && \
+                          spack install -v --only=dependencies --test=root kokkos@develop+cuda+wrapper cuda_arch=80 ^cuda@12.9.0 && \
+                          spack install -v --only=package --test=root ${CDASH_ARGS} kokkos@develop+cuda+wrapper cuda_arch=80 ^cuda@12.9.0 && \
                           spack load cmake  && \
                           spack load kokkos-nvcc-wrapper && \
                           spack load cuda && \
@@ -89,10 +89,10 @@ pipeline {
                                }
                          }
                 }
-                stage('GCC-15-CXX26') {
+                stage('GCC-16-CXX26') {
                     agent {
                         docker {
-                            image 'gcc:15.1'
+                            image 'gcc:16.2'
                             label 'docker'
                             registryCredentialsId 'dockerhub'
                         }
@@ -116,7 +116,7 @@ pipeline {
                           export ENV_CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS};-DKokkos_ENABLE_TESTS=ON" && \
                           export ENV_CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS};-DKokkos_ENABLE_DEPRECATED_CODE_5=ON" && \
                           export ENV_CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS};-DKokkos_ENABLE_SERIAL=ON" && \
-                          ctest -VV -D CDASH_MODEL="Nightly" -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}" -S scripts/CTestRun.cmake -D CTEST_SITE="ornl-jenkins" -D CTEST_BUILD_NAME="GCC-15-CXX26"
+                          ctest -VV -D CDASH_MODEL="Nightly" -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}" -S scripts/CTestRun.cmake -D CTEST_SITE="ornl-jenkins" -D CTEST_BUILD_NAME="GCC-16-CXX26"
                           '''
                     }
                     post {

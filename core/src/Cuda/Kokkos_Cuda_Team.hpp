@@ -39,6 +39,63 @@ struct CudaJoinFunctor {
   }
 };
 
+/// \brief Warp lane mask of the vector that holds team thread vector_index.
+///
+/// Tuned for ThreadVectorRange collectives: vector reductions and scans,
+/// single(PerThread) broadcasts, and cuda_team_vector_barrier(). The mask
+/// names exactly the vector_length lanes of one team thread, so it is not
+/// valid for TeamThreadRange or TeamVectorRange collectives, which span
+/// several vectors or warps.
+///
+/// Cuda team closures run with blockDim = (vector_length, team_size, 1), so
+/// the vector lanes of each team thread are vector_length consecutive lanes:
+/// \code
+///   vector_length                       : the size of the vector, blockDim.x
+///   0xffffffffu >> (32 - vector_length) : vector_length bits set to 1; unlike
+///                                       : ((1 << vector_length) - 1) this is
+///                                       : also defined for vector_length 32
+///   vector_index                        : my thread ID in the team,
+///                                       : threadIdx.y (not a lane's
+///                                       : threadIdx.x)
+///   (vector_index * vector_length) & 31 : the first lane of my vector in the
+///                                       : warp, e.g. if vector_length is 8,
+///                                       : there are 4 vectors in a warp and
+///                                       : thread 6 starts at lane
+///                                       : (6 * 8) & 31 = 16
+/// \endcode
+///
+/// Requires vector_length to be a power of two in [1, 32];
+/// TeamPolicyInternal<Cuda>::impl_determine_vector_length rounds requests
+/// down to one. Then vector_length divides the warp size, no vector straddles
+/// a warp, and the first lane equals
+/// (vector_index % (32 / vector_length)) * vector_length without the integer
+/// division and modulo. Other vector lengths are not supported.
+KOKKOS_INLINE_FUNCTION
+unsigned cuda_team_vector_mask(unsigned vector_length, unsigned vector_index) {
+  return (0xffffffffu >> (32u - vector_length))
+         << ((vector_index * vector_length) & 31u);
+}
+
+/// \brief Synchronize the vector lanes of the calling team thread.
+///
+/// __syncwarp over cuda_team_vector_mask(blockDim.x, threadIdx.y): waits until
+/// every lane of the calling thread's vector arrives, and orders the memory
+/// accesses of those lanes. Used at the end of parallel_for(ThreadVectorRange)
+/// and of single(PerThread) and single(PerTeam).
+///
+/// This is a vector barrier only. Other vectors in the same warp are not
+/// synchronized; use team_barrier() for the whole team. Every lane of the
+/// vector must reach the call. Same layout and power-of-two blockDim.x
+/// requirements as cuda_team_vector_mask.
+KOKKOS_INLINE_FUNCTION
+void cuda_team_vector_barrier() {
+  // Keep the full-warp mask literal so the compiler can specialize this path.
+  KOKKOS_IF_ON_DEVICE((
+      if (blockDim.x == 32u) { __syncwarp(0xffffffffu); } else {
+        __syncwarp(cuda_team_vector_mask(blockDim.x, threadIdx.y));
+      }))
+}
+
 /**\brief  Team member_type passed to the TeamPolicy closure.
  *
  *  Cuda thread blocks for team closures are dimensioned as:
@@ -269,11 +326,7 @@ class CudaTeamMember {
          typename WrappedReducerType::value_type tmp(value);
          typename WrappedReducerType::value_type tmp2 = tmp;
 
-         unsigned mask =
-             blockDim.x == 32
-                 ? 0xffffffff
-                 : ((1 << blockDim.x) - 1)
-                       << ((threadIdx.y % (32 / blockDim.x)) * blockDim.x);
+         unsigned mask = Impl::cuda_team_vector_mask(blockDim.x, threadIdx.y);
 
          for (int i = blockDim.x; (i >>= 1);) {
            Impl::in_place_shfl_down(tmp2, tmp, i, blockDim.x, mask);
@@ -653,30 +706,7 @@ KOKKOS_INLINE_FUNCTION void parallel_for(
       // * Everyone in the vector is actually done when the parallel_for returns
       // * Any memory modifications made within the lambda are visible to other
       // threads in the warp
-      //
-      // The context for the mask is that the CUDA backend sets
-      // Range parallel: grid=(ceil(n/B), 1, 1) and block=(1, B, 1)
-      // Team parallel: grid=(league_size, 1, 1) and
-      //                block=(vector_size, team_size, 1)
-      // For this, think of Range as a Team policy configuration where
-      // vector_size is 1
-      //
-      // blockDim.x                        : the size of the vector
-      // ((1 << blockDim.x) - 1)           : vector_size bits set to 1
-      // (32 / blockDim.x)                 : how many vectors are in each warp
-      // threadIdx.y                       : my team ID
-      // (threadIdx.y % (32 / blockDim.x)) : which vector within the warp I am
-      //                                   : in, e.g. if vector_size is 8, there
-      //                                   : are 4 vectors in a warp so this
-      //                                   : becomes (team ID % 4). This gets
-      //                                   : multiplied by vector_size to offset
-      //                                   : it to the start of the vector in
-      //                                   : the warp and then used to shift the
-      //                                   : vector_size 1 bits
-      __syncwarp(blockDim.x == 32
-                     ? 0xffffffff
-                     : ((1 << blockDim.x) - 1)
-                           << (threadIdx.y % (32 / blockDim.x)) * blockDim.x);))
+      Impl::cuda_team_vector_barrier();))
 }
 
 //----------------------------------------------------------------------------
@@ -774,6 +804,8 @@ parallel_reduce(Impl::ThreadVectorRangeBoundariesStruct<
  *  The range [0..N) is mapped to each rank in the team (whose global rank is
  *  less than N) and a scan operation is performed. The last call to closure has
  *  final == true.
+ *  If the closure accepts (thread_handle, iType, ValueType&, bool), the thread
+ *  handle is passed so the body can use the vector lanes.
  */
 // This is the same code as in HIP.
 template <typename iType, typename FunctorType, typename ValueType>
@@ -788,6 +820,8 @@ KOKKOS_INLINE_FUNCTION void parallel_scan(
   static_assert(std::is_same_v<functor_value_type, ValueType>,
                 "Non-matching value types of functor and return type");
 
+  using thread_handle_t = Impl::ThreadHandleType<Impl::CudaTeamMember>;
+
   const auto start     = loop_bounds.start;
   const auto end       = loop_bounds.end;
   auto& member         = loop_bounds.member;
@@ -795,19 +829,35 @@ KOKKOS_INLINE_FUNCTION void parallel_scan(
   const auto team_rank = member.team_rank();
   const auto nchunk    = (end - start + team_size - 1) / team_size;
   ValueType accum      = 0;
+
+  auto const invoke = [&](iType i, ValueType& val, bool final_pass) {
+    if constexpr (std::is_invocable_v<FunctorType, iType, ValueType&, bool>) {
+      lambda(i, val, final_pass);
+    } else if constexpr (std::is_invocable_v<FunctorType,
+                                             thread_handle_t const&, iType,
+                                             ValueType&, bool>) {
+      lambda(thread_handle_t(member), i, val, final_pass);
+    } else {
+      static_assert(Kokkos::Impl::always_false<FunctorType>::value,
+                    "Kokkos::parallel_scan(TeamThreadRange) closure must be "
+                    "invocable with (iType, ValueType&, bool) or "
+                    "(ThreadHandleType, iType, ValueType&, bool)");
+    }
+  };
+
   // each team has to process one or more chunks of the prefix scan
   for (iType i = 0; i < nchunk; ++i) {
     auto ii = start + i * team_size + team_rank;
     // local accumulation for this chunk
     ValueType local_accum = 0;
     // user updates value with prefix value
-    if (ii < loop_bounds.end) lambda(ii, local_accum, false);
+    if (ii < loop_bounds.end) invoke(ii, local_accum, false);
     // perform team scan
     local_accum = member.team_scan(local_accum);
     // add this blocks accum to total accumulation
     ValueType val = accum + local_accum;
     // user updates their data with total accumulation
-    if (ii < loop_bounds.end) lambda(ii, val, true);
+    if (ii < loop_bounds.end) invoke(ii, val, true);
     // the last value needs to be propogated to next chunk
     if (team_rank == team_size - 1) accum = val;
     // broadcast last value to rest of the team
@@ -878,14 +928,13 @@ parallel_scan(const Impl::ThreadVectorRangeBoundariesStruct<
 
       const int mask = blockDim.x - 1;
       const unsigned active_mask =
-          blockDim.x == 32
-              ? 0xffffffff
-              : ((1 << blockDim.x) - 1)
-                    << (threadIdx.y % (32 / blockDim.x)) * blockDim.x;
-      const int rem = loop_boundaries.end & mask;  // == end % blockDim.x
-      const int end = loop_boundaries.end + (rem ? blockDim.x - rem : 0);
+          Impl::cuda_team_vector_mask(blockDim.x, threadIdx.y);
+      const iType rem = (loop_boundaries.end - loop_boundaries.start) &
+                        mask;  // == (end - start) % blockDim.x
+      const iType end = loop_boundaries.end + (rem ? blockDim.x - rem : 0);
 
-      for (int i = threadIdx.x; i < end; i += blockDim.x) {
+      for (iType i = loop_boundaries.start + threadIdx.x; i < end;
+           i += blockDim.x) {
         value_type val = identity;
 
         // First acquire per-lane contributions.
@@ -973,10 +1022,15 @@ KOKKOS_INLINE_FUNCTION void parallel_scan(
   static_assert(std::is_same_v<closure_value_type, ValueType>,
                 "Non-matching value types of closure and return type");
 
-  ValueType accum;
-  parallel_scan(loop_boundaries, closure, Kokkos::Sum<ValueType>(accum));
-
-  return_val = accum;
+  // Device assigns accum through the reducer but host does not so
+  // value-initialize only the host result.
+  (void)loop_boundaries;
+  (void)closure;
+  KOKKOS_IF_ON_DEVICE(
+      (ValueType accum;
+       parallel_scan(loop_boundaries, closure, Kokkos::Sum<ValueType>(accum));
+       return_val = accum;))
+  KOKKOS_IF_ON_HOST((return_val = ValueType{};))
 }
 
 }  // namespace Kokkos
@@ -988,13 +1042,8 @@ KOKKOS_INLINE_FUNCTION void single(
     const Impl::VectorSingleStruct<Impl::CudaTeamMember>&,
     const FunctorType& lambda) {
   (void)lambda;
-  KOKKOS_IF_ON_DEVICE((
-      if (threadIdx.x == 0) { lambda(); }
-
-      __syncwarp(blockDim.x == 32
-                     ? 0xffffffff
-                     : ((1 << blockDim.x) - 1)
-                           << (threadIdx.y % (32 / blockDim.x)) * blockDim.x);))
+  KOKKOS_IF_ON_DEVICE((if (threadIdx.x == 0) { lambda(); }))
+  Impl::cuda_team_vector_barrier();
 }
 
 template <class FunctorType>
@@ -1002,13 +1051,8 @@ KOKKOS_INLINE_FUNCTION void single(
     const Impl::ThreadSingleStruct<Impl::CudaTeamMember>&,
     const FunctorType& lambda) {
   (void)lambda;
-  KOKKOS_IF_ON_DEVICE((
-      if (threadIdx.x == 0 && threadIdx.y == 0) { lambda(); }
-
-      __syncwarp(blockDim.x == 32
-                     ? 0xffffffff
-                     : ((1 << blockDim.x) - 1)
-                           << (threadIdx.y % (32 / blockDim.x)) * blockDim.x);))
+  KOKKOS_IF_ON_DEVICE((if (threadIdx.x == 0 && threadIdx.y == 0) { lambda(); }))
+  Impl::cuda_team_vector_barrier();
 }
 
 template <class FunctorType, class ValueType>
@@ -1017,16 +1061,12 @@ KOKKOS_INLINE_FUNCTION void single(
     const FunctorType& lambda, ValueType& val) {
   (void)lambda;
   (void)val;
-  KOKKOS_IF_ON_DEVICE(
-      (if (threadIdx.x == 0) { lambda(val); }
+  KOKKOS_IF_ON_DEVICE((if (threadIdx.x == 0) { lambda(val); }
 
-       unsigned mask =
-           blockDim.x == 32
-               ? 0xffffffff
-               : ((1 << blockDim.x) - 1)
-                     << ((threadIdx.y % (32 / blockDim.x)) * blockDim.x);
+                       unsigned mask =
+                           Impl::cuda_team_vector_mask(blockDim.x, threadIdx.y);
 
-       Impl::in_place_shfl(val, val, 0, blockDim.x, mask);))
+                       Impl::in_place_shfl(val, val, 0, blockDim.x, mask);))
 }
 
 template <class FunctorType, class ValueType>

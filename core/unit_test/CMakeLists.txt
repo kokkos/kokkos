@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# SPDX-FileCopyrightText: Copyright Contributors to the Kokkos project
+
 #
 # Define Incremental Testing Feature Levels
 # Define Device name mappings (i.e. what comes after Kokkos:: for the ExecSpace)
@@ -219,29 +222,24 @@ foreach(Tag Threads;Serial;OpenMP;Cuda;HPX;OpenACC;HIP;SYCL;NextSilicon)
     endforeach()
 
     # Add additional test(s) from subdirectory range_policy.
-    # Cases that do not use ThreadHandle run for every category. ThreadHandle
-    # cases are compiled only when TEST_CATEGORY is cuda.
-    # FIXME_NEXTSILICON: requires TeamPolicy.
-    if(NOT Tag STREQUAL "NextSilicon")
-      # FIXME_OPENACC: NVHPC fails with "parse use of undefined value" error.
-      # Fails for the OpenACC backend if 24.5 < NVHPC version <= 26.5
-      if((NOT Tag STREQUAL "OpenACC") OR (KOKKOS_CXX_COMPILER_VERSION VERSION_LESS_EQUAL 24.5
-                                          OR KOKKOS_CXX_COMPILER_VERSION VERSION_GREATER 26.5)
+    # FIXME_OPENACC: NVHPC fails with "parse use of undefined value" error.
+    # Fails for the OpenACC backend if 24.5 < NVHPC version <= 26.5
+    if((NOT Tag STREQUAL "OpenACC") OR (KOKKOS_CXX_COMPILER_VERSION VERSION_LESS_EQUAL 24.5
+                                        OR KOKKOS_CXX_COMPILER_VERSION VERSION_GREATER 26.5)
+    )
+      set(file ${dir}/Test${Tag}_RangePolicyNestedInvocation.cpp)
+      file(WRITE ${dir}/dummy.cpp "#include <Test${Tag}_Category.hpp>\n"
+                                  "#include <range_policy/TestRangePolicyNestedInvocation.hpp>\n"
       )
-        set(file ${dir}/Test${Tag}_RangePolicyNestedInvocation.cpp)
-        file(WRITE ${dir}/dummy.cpp "#include <Test${Tag}_Category.hpp>\n"
-                                    "#include <range_policy/TestRangePolicyNestedInvocation.hpp>\n"
-        )
-        configure_file(${dir}/dummy.cpp ${file})
-        list(APPEND ${Tag}_SOURCES1B ${file})
+      configure_file(${dir}/dummy.cpp ${file})
+      list(APPEND ${Tag}_SOURCES1B ${file})
 
-        set(file ${dir}/Test${Tag}_RangePolicyExecutionProperties.cpp)
-        file(WRITE ${dir}/dummy.cpp "#include <Test${Tag}_Category.hpp>\n"
-                                    "#include <range_policy/TestRangePolicyExecutionProperties.hpp>\n"
-        )
-        configure_file(${dir}/dummy.cpp ${file})
-        list(APPEND ${Tag}_SOURCES1B ${file})
-      endif()
+      set(file ${dir}/Test${Tag}_RangePolicyExecutionProperties.cpp)
+      file(WRITE ${dir}/dummy.cpp "#include <Test${Tag}_Category.hpp>\n"
+                                  "#include <range_policy/TestRangePolicyExecutionProperties.hpp>\n"
+      )
+      configure_file(${dir}/dummy.cpp ${file})
+      list(APPEND ${Tag}_SOURCES1B ${file})
     endif()
 
     set(${Tag}_SOURCES2A)
@@ -529,9 +527,6 @@ if(Kokkos_ENABLE_NEXTSILICON)
     Serial_SOURCES1
     #FIXME_NEXTSILICON: requires long double support
     ${CMAKE_CURRENT_BINARY_DIR}/serial/TestSerial_MathematicalConstants.cpp
-    ${CMAKE_CURRENT_BINARY_DIR}/serial/TestSerial_MathematicalFunctions1.cpp
-    ${CMAKE_CURRENT_BINARY_DIR}/serial/TestSerial_MathematicalFunctions2.cpp
-    ${CMAKE_CURRENT_BINARY_DIR}/serial/TestSerial_MathematicalFunctions3.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/serial/TestSerial_NumericTraits.cpp
   )
 endif()
@@ -784,6 +779,8 @@ if(Kokkos_ENABLE_NEXTSILICON)
       # ${CMAKE_CURRENT_BINARY_DIR}/nextsilicon/TestNextSilicon_Printf.cpp
       ${CMAKE_CURRENT_BINARY_DIR}/nextsilicon/TestNextSilicon_QuadPrecisionMath.cpp
       ${CMAKE_CURRENT_BINARY_DIR}/nextsilicon/TestNextSilicon_RangePolicyConstructors.cpp
+      ${CMAKE_CURRENT_BINARY_DIR}/nextsilicon/TestNextSilicon_RangePolicyExecutionProperties.cpp
+      ${CMAKE_CURRENT_BINARY_DIR}/nextsilicon/TestNextSilicon_RangePolicyNestedInvocation.cpp
       ${CMAKE_CURRENT_BINARY_DIR}/nextsilicon/TestNextSilicon_RangePolicyRequire.cpp
       ${CMAKE_CURRENT_BINARY_DIR}/nextsilicon/TestNextSilicon_ReducerCTADs.cpp
       # FIXME_NEXTSILICON segfaults and ecore panics 1.3.0-120
@@ -1150,6 +1147,9 @@ kokkos_add_test(NAME CoreUnitTest_CMakeTriBITSCompatibilityEnvironment EXE CoreU
 set_source_files_properties(UnitTest_DeviceAndThreads.cpp PROPERTIES LANGUAGE ${KOKKOS_COMPILE_LANGUAGE})
 add_executable(Kokkos_CoreUnitTest_DeviceAndThreads UnitTest_DeviceAndThreads.cpp)
 target_link_libraries(Kokkos_CoreUnitTest_DeviceAndThreads Kokkos::kokkoscore)
+
+kokkos_add_test_executable(CoreUnitTest_DeathTestStyle UnitTest_DeathTestStyle.cpp)
+
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND AND Python3_VERSION VERSION_GREATER_EQUAL 3.7)
   file(
@@ -1161,6 +1161,15 @@ if(Python3_Interpreter_FOUND AND Python3_VERSION VERSION_GREATER_EQUAL 3.7)
   add_test(NAME Kokkos_CoreUnitTest_DeviceAndThreads
            COMMAND ${Python3_EXECUTABLE}
                    $<TARGET_FILE_DIR:Kokkos_CoreUnitTest_DeviceAndThreads>/TestDeviceAndThreads.py -v
+  )
+  file(
+    GENERATE
+    OUTPUT $<TARGET_FILE_DIR:Kokkos_CoreUnitTest_DeathTestStyle>/TestDeathTestStyle.py
+    INPUT TestDeathTestStyle.py
+    USE_SOURCE_PERMISSIONS
+  )
+  add_test(NAME Kokkos_CoreUnitTest_DeathTestStyle
+           COMMAND ${Python3_EXECUTABLE} $<TARGET_FILE_DIR:Kokkos_CoreUnitTest_DeathTestStyle>/TestDeathTestStyle.py -v
   )
 endif()
 

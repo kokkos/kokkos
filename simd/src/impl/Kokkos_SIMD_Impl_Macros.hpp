@@ -4,6 +4,14 @@
 #ifndef KOKKOS_SIMD_IMPL_MACROS_HPP
 #define KOKKOS_SIMD_IMPL_MACROS_HPP
 
+// FIXME Temporary flag to identify which simd types have not yet been modified
+// to be device constructible. To be removed when the rest of simd types are
+// device constructible
+#if defined(KOKKOS_ARCH_AVX512XEON) || defined(KOKKOS_ARCH_ARM_SVE) || \
+    defined(KOKKOS_ARCH_ARM_NEON) || defined(KOKKOS_ENABLE_OPENACC)
+#define KOKKOS_IMPL_SIMD_DEVICE_COMPAT_TRANSITION
+#endif
+
 #ifndef KOKKOS_SIMD_IMPL_DEVICE_SIMD
 // FIXME Temporarily disabling for OpenACC; there isn't a
 // reliable, portable compile-time flag to detect the device compilation context
@@ -329,6 +337,25 @@
     return typename Derived::mask_type(Derived::impl_ops::IMPL_FN(lhs, rhs)); \
   }
 
+#define KOKKOS_SIMD_IMPL_BASE_MASK_SELECT_FN(IMPL_FN)                   \
+  KOKKOS_FORCEINLINE_FUNCTION                                           \
+  constexpr friend Derived impl_simd_select(                            \
+      Derived const& mask, Derived const& a, Derived const& b) noexcept \
+    requires requires { Derived::impl_ops::IMPL_FN(mask, a, b); }       \
+  {                                                                     \
+    return Derived(Derived::impl_ops::IMPL_FN(mask, a, b));             \
+  }
+
+#define KOKKOS_SIMD_IMPL_BASE_SELECT_FN(IMPL_FN)                         \
+  template <typename MaskType, typename D = Derived>                     \
+  KOKKOS_FORCEINLINE_FUNCTION constexpr friend Derived impl_simd_select( \
+      MaskType const& mask, Derived const& a, Derived const& b) noexcept \
+    requires std::same_as<MaskType, typename D::mask_type> &&            \
+             requires { Derived::impl_ops::IMPL_FN(mask, a, b); }        \
+  {                                                                      \
+    return Derived(Derived::impl_ops::IMPL_FN(mask, a, b));              \
+  }
+
 #define KOKKOS_SIMD_IMPL_BASE_SHIFT_OP(OP, IMPL_FN, RHS_TYPE)   \
   KOKKOS_FORCEINLINE_FUNCTION                                   \
   constexpr friend Derived operator OP(Derived const& lhs,      \
@@ -422,8 +449,10 @@
 // Referring directly to the function parameters in the requires expression
 // causes the constrained overload to be rejected during compilation. Using the
 // requires parameter list instead seems to resolve this issue.
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
 #define KOKKOS_SIMD_IMPL_DEFINE_MASKED_FN_AVX2(FN)                            \
   template <typename T, Experimental::Impl::simd_size_t N, typename... Args>  \
+  KOKKOS_DEPRECATED_WITH_COMMENT("Use select instead.")                       \
   KOKKOS_FORCEINLINE_FUNCTION                                                 \
       Experimental::basic_simd<T, Experimental::simd_abi::avx2_fixed_size<N>> \
       FN(Experimental::basic_simd_mask<                                       \
@@ -446,6 +475,7 @@
                                  Experimental::simd_abi::avx2_fixed_size<N>>; \
     return simd_type(impl_ops::FN(a, args...));                               \
   }
+#endif
 
 #define KOKKOS_SIMD_IMPL_DEFINE_LOAD_FN(PREFIX, DATA_TYPE, ABI)                \
   template <typename SimdType, typename... Flags>                              \

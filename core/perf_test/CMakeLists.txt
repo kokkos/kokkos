@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# SPDX-FileCopyrightText: Copyright Contributors to the Kokkos project
+
 # Download google/benchmark if it was not found by find_package
 if(benchmark_FOUND)
   message(STATUS "Using google benchmark found in ${benchmark_DIR}")
@@ -66,6 +69,7 @@ macro(KOKKOS_ADD_BENCHMARK NAME)
       )
     endif()
     add_test(NAME ${BENCHMARK_NAME} COMMAND ${BENCHMARK_NAME} ${BENCHMARK_ARGS})
+    add_dependencies(${BENCHMARK_NAME} kokkoshwmtracker-tool)
     set_tests_properties(
       ${BENCHMARK_NAME} PROPERTIES ENVIRONMENT_MODIFICATION
                                    KOKKOS_TOOLS_LIBS=cmake_list_append:$<TARGET_FILE:kokkoshwmtracker-tool>

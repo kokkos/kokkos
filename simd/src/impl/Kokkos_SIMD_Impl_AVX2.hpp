@@ -95,6 +95,9 @@ struct simd_mask_native_ops<double, simd_abi::avx2_fixed_size<4>,
 
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_OP_DEVICE(vector_type, eq, vector_type{})
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_OP_DEVICE(vector_type, neq, vector_type{})
+
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_DEVICE(vector_type, select,
+                                                 vector_type{})
 };
 
 template <>
@@ -127,6 +130,9 @@ struct simd_mask_native_ops<float, simd_abi::avx2_fixed_size<4>,
 
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_OP_DEVICE(vector_type, eq, vector_type{})
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_OP_DEVICE(vector_type, neq, vector_type{})
+
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_DEVICE(vector_type, select,
+                                                 vector_type{})
 };
 
 template <>
@@ -159,6 +165,9 @@ struct simd_mask_native_ops<float, simd_abi::avx2_fixed_size<8>,
 
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_OP_DEVICE(vector_type, eq, vector_type{})
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_OP_DEVICE(vector_type, neq, vector_type{})
+
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_DEVICE(vector_type, select,
+                                                 vector_type{})
 };
 
 template <>
@@ -191,6 +200,9 @@ struct simd_mask_native_ops<std::int32_t, simd_abi::avx2_fixed_size<4>,
 
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_OP_DEVICE(vector_type, eq, vector_type{})
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_OP_DEVICE(vector_type, neq, vector_type{})
+
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_DEVICE(vector_type, select,
+                                                 vector_type{})
 };
 
 template <>
@@ -223,6 +235,9 @@ struct simd_mask_native_ops<std::int32_t, simd_abi::avx2_fixed_size<8>,
 
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_OP_DEVICE(vector_type, eq, vector_type{})
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_OP_DEVICE(vector_type, neq, vector_type{})
+
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_DEVICE(vector_type, select,
+                                                 vector_type{})
 };
 
 template <>
@@ -255,6 +270,9 @@ struct simd_mask_native_ops<std::int64_t, simd_abi::avx2_fixed_size<4>,
 
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_OP_DEVICE(vector_type, eq, vector_type{})
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_OP_DEVICE(vector_type, neq, vector_type{})
+
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_DEVICE(vector_type, select,
+                                                 vector_type{})
 };
 
 template <>
@@ -288,6 +306,9 @@ struct simd_mask_native_ops<std::uint64_t, simd_abi::avx2_fixed_size<4>,
 
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_OP_DEVICE(vector_type, eq, vector_type{})
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_OP_DEVICE(vector_type, neq, vector_type{})
+
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_DEVICE(vector_type, select,
+                                                 vector_type{})
 };
 
 KOKKOS_SIMD_IMPL_DEFINE_CONVERSION_FALLBACK_DEFN_DEVICE(
@@ -358,6 +379,9 @@ struct simd_mask_native_ops<double, simd_abi::avx2_fixed_size<4>,
                                          (_mm256_movemask_pd(lhs) ==
                                           _mm256_movemask_pd(rhs)))
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_OP_HOST(value_type, neq, !eq(lhs, rhs))
+
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_HOST(vector_type, select,
+                                               _mm256_blendv_pd(c, b, a))
 };
 
 template <>
@@ -405,6 +429,9 @@ struct simd_mask_native_ops<float, simd_abi::avx2_fixed_size<4>,
                                          (_mm_movemask_ps(lhs) ==
                                           _mm_movemask_ps(rhs)))
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_OP_HOST(value_type, neq, !eq(lhs, rhs))
+
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_HOST(vector_type, select,
+                                               _mm_blendv_ps(c, b, a))
 };
 
 template <>
@@ -457,6 +484,9 @@ struct simd_mask_native_ops<float, simd_abi::avx2_fixed_size<8>,
                                          (_mm256_movemask_ps(lhs) ==
                                           _mm256_movemask_ps(rhs)))
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_OP_HOST(value_type, neq, !eq(lhs, rhs))
+
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_HOST(vector_type, select,
+                                               _mm256_blendv_ps(c, b, a))
 };
 
 template <>
@@ -504,6 +534,11 @@ struct simd_mask_native_ops<std::int32_t, simd_abi::avx2_fixed_size<4>,
       (_mm_movemask_ps(_mm_castsi128_ps(lhs)) ==
        _mm_movemask_ps(_mm_castsi128_ps(rhs))))
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_OP_HOST(value_type, neq, !eq(lhs, rhs))
+
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_HOST(
+      vector_type, select,
+      _mm_castps_si128(_mm_blendv_ps(_mm_castsi128_ps(c), _mm_castsi128_ps(b),
+                                     _mm_castsi128_ps(a))))
 };
 
 template <>
@@ -555,6 +590,12 @@ struct simd_mask_native_ops<std::int32_t, simd_abi::avx2_fixed_size<8>,
       (_mm256_movemask_ps(_mm256_castsi256_ps(lhs)) ==
        _mm256_movemask_ps(_mm256_castsi256_ps(rhs))))
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_OP_HOST(value_type, neq, !eq(lhs, rhs))
+
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_HOST(
+      vector_type, select,
+      _mm256_castps_si256(_mm256_blendv_ps(_mm256_castsi256_ps(c),
+                                           _mm256_castsi256_ps(b),
+                                           _mm256_castsi256_ps(a))))
 };
 
 template <>
@@ -576,6 +617,9 @@ struct simd_mask_native_ops<std::int64_t, simd_abi::avx2_fixed_size<4>,
           -std::int64_t(v(std::integral_constant<simd_size_t, 2>())),
           -std::int64_t(v(std::integral_constant<simd_size_t, 3>()))))
 
+  KOKKOS_SIMD_IMPL_DEFINE_CONVERSION_FN_HOST(
+      vector_type, convert_from, float, abi_type,
+      _mm256_cvtepi32_epi64(_mm_castps_si128(v)))
   KOKKOS_SIMD_IMPL_DEFINE_CONVERSION_FN_HOST(vector_type, convert_from,
                                              std::int32_t, abi_type,
                                              _mm256_cvtepi32_epi64(v))
@@ -607,6 +651,12 @@ struct simd_mask_native_ops<std::int64_t, simd_abi::avx2_fixed_size<4>,
       (_mm256_movemask_pd(_mm256_castsi256_pd(lhs)) ==
        _mm256_movemask_pd(_mm256_castsi256_pd(rhs))))
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_OP_HOST(value_type, neq, !eq(lhs, rhs))
+
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_HOST(
+      vector_type, select,
+      _mm256_castpd_si256(_mm256_blendv_pd(_mm256_castsi256_pd(c),
+                                           _mm256_castsi256_pd(b),
+                                           _mm256_castsi256_pd(a))))
 };
 
 template <>
@@ -629,6 +679,9 @@ struct simd_mask_native_ops<std::uint64_t, simd_abi::avx2_fixed_size<4>,
           -std::int64_t(v(std::integral_constant<simd_size_t, 2>())),
           -std::int64_t(v(std::integral_constant<simd_size_t, 3>()))))
 
+  KOKKOS_SIMD_IMPL_DEFINE_CONVERSION_FN_HOST(
+      vector_type, convert_from, float, abi_type,
+      _mm256_cvtepi32_epi64(_mm_castps_si128(v)))
   KOKKOS_SIMD_IMPL_DEFINE_CONVERSION_FN_HOST(vector_type, convert_from,
                                              std::int32_t, abi_type,
                                              _mm256_cvtepi32_epi64(v))
@@ -660,6 +713,12 @@ struct simd_mask_native_ops<std::uint64_t, simd_abi::avx2_fixed_size<4>,
       (_mm256_movemask_pd(_mm256_castsi256_pd(lhs)) ==
        _mm256_movemask_pd(_mm256_castsi256_pd(rhs))))
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_OP_HOST(value_type, neq, !eq(lhs, rhs))
+
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_HOST(
+      vector_type, select,
+      _mm256_castpd_si256(_mm256_blendv_pd(_mm256_castsi256_pd(c),
+                                           _mm256_castsi256_pd(b),
+                                           _mm256_castsi256_pd(a))))
 };
 
 KOKKOS_SIMD_IMPL_DEFINE_CONVERSION_FALLBACK_DEFN_HOST(
@@ -747,6 +806,8 @@ struct simd_native_ops<double, simd_abi::avx2_fixed_size<4>, simd_device_tag> {
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_MATH_OP_DEVICE(vector_type, min, vector_type{})
   KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_DEVICE(vector_type, condition,
                                                  vector_type{})
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_DEVICE(vector_type, select,
+                                                 vector_type{})
 
   KOKKOS_SIMD_IMPL_DEFINE_GATHER_FROM_FN_DEVICE(vector_type, unchecked,
                                                 vector_type{})
@@ -822,6 +883,8 @@ struct simd_native_ops<float, simd_abi::avx2_fixed_size<4>, simd_device_tag> {
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_MATH_OP_DEVICE(vector_type, min, vector_type{})
   KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_DEVICE(vector_type, condition,
                                                  vector_type{})
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_DEVICE(vector_type, select,
+                                                 vector_type{})
 
   KOKKOS_SIMD_IMPL_DEFINE_GATHER_FROM_FN_DEVICE(vector_type, unchecked,
                                                 vector_type{})
@@ -896,6 +959,8 @@ struct simd_native_ops<float, simd_abi::avx2_fixed_size<8>, simd_device_tag> {
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_MATH_OP_DEVICE(vector_type, max, vector_type{})
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_MATH_OP_DEVICE(vector_type, min, vector_type{})
   KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_DEVICE(vector_type, condition,
+                                                 vector_type{})
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_DEVICE(vector_type, select,
                                                  vector_type{})
 
   KOKKOS_SIMD_IMPL_DEFINE_GATHER_FROM_FN_DEVICE(vector_type, unchecked,
@@ -978,6 +1043,8 @@ struct simd_native_ops<std::int32_t, simd_abi::avx2_fixed_size<4>,
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_MATH_OP_DEVICE(vector_type, min, vector_type{})
   KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_DEVICE(vector_type, condition,
                                                  vector_type{})
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_DEVICE(vector_type, select,
+                                                 vector_type{})
 
   KOKKOS_SIMD_IMPL_DEFINE_GATHER_FROM_FN_DEVICE(vector_type, unchecked,
                                                 vector_type{})
@@ -1059,6 +1126,8 @@ struct simd_native_ops<std::int32_t, simd_abi::avx2_fixed_size<8>,
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_MATH_OP_DEVICE(vector_type, min, vector_type{})
   KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_DEVICE(vector_type, condition,
                                                  vector_type{})
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_DEVICE(vector_type, select,
+                                                 vector_type{})
 
   KOKKOS_SIMD_IMPL_DEFINE_GATHER_FROM_FN_DEVICE(vector_type, unchecked,
                                                 vector_type{})
@@ -1139,6 +1208,8 @@ struct simd_native_ops<std::int64_t, simd_abi::avx2_fixed_size<4>,
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_MATH_OP_DEVICE(vector_type, max, vector_type{})
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_MATH_OP_DEVICE(vector_type, min, vector_type{})
   KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_DEVICE(vector_type, condition,
+                                                 vector_type{})
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_DEVICE(vector_type, select,
                                                  vector_type{})
 
   KOKKOS_SIMD_IMPL_DEFINE_GATHER_FROM_FN_DEVICE(vector_type, unchecked,
@@ -1222,6 +1293,8 @@ struct simd_native_ops<std::uint64_t, simd_abi::avx2_fixed_size<4>,
   KOKKOS_SIMD_IMPL_DEFINE_BINARY_MATH_OP_DEVICE(vector_type, min, vector_type{})
   KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_DEVICE(vector_type, condition,
                                                  vector_type{})
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_DEVICE(vector_type, select,
+                                                 vector_type{})
 
   KOKKOS_SIMD_IMPL_DEFINE_GATHER_FROM_FN_DEVICE(vector_type, unchecked,
                                                 vector_type{})
@@ -1263,10 +1336,11 @@ struct simd_native_ops<double, simd_abi::avx2_fixed_size<4>, simd_host_tag> {
 
   KOKKOS_SIMD_IMPL_DEFINE_GEN_FN_HOST(
       vector_type, gen,
-      _mm256_setr_pd(v(std::integral_constant<simd_size_t, 0>()),
-                     v(std::integral_constant<simd_size_t, 1>()),
-                     v(std::integral_constant<simd_size_t, 2>()),
-                     v(std::integral_constant<simd_size_t, 3>())))
+      _mm256_setr_pd(
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 0>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 1>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 2>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 3>()))))
 
   KOKKOS_SIMD_IMPL_DEFINE_LOAD_HOST(
       vector_type, load, const value_type*,
@@ -1365,6 +1439,8 @@ struct simd_native_ops<double, simd_abi::avx2_fixed_size<4>, simd_host_tag> {
 
   KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_HOST(vector_type, condition,
                                                _mm256_blendv_pd(c, b, a))
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_HOST(vector_type, select,
+                                               _mm256_blendv_pd(c, b, a))
 
   KOKKOS_SIMD_IMPL_DEFINE_GATHER_FROM_FN_HOST(
       vector_type, unchecked, _mm256_i32gather_pd(Ranges::data(in), indices, 8))
@@ -1392,10 +1468,11 @@ struct simd_native_ops<float, simd_abi::avx2_fixed_size<4>, simd_host_tag> {
 
   KOKKOS_SIMD_IMPL_DEFINE_GEN_FN_HOST(
       vector_type, gen,
-      _mm_setr_ps(v(std::integral_constant<simd_size_t, 0>()),
-                  v(std::integral_constant<simd_size_t, 1>()),
-                  v(std::integral_constant<simd_size_t, 2>()),
-                  v(std::integral_constant<simd_size_t, 3>())))
+      _mm_setr_ps(
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 0>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 1>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 2>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 3>()))))
 
   KOKKOS_SIMD_IMPL_DEFINE_LOAD_HOST(
       vector_type, load, const value_type*,
@@ -1492,6 +1569,8 @@ struct simd_native_ops<float, simd_abi::avx2_fixed_size<4>, simd_host_tag> {
 
   KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_HOST(vector_type, condition,
                                                _mm_blendv_ps(c, b, a))
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_HOST(vector_type, select,
+                                               _mm_blendv_ps(c, b, a))
 
   KOKKOS_SIMD_IMPL_DEFINE_GATHER_FROM_FN_HOST(vector_type, unchecked,
                                               _mm_i32gather_ps(Ranges::data(in),
@@ -1520,14 +1599,15 @@ struct simd_native_ops<float, simd_abi::avx2_fixed_size<8>, simd_host_tag> {
 
   KOKKOS_SIMD_IMPL_DEFINE_GEN_FN_HOST(
       vector_type, gen,
-      _mm256_setr_ps(v(std::integral_constant<simd_size_t, 0>()),
-                     v(std::integral_constant<simd_size_t, 1>()),
-                     v(std::integral_constant<simd_size_t, 2>()),
-                     v(std::integral_constant<simd_size_t, 3>()),
-                     v(std::integral_constant<simd_size_t, 4>()),
-                     v(std::integral_constant<simd_size_t, 5>()),
-                     v(std::integral_constant<simd_size_t, 6>()),
-                     v(std::integral_constant<simd_size_t, 7>())))
+      _mm256_setr_ps(
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 0>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 1>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 2>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 3>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 4>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 5>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 6>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 7>()))))
 
   KOKKOS_SIMD_IMPL_DEFINE_LOAD_HOST(
       vector_type, load, const value_type*,
@@ -1624,6 +1704,8 @@ struct simd_native_ops<float, simd_abi::avx2_fixed_size<8>, simd_host_tag> {
 
   KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_HOST(vector_type, condition,
                                                _mm256_blendv_ps(c, b, a))
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_HOST(vector_type, select,
+                                               _mm256_blendv_ps(c, b, a))
 
   KOKKOS_SIMD_IMPL_DEFINE_GATHER_FROM_FN_HOST(
       vector_type, unchecked, _mm256_i32gather_ps(Ranges::data(in), indices, 4))
@@ -1652,10 +1734,11 @@ struct simd_native_ops<std::int32_t, simd_abi::avx2_fixed_size<4>,
 
   KOKKOS_SIMD_IMPL_DEFINE_GEN_FN_HOST(
       vector_type, gen,
-      _mm_setr_epi32(v(std::integral_constant<simd_size_t, 0>()),
-                     v(std::integral_constant<simd_size_t, 1>()),
-                     v(std::integral_constant<simd_size_t, 2>()),
-                     v(std::integral_constant<simd_size_t, 3>())))
+      _mm_setr_epi32(
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 0>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 1>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 2>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 3>()))))
 
   KOKKOS_SIMD_IMPL_DEFINE_LOAD_HOST(
       vector_type, load, const value_type*,
@@ -1771,6 +1854,10 @@ struct simd_native_ops<std::int32_t, simd_abi::avx2_fixed_size<4>,
       vector_type, condition,
       _mm_castps_si128(_mm_blendv_ps(_mm_castsi128_ps(c), _mm_castsi128_ps(b),
                                      _mm_castsi128_ps(a))))
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_HOST(
+      vector_type, select,
+      _mm_castps_si128(_mm_blendv_ps(_mm_castsi128_ps(c), _mm_castsi128_ps(b),
+                                     _mm_castsi128_ps(a))))
 
   KOKKOS_SIMD_IMPL_DEFINE_GATHER_FROM_FN_HOST(
       vector_type, unchecked, _mm_i32gather_epi32(Ranges::data(in), indices, 4))
@@ -1799,14 +1886,15 @@ struct simd_native_ops<std::int32_t, simd_abi::avx2_fixed_size<8>,
 
   KOKKOS_SIMD_IMPL_DEFINE_GEN_FN_HOST(
       vector_type, gen,
-      _mm256_setr_epi32(v(std::integral_constant<simd_size_t, 0>()),
-                        v(std::integral_constant<simd_size_t, 1>()),
-                        v(std::integral_constant<simd_size_t, 2>()),
-                        v(std::integral_constant<simd_size_t, 3>()),
-                        v(std::integral_constant<simd_size_t, 4>()),
-                        v(std::integral_constant<simd_size_t, 5>()),
-                        v(std::integral_constant<simd_size_t, 6>()),
-                        v(std::integral_constant<simd_size_t, 7>())))
+      _mm256_setr_epi32(
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 0>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 1>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 2>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 3>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 4>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 5>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 6>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 7>()))))
 
   KOKKOS_SIMD_IMPL_DEFINE_LOAD_HOST(
       vector_type, load, const value_type*,
@@ -1920,6 +2008,11 @@ struct simd_native_ops<std::int32_t, simd_abi::avx2_fixed_size<8>,
       _mm256_castps_si256(_mm256_blendv_ps(_mm256_castsi256_ps(c),
                                            _mm256_castsi256_ps(b),
                                            _mm256_castsi256_ps(a))))
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_HOST(
+      vector_type, select,
+      _mm256_castps_si256(_mm256_blendv_ps(_mm256_castsi256_ps(c),
+                                           _mm256_castsi256_ps(b),
+                                           _mm256_castsi256_ps(a))))
   KOKKOS_SIMD_IMPL_DEFINE_GATHER_FROM_FN_HOST(
       vector_type, unchecked,
       _mm256_i32gather_epi32(Ranges::data(in), indices, 4))
@@ -1948,10 +2041,11 @@ struct simd_native_ops<std::int64_t, simd_abi::avx2_fixed_size<4>,
 
   KOKKOS_SIMD_IMPL_DEFINE_GEN_FN_HOST(
       vector_type, gen,
-      _mm256_setr_epi64x(v(std::integral_constant<simd_size_t, 0>()),
-                         v(std::integral_constant<simd_size_t, 1>()),
-                         v(std::integral_constant<simd_size_t, 2>()),
-                         v(std::integral_constant<simd_size_t, 3>())))
+      _mm256_setr_epi64x(
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 0>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 1>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 2>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 3>()))))
 
   KOKKOS_SIMD_IMPL_DEFINE_LOAD_HOST(
       vector_type, load, const value_type*,
@@ -2104,6 +2198,11 @@ struct simd_native_ops<std::int64_t, simd_abi::avx2_fixed_size<4>,
       _mm256_castpd_si256(_mm256_blendv_pd(_mm256_castsi256_pd(c),
                                            _mm256_castsi256_pd(b),
                                            _mm256_castsi256_pd(a))))
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_HOST(
+      vector_type, select,
+      _mm256_castpd_si256(_mm256_blendv_pd(_mm256_castsi256_pd(c),
+                                           _mm256_castsi256_pd(b),
+                                           _mm256_castsi256_pd(a))))
 
   KOKKOS_SIMD_IMPL_DEFINE_GATHER_FROM_FN_HOST(
       vector_type, unchecked,
@@ -2138,10 +2237,11 @@ struct simd_native_ops<std::uint64_t, simd_abi::avx2_fixed_size<4>,
 
   KOKKOS_SIMD_IMPL_DEFINE_GEN_FN_HOST(
       vector_type, gen,
-      _mm256_setr_epi64x(v(std::integral_constant<simd_size_t, 0>()),
-                         v(std::integral_constant<simd_size_t, 1>()),
-                         v(std::integral_constant<simd_size_t, 2>()),
-                         v(std::integral_constant<simd_size_t, 3>())))
+      _mm256_setr_epi64x(
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 0>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 1>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 2>())),
+          static_cast<value_type>(v(std::integral_constant<simd_size_t, 3>()))))
 
   KOKKOS_SIMD_IMPL_DEFINE_LOAD_HOST(
       vector_type, load, const value_type*,
@@ -2292,6 +2392,11 @@ struct simd_native_ops<std::uint64_t, simd_abi::avx2_fixed_size<4>,
 
   KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_HOST(
       vector_type, condition,
+      _mm256_castpd_si256(_mm256_blendv_pd(_mm256_castsi256_pd(c),
+                                           _mm256_castsi256_pd(b),
+                                           _mm256_castsi256_pd(a))))
+  KOKKOS_SIMD_IMPL_DEFINE_TERNARY_MATH_OP_HOST(
+      vector_type, select,
       _mm256_castpd_si256(_mm256_blendv_pd(_mm256_castsi256_pd(c),
                                            _mm256_castsi256_pd(b),
                                            _mm256_castsi256_pd(a))))

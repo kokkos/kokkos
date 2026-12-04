@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# SPDX-FileCopyrightText: Copyright Contributors to the Kokkos project
+
 kokkos_cfg_depends(TPLS OPTIONS)
 kokkos_cfg_depends(TPLS DEVICES)
 kokkos_cfg_depends(TPLS COMPILER_ID)
@@ -107,6 +110,12 @@ if(Kokkos_ENABLE_OPENMP)
     else()
       global_append(KOKKOS_CUDA_OPTIONS ${OpenMP_CXX_FLAGS})
     endif()
+  endif()
+  if(Kokkos_ENABLE_SYCL AND KOKKOS_COMPILE_LANGUAGE STREQUAL SYCL)
+    # OpenMP::OpenMP_CXX only applies its INTERFACE_COMPILE_OPTIONS to CXX-tagged
+    # sources, so when compiling as the native CMake SYCL language we need to
+    # forward the OpenMP flags to the sources compiled as SYCL ourselves.
+    global_append(KOKKOS_COMPILE_OPTIONS ${OpenMP_CXX_FLAGS})
   endif()
 endif()
 

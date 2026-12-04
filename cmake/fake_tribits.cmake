@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# SPDX-FileCopyrightText: Copyright Contributors to the Kokkos project
+
 #These are tribits wrappers used by all projects in the Kokkos ecosystem
 
 include(CMakeParseArguments)
@@ -101,6 +104,7 @@ function(KOKKOS_ADD_TEST)
        AND (KOKKOS_ENABLE_LIBDL)
        AND (NOT KOKKOS_ENABLE_LARGE_MEM_TESTS)
     )
+      add_dependencies(${EXE} kokkoshwmtracker-tool)
       set_property(
         TEST ${TEST_NAME} APPEND PROPERTY ENVIRONMENT_MODIFICATION
                                           KOKKOS_TOOLS_LIBS=cmake_list_append:$<TARGET_FILE:kokkoshwmtracker-tool>
