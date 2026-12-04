@@ -25,10 +25,24 @@ template <class MemorySpace = void, class DestroyFunctor = void>
 class SharedAllocationRecord;
 
 template <class MemorySpace, class DestroyFunctor>
-inline void deallocate_via_destroy_functor(SharedAllocationRecord<void, void>*);
+inline void destroy_then_deallocate_shared_allocation_record(
+    SharedAllocationRecord<void, void>* record_ptr) {
+  using base_type = SharedAllocationRecord<MemorySpace, void>;
+  using this_type = SharedAllocationRecord<MemorySpace, DestroyFunctor>;
+
+  this_type* const ptr =
+      static_cast<this_type*>(static_cast<base_type*>(record_ptr));
+
+  ptr->m_destroy.destroy_shared_allocation();
+
+  delete ptr;
+}
 
 template <class MemorySpace>
-void deallocate_shared_allocation_record(SharedAllocationRecord<void, void>*);
+inline void deallocate_shared_allocation_record(
+    SharedAllocationRecord<void, void>* record_ptr) {
+  delete static_cast<SharedAllocationRecord<MemorySpace, void>*>(record_ptr);
+}
 
 class SharedAllocationHeader {
  private:
@@ -520,7 +534,8 @@ class SharedAllocationRecord
       /*  Allocate user memory as [ SharedAllocationHeader , user_memory ] */
       : SharedAllocationRecord<MemorySpace, void>(
             execution_space, arg_space, arg_label, arg_alloc,
-            &deallocate_via_destroy_functor<MemorySpace, DestroyFunctor>),
+            &destroy_then_deallocate_shared_allocation_record<MemorySpace,
+                                                              DestroyFunctor>),
         m_destroy() {}
 
   SharedAllocationRecord(const MemorySpace& arg_space,
@@ -528,7 +543,8 @@ class SharedAllocationRecord
       /*  Allocate user memory as [ SharedAllocationHeader , user_memory ] */
       : SharedAllocationRecord<MemorySpace, void>(
             arg_space, arg_label, arg_alloc,
-            &deallocate_via_destroy_functor<MemorySpace, DestroyFunctor>),
+            &destroy_then_deallocate_shared_allocation_record<MemorySpace,
+                                                              DestroyFunctor>),
         m_destroy() {}
 
  public:
@@ -791,29 +807,6 @@ inline FunctorType construct_with_shared_allocation_tracking_disabled(
     Args&&... args) {
   [[maybe_unused]] auto guard = SharedAllocationDisableTrackingGuard{};
   return {std::forward<Args>(args)...};
-}
-
-// Implementation of free functions for reuse in specializations of
-// SharedAllocationRecord
-
-template <class MemorySpace, class DestroyFunctor>
-inline void deallocate_via_destroy_functor(
-    SharedAllocationRecord<void, void>* record_ptr) {
-  using base_type = SharedAllocationRecord<MemorySpace, void>;
-  using this_type = SharedAllocationRecord<MemorySpace, DestroyFunctor>;
-
-  this_type* const ptr =
-      static_cast<this_type*>(static_cast<base_type*>(record_ptr));
-
-  ptr->m_destroy.destroy_shared_allocation();
-
-  delete ptr;
-}
-
-template <class MemorySpace>
-inline void deallocate_shared_allocation_record(
-    SharedAllocationRecord<void, void>* record_ptr) {
-  delete static_cast<SharedAllocationRecord<MemorySpace, void>*>(record_ptr);
 }
 
 } /* namespace Impl */
