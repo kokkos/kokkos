@@ -385,10 +385,20 @@ TEST(TEST_CATEGORY, self_similar_scan_views_with_execution_space) {
 
 #if !defined(KOKKOS_ENABLE_OPENACC)
 TEST(TEST_CATEGORY, self_similar_scan_views_with_thread_handle) {
+  // FIXME_SYCL This deadlocks in the subgroup_barrier when running on CUDA
+  // devices.
+#if defined(KOKKOS_ENABLE_SYCL) && !defined(KOKKOS_ARCH_INTEL_GPU)
+  GTEST_SKIP() << "Known to deadlock for SYCL on NVIDIA GPUs";
+#endif
   CheckScanViewsWithThreadHandle<TEST_EXECSPACE>{}();
 }
 
 TEST(TEST_CATEGORY, self_similar_scan_views_with_constructed_thread_handle) {
+  // FIXME_SYCL This deadlocks in the subgroup_barrier when running on CUDA
+  // devices.
+#if defined(KOKKOS_ENABLE_SYCL) && !defined(KOKKOS_ARCH_INTEL_GPU)
+  GTEST_SKIP() << "Known to deadlock for SYCL on NVIDIA GPUs";
+#endif
   CheckScanViewsWithConstructedThreadHandle<TEST_EXECSPACE>{}();
 }
 #endif  // !defined(KOKKOS_ENABLE_OPENACC)

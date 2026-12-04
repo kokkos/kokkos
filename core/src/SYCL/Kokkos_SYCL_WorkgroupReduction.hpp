@@ -5,6 +5,7 @@
 #define KOKKOS_SYCL_WORKGROUP_REDUCTION_HPP
 
 #include <Kokkos_Macros.hpp>
+#include <cstring>  // std::memcpy
 
 namespace Kokkos::Impl::SYCLReduction {
 
@@ -20,9 +21,15 @@ T shift_group_left(sycl::sub_group sg, T x,
   if constexpr (std::is_trivially_copyable_v<T>)
     return sycl::shift_group_left(sg, x, delta);
   else {
-    auto tmp = sycl::shift_group_left(
-        sg, reinterpret_cast<TrivialWrapper<sizeof(T)>&>(x), delta);
-    return reinterpret_cast<T&>(tmp);
+    // Can't just reinterpret_cast &x to TrivialWrapper, since strict
+    // aliasing rules let the compiler reorder memory ops.
+    TrivialWrapper<sizeof(T)> wrapped;
+    std::memcpy(static_cast<void*>(&wrapped), static_cast<const void*>(&x),
+                sizeof(T));
+    wrapped = sycl::shift_group_left(sg, wrapped, delta);
+    std::memcpy(static_cast<void*>(&x), static_cast<const void*>(&wrapped),
+                sizeof(T));
+    return x;
   }
 }
 
@@ -33,9 +40,15 @@ T shift_group_right(sycl::sub_group sg, T x,
   if constexpr (std::is_trivially_copyable_v<T>)
     return sycl::shift_group_right(sg, x, delta);
   else {
-    auto tmp = sycl::shift_group_right(
-        sg, reinterpret_cast<TrivialWrapper<sizeof(T)>&>(x), delta);
-    return reinterpret_cast<T&>(tmp);
+    // Can't just reinterpret_cast &x to TrivialWrapper, since strict
+    // aliasing rules let the compiler reorder memory ops.
+    TrivialWrapper<sizeof(T)> wrapped;
+    std::memcpy(static_cast<void*>(&wrapped), static_cast<const void*>(&x),
+                sizeof(T));
+    wrapped = sycl::shift_group_right(sg, wrapped, delta);
+    std::memcpy(static_cast<void*>(&x), static_cast<const void*>(&wrapped),
+                sizeof(T));
+    return x;
   }
 }
 
@@ -46,9 +59,15 @@ T select_from_group(sycl::sub_group sg, T x,
   if constexpr (std::is_trivially_copyable_v<T>)
     return sycl::select_from_group(sg, x, remote_local_id);
   else {
-    auto tmp = sycl::select_from_group(
-        sg, reinterpret_cast<TrivialWrapper<sizeof(T)>&>(x), remote_local_id);
-    return reinterpret_cast<T&>(tmp);
+    // Can't just reinterpret_cast &x to TrivialWrapper, since strict
+    // aliasing rules let the compiler reorder memory ops.
+    TrivialWrapper<sizeof(T)> wrapped;
+    std::memcpy(static_cast<void*>(&wrapped), static_cast<const void*>(&x),
+                sizeof(T));
+    wrapped = sycl::select_from_group(sg, wrapped, remote_local_id);
+    std::memcpy(static_cast<void*>(&x), static_cast<const void*>(&wrapped),
+                sizeof(T));
+    return x;
   }
 }
 

@@ -362,15 +362,14 @@ class Kokkos::Impl::TeamPolicyInternal<Kokkos::SYCL, Properties...>
           /*global_scratch_ptr*/ nullptr, /*scratch_locks*/ nullptr,
           /*num_scratch_locks*/ 0);
 
-      sycl::kernel_id functor_kernel_id =
-          sycl::get_kernel_id<decltype(lambda)>();
-      auto kernel_bundle =
-          sycl::get_kernel_bundle<sycl::bundle_state::executable>(
-              q.get_context(), std::vector{functor_kernel_id});
-      auto kernel = kernel_bundle.get_kernel(functor_kernel_id);
+      // Query the same (cached) kernel that the actual launch will use, so the
+      // limits are guaranteed to match the launched kernel.
+      const Impl::SYCLKernelBundleAndKernel bundle_and_kernel =
+          Impl::sycl_get_kernel_bundle_and_kernel<decltype(lambda)>(q);
       max_threads_kernel =
-          kernel.get_info<sycl::info::kernel_device_specific::work_group_size>(
-              q.get_device());
+          bundle_and_kernel.kernel
+              .get_info<sycl::info::kernel_device_specific::work_group_size>(
+                  q.get_device());
 
       cgh.parallel_for(
           sycl::nd_range<2>(sycl::range<2>(0, 0), sycl::range<2>(1, 1)),
@@ -444,15 +443,14 @@ class Kokkos::Impl::TeamPolicyInternal<Kokkos::SYCL, Properties...>
                   /*scratch_flags*/ nullptr, /*scratch_locks*/ nullptr,
                   /*num_scratcht_locks*/ 0);
 
-      sycl::kernel_id functor_kernel_id =
-          sycl::get_kernel_id<decltype(lambda)>();
-      auto kernel_bundle =
-          sycl::get_kernel_bundle<sycl::bundle_state::executable>(
-              q.get_context(), std::vector{functor_kernel_id});
-      auto kernel = kernel_bundle.get_kernel(functor_kernel_id);
+      // Query the same (cached) kernel that the actual launch will use, so the
+      // limits are guaranteed to match the launched kernel.
+      const Impl::SYCLKernelBundleAndKernel bundle_and_kernel =
+          Impl::sycl_get_kernel_bundle_and_kernel<decltype(lambda)>(q);
       max_threads_kernel =
-          kernel.get_info<sycl::info::kernel_device_specific::work_group_size>(
-              q.get_device());
+          bundle_and_kernel.kernel
+              .get_info<sycl::info::kernel_device_specific::work_group_size>(
+                  q.get_device());
 
       cgh.parallel_for(
           sycl::nd_range<2>(sycl::range<2>(0, 0), sycl::range<2>(1, 1)),
