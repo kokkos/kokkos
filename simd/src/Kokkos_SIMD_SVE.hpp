@@ -90,77 +90,72 @@ template <class Derived, int Bits>
 class sve_mask;
 
 // Generator constructors build a fixed-length vector (or predicate) whose lane
-// i is gen(i). SVE has no instruction building a vector from N scalars: we
-// build one "leaf" per 128-bit quad with a single svdupq (it replicates the
-// quad over the whole vector), then merge the leaves pairwise with svzip1,
-// which interleaves the low halves of its two inputs.
-//   sve_generate_tree<Ops, O, S>: its first lanes are gen(O), gen(O+S), ...
-//   - S == SVE_QUADS_IN_VECTOR: one svdupq of gen(O), gen(O+S), ...
-//   - otherwise: svzip1 of the trees <O, 2S> and <O+S, 2S>
-static_assert((SVE_QUADS_IN_VECTOR & (SVE_QUADS_IN_VECTOR - 1)) == 0,
-              "SVE vector length must be a power of two");
-
-template <int Bits>
-struct sve_mask_tag {};
-
-template <class T>
+// i is gen(i). SVE cannot build a vector from N scalars: svdupq only fills one
+// 128-bit quad and replicates it over the whole vector. So the lanes are split
+// in n = SVE_QUADS_IN_VECTOR classes (lane index modulo n), one svdupq per
+// class, and the n vectors are merged pairwise with svzip1 (it interleaves the
+// low halves of its inputs), which takes log2(n) levels. For 8 doubles at 512
+// bits (n = 4), with gk = gen(k):
+//   zip1(zip1(dupq(g0, g4), dupq(g2, g6)), zip1(dupq(g1, g5), dupq(g3, g7)))
+// sve_generate_zip1_dupq<Ops, O, S> returns a vector whose first lanes are
+// gen(O), gen(O + S), ...: one svdupq when S == n, else the svzip1 of the
+// vectors <O, 2S> and <O + S, 2S>.
+template <class T, class Abi>
 struct sve_generator_ops;
 
-#define KOKKOS_IMPL_SVE_GENERATOR_OPS_2(TAG, VECTOR, VALUE, DUPQ, ZIP1) \
-  template <>                                                           \
-  struct sve_generator_ops<TAG> {                                       \
-    using vector_type                            = VECTOR;              \
-    using value_type                             = VALUE;               \
-    static constexpr simd_size_t values_per_quad = 2;                   \
-    KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION static vector_type dupq(      \
-        value_type a, value_type b) {                                   \
-      return DUPQ(a, b);                                                \
-    }                                                                   \
-    KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION static vector_type zip1(      \
-        vector_type a, vector_type b) {                                 \
-      return ZIP1(a, b);                                                \
-    }                                                                   \
+#define KOKKOS_IMPL_SVE_GENERATOR_OPS_2(VECTOR, VALUE, DUPQ, ZIP1)            \
+  template <>                                                                 \
+  struct sve_generator_ops<VALUE,                                             \
+                           simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>> { \
+    using vector_type                            = VECTOR;                    \
+    using value_type                             = VALUE;                     \
+    static constexpr simd_size_t values_per_quad = 2;                         \
+    KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION static vector_type dupq(            \
+        value_type a, value_type b) {                                         \
+      return DUPQ(a, b);                                                      \
+    }                                                                         \
+    KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION static vector_type zip1(            \
+        vector_type a, vector_type b) {                                       \
+      return ZIP1(a, b);                                                      \
+    }                                                                         \
   }
 
-#define KOKKOS_IMPL_SVE_GENERATOR_OPS_4(TAG, VECTOR, VALUE, DUPQ, ZIP1) \
-  template <>                                                           \
-  struct sve_generator_ops<TAG> {                                       \
-    using vector_type                            = VECTOR;              \
-    using value_type                             = VALUE;               \
-    static constexpr simd_size_t values_per_quad = 4;                   \
-    KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION static vector_type dupq(      \
-        value_type a, value_type b, value_type c, value_type d) {       \
-      return DUPQ(a, b, c, d);                                          \
-    }                                                                   \
-    KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION static vector_type zip1(      \
-        vector_type a, vector_type b) {                                 \
-      return ZIP1(a, b);                                                \
-    }                                                                   \
+#define KOKKOS_IMPL_SVE_GENERATOR_OPS_4(VECTOR, VALUE, DUPQ, ZIP1)          \
+  template <>                                                               \
+  struct sve_generator_ops<VALUE,                                           \
+                           simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>> { \
+    using vector_type                            = VECTOR;                  \
+    using value_type                             = VALUE;                   \
+    static constexpr simd_size_t values_per_quad = 4;                       \
+    KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION static vector_type dupq(          \
+        value_type a, value_type b, value_type c, value_type d) {           \
+      return DUPQ(a, b, c, d);                                              \
+    }                                                                       \
+    KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION static vector_type zip1(          \
+        vector_type a, vector_type b) {                                     \
+      return ZIP1(a, b);                                                    \
+    }                                                                       \
   }
 
-KOKKOS_IMPL_SVE_GENERATOR_OPS_4(std::int32_t, vls_int32_t, std::int32_t,
-                                svdupq_s32, svzip1_s32);
-KOKKOS_IMPL_SVE_GENERATOR_OPS_4(std::uint32_t, vls_uint32_t, std::uint32_t,
-                                svdupq_u32, svzip1_u32);
-KOKKOS_IMPL_SVE_GENERATOR_OPS_4(float, vls_float32_t, float, svdupq_f32,
-                                svzip1_f32);
-KOKKOS_IMPL_SVE_GENERATOR_OPS_2(std::int64_t, vls_int64_t, std::int64_t,
-                                svdupq_s64, svzip1_s64);
-KOKKOS_IMPL_SVE_GENERATOR_OPS_2(std::uint64_t, vls_uint64_t, std::uint64_t,
-                                svdupq_u64, svzip1_u64);
-KOKKOS_IMPL_SVE_GENERATOR_OPS_2(double, vls_float64_t, double, svdupq_f64,
-                                svzip1_f64);
-KOKKOS_IMPL_SVE_GENERATOR_OPS_4(sve_mask_tag<32>, vls_bool_t, bool, svdupq_b32,
-                                svzip1_b32);
-KOKKOS_IMPL_SVE_GENERATOR_OPS_2(sve_mask_tag<64>, vls_bool_t, bool, svdupq_b64,
-                                svzip1_b64);
+KOKKOS_IMPL_SVE_GENERATOR_OPS_4(vls_int32_t, std::int32_t, svdupq_s32,
+                                svzip1_s32);
+KOKKOS_IMPL_SVE_GENERATOR_OPS_4(vls_uint32_t, std::uint32_t, svdupq_u32,
+                                svzip1_u32);
+KOKKOS_IMPL_SVE_GENERATOR_OPS_4(vls_float32_t, float, svdupq_f32, svzip1_f32);
+KOKKOS_IMPL_SVE_GENERATOR_OPS_2(vls_int64_t, std::int64_t, svdupq_s64,
+                                svzip1_s64);
+KOKKOS_IMPL_SVE_GENERATOR_OPS_2(vls_uint64_t, std::uint64_t, svdupq_u64,
+                                svzip1_u64);
+KOKKOS_IMPL_SVE_GENERATOR_OPS_2(vls_float64_t, double, svdupq_f64, svzip1_f64);
+KOKKOS_IMPL_SVE_GENERATOR_OPS_4(vls_bool_t, bool, svdupq_b32, svzip1_b32);
+KOKKOS_IMPL_SVE_GENERATOR_OPS_2(vls_bool_t, bool, svdupq_b64, svzip1_b64);
 #undef KOKKOS_IMPL_SVE_GENERATOR_OPS_2
 #undef KOKKOS_IMPL_SVE_GENERATOR_OPS_4
 
 // One svdupq of gen(Offset), gen(Offset + n), ... with n = SVE_QUADS_IN_VECTOR
 template <class Ops, simd_size_t Offset, class G, simd_size_t... K>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr typename Ops::vector_type
-sve_generate_leaf(G& gen, std::integer_sequence<simd_size_t, K...>) noexcept {
+sve_generate_dupq(G& gen, std::integer_sequence<simd_size_t, K...>) noexcept {
   return Ops::dupq(static_cast<typename Ops::value_type>(
       gen(std::integral_constant<simd_size_t,
                                  Offset + K * SVE_QUADS_IN_VECTOR>()))...);
@@ -168,25 +163,25 @@ sve_generate_leaf(G& gen, std::integer_sequence<simd_size_t, K...>) noexcept {
 
 template <class Ops, simd_size_t Offset, simd_size_t Stride, class G>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr typename Ops::vector_type
-sve_generate_tree(G& gen) noexcept {
+sve_generate_zip1_dupq(G& gen) noexcept {
   if constexpr (Stride == SVE_QUADS_IN_VECTOR) {
-    return sve_generate_leaf<Ops, Offset>(
+    return sve_generate_dupq<Ops, Offset>(
         gen, std::make_integer_sequence<simd_size_t, Ops::values_per_quad>());
   } else {
     // two statements: the lower half is always generated first
     typename Ops::vector_type const lo =
-        sve_generate_tree<Ops, Offset, 2 * Stride>(gen);
+        sve_generate_zip1_dupq<Ops, Offset, 2 * Stride>(gen);
     typename Ops::vector_type const hi =
-        sve_generate_tree<Ops, Offset + Stride, 2 * Stride>(gen);
+        sve_generate_zip1_dupq<Ops, Offset + Stride, 2 * Stride>(gen);
     return Ops::zip1(lo, hi);
   }
 }
 
-template <class T, class G>
+template <class T, class Abi, class G>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr
-    typename sve_generator_ops<T>::vector_type
+    typename sve_generator_ops<T, Abi>::vector_type
     sve_generate(G&& gen) noexcept {
-  return sve_generate_tree<sve_generator_ops<T>, 0, 1>(gen);
+  return sve_generate_zip1_dupq<sve_generator_ops<T, Abi>, 0, 1>(gen);
 }
 
 template <int nbits>
@@ -228,10 +223,8 @@ class sve_mask<Derived, 64> {
         G, value_type, std::integral_constant<simd_size_t, 0>>
   // NOLINTNEXTLINE(bugprone-forwarding-reference-overload)
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit sve_mask(
-      G&& gen) noexcept {
-    // https://dougallj.github.io/asil/doc/zip1_p_pp_64.html
-    m_value = sve_generate<sve_mask_tag<64>>(gen);
-  }
+      G&& gen) noexcept
+      : m_value(sve_generate<value_type, abi_type>(gen)) {}
   template <class U>
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION sve_mask(
       sve_mask<U, 64> const& other) noexcept
@@ -320,10 +313,8 @@ class sve_mask<Derived, 32> {
         G, value_type, std::integral_constant<simd_size_t, 0>>
   // NOLINTNEXTLINE(bugprone-forwarding-reference-overload)
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit sve_mask(
-      G&& gen) noexcept {
-    // https://dougallj.github.io/asil/doc/zip1_p_pp_32.html
-    m_value = sve_generate<sve_mask_tag<32>>(gen);
-  }
+      G&& gen) noexcept
+      : m_value(sve_generate<value_type, abi_type>(gen)) {}
   template <class U>
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION sve_mask(
       sve_mask<U, 32> const& other) noexcept
@@ -477,9 +468,8 @@ class basic_simd<double, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>> {
         G, value_type, std::integral_constant<Impl::simd_size_t, 0>>
   // NOLINTNEXTLINE(bugprone-forwarding-reference-overload)
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
-      G&& gen) noexcept {
-    m_value = Impl::sve_generate<value_type>(gen);
-  }
+      G&& gen) noexcept
+      : m_value(Impl::sve_generate<value_type, abi_type>(gen)) {}
 
   template <typename... Flags>
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
@@ -856,9 +846,8 @@ class basic_simd<float, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>> {
         G, value_type, std::integral_constant<Impl::simd_size_t, 0>>
   // NOLINTNEXTLINE(bugprone-forwarding-reference-overload)
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
-      G&& gen) noexcept {
-    m_value = Impl::sve_generate<value_type>(gen);
-  }
+      G&& gen) noexcept
+      : m_value(Impl::sve_generate<value_type, abi_type>(gen)) {}
 
   template <typename... Flags>
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
@@ -1228,9 +1217,8 @@ class basic_simd<std::int32_t, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>> {
         G, value_type, std::integral_constant<Impl::simd_size_t, 0>>
   // NOLINTNEXTLINE(bugprone-forwarding-reference-overload)
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
-      G&& gen) noexcept {
-    m_value = Impl::sve_generate<value_type>(gen);
-  }
+      G&& gen) noexcept
+      : m_value(Impl::sve_generate<value_type, abi_type>(gen)) {}
 
   template <typename... Flags>
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
@@ -1664,9 +1652,8 @@ class basic_simd<std::uint32_t, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>> {
         G, value_type, std::integral_constant<Impl::simd_size_t, 0>>
   // NOLINTNEXTLINE(bugprone-forwarding-reference-overload)
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
-      G&& gen) noexcept {
-    m_value = Impl::sve_generate<value_type>(gen);
-  }
+      G&& gen) noexcept
+      : m_value(Impl::sve_generate<value_type, abi_type>(gen)) {}
 
   template <typename... Flags>
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
@@ -2091,9 +2078,8 @@ class basic_simd<std::int64_t,
         G, value_type, std::integral_constant<Impl::simd_size_t, 0>>
   // NOLINTNEXTLINE(bugprone-forwarding-reference-overload)
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
-      G&& gen) noexcept {
-    m_value = Impl::sve_generate<value_type>(gen);
-  }
+      G&& gen) noexcept
+      : m_value(Impl::sve_generate<value_type, abi_type>(gen)) {}
 
   template <typename... Flags>
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
@@ -2540,9 +2526,8 @@ class basic_simd<std::uint64_t,
         G, value_type, std::integral_constant<Impl::simd_size_t, 0>>
   // NOLINTNEXTLINE(bugprone-forwarding-reference-overload)
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
-      G&& gen) noexcept {
-    m_value = Impl::sve_generate<value_type>(gen);
-  }
+      G&& gen) noexcept
+      : m_value(Impl::sve_generate<value_type, abi_type>(gen)) {}
 
   template <typename... Flags>
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
