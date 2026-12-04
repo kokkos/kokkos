@@ -159,7 +159,7 @@ class Bitset {
   KOKKOS_FORCEINLINE_FUNCTION
   bool test(unsigned i) const {
     if (i < m_size) {
-      const unsigned block = volatile_load(&m_blocks[i >> block_shift]);
+      const unsigned block = atomic_load(&m_blocks[i >> block_shift]);
       const unsigned mask  = 1u << static_cast<int>(i & block_mask);
       return block & mask;
     }
@@ -183,7 +183,7 @@ class Bitset {
     const unsigned block_idx =
         (hint >> block_shift) < m_blocks.extent(0) ? (hint >> block_shift) : 0;
     const unsigned offset = hint & block_mask;
-    unsigned block        = volatile_load(&m_blocks[block_idx]);
+    unsigned block        = atomic_load(&m_blocks[block_idx]);
 
     block = !m_last_block_mask || (block_idx < (m_blocks.extent(0) - 1))
                 ? block
