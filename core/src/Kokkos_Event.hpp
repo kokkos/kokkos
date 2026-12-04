@@ -29,6 +29,7 @@
 #include <Kokkos_Macros.hpp>
 #include <Kokkos_Core_fwd.hpp>
 #include <Kokkos_View.hpp>
+#include <impl/Kokkos_Single.hpp>
 #include <mutex>
 #include <thread>
 #include <type_traits>
@@ -123,9 +124,8 @@ class Event {
     desul::atomic_inc(&m_handle->counter, desul::MemoryOrderSeqCst(),
                       desul::MemoryScopeNode());
     auto flag = m_handle->flag;
-    Kokkos::parallel_for(
-        kernel_label, Kokkos::RangePolicy(exec_space, 0, 1),
-        KOKKOS_LAMBDA(int) {
+    Kokkos::single(
+        kernel_label, Kokkos::SinglePolicy(exec_space), KOKKOS_LAMBDA() {
           desul::atomic_inc(&(flag()), desul::MemoryOrderSeqCst(),
                             desul::MemoryScopeNode());
         });
