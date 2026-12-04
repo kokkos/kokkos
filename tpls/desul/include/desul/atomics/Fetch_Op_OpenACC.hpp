@@ -58,6 +58,15 @@ inline constexpr bool is_openacc_arithmetic_type_v = std::is_arithmetic_v<T>;
 template <class T>
 std::enable_if_t<is_openacc_arithmetic_type_v<T>, T> device_atomic_fetch_add(
     T* ptr, const T val, MemoryOrderRelaxed, MemoryScopeDevice) {
+  // NVHPC cannot tell host from device at compile time, so this path
+  // also runs on host, where `acc atomic` is NOT atomic.  Dispatch to
+  // the real host atomic at run time.
+  if constexpr (std::is_integral_v<T>) {
+    if (acc_on_device(acc_device_host)) {
+      return host_atomic_fetch_add(ptr, val, MemoryOrderRelaxed(),
+                                   MemoryScopeDevice());
+    }
+  }
   T old;
 #pragma acc atomic capture
   {
@@ -71,6 +80,12 @@ std::enable_if_t<is_openacc_arithmetic_type_v<T>, T> device_atomic_fetch_add(
 template <class T>
 std::enable_if_t<is_openacc_arithmetic_type_v<T>, T> device_atomic_fetch_inc(
     T* ptr, MemoryOrderRelaxed, MemoryScopeDevice) {
+  if constexpr (std::is_integral_v<T>) {
+    if (acc_on_device(acc_device_host)) {
+      return host_atomic_fetch_add(ptr, T(1), MemoryOrderRelaxed(),
+                                   MemoryScopeDevice());
+    }
+  }
   T old;
 #pragma acc atomic capture
   {
@@ -84,6 +99,15 @@ std::enable_if_t<is_openacc_arithmetic_type_v<T>, T> device_atomic_fetch_inc(
 template <class T>
 std::enable_if_t<is_openacc_arithmetic_type_v<T>, T> device_atomic_fetch_sub(
     T* ptr, const T val, MemoryOrderRelaxed, MemoryScopeDevice) {
+  // NVHPC cannot tell host from device at compile time, so this path
+  // also runs on host, where `acc atomic` is NOT atomic.  Dispatch to
+  // the real host atomic at run time.
+  if constexpr (std::is_integral_v<T>) {
+    if (acc_on_device(acc_device_host)) {
+      return host_atomic_fetch_sub(ptr, val, MemoryOrderRelaxed(),
+                                     MemoryScopeDevice());
+    }
+  }
   T old;
 #pragma acc atomic capture
   {
@@ -97,6 +121,12 @@ std::enable_if_t<is_openacc_arithmetic_type_v<T>, T> device_atomic_fetch_sub(
 template <class T>
 std::enable_if_t<is_openacc_arithmetic_type_v<T>, T> device_atomic_fetch_dec(
     T* ptr, MemoryOrderRelaxed, MemoryScopeDevice) {
+  if constexpr (std::is_integral_v<T>) {
+    if (acc_on_device(acc_device_host)) {
+      return host_atomic_fetch_sub(ptr, T(1), MemoryOrderRelaxed(),
+                                   MemoryScopeDevice());
+    }
+  }
   T old;
 #pragma acc atomic capture
   {

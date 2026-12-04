@@ -54,7 +54,7 @@ T device_atomic_exchange(T* dest, T value, MemoryOrder, MemoryScope /*scope*/) {
   // `if (acc_on_device(acc_device_host))` still needs to be
   // well-formed for use in an OpenACC parallel region.  host_atomic_*
   // ends up calling GCC intrinsics.
-  if constexpr (std::is_integral_v<T>) {
+  if constexpr (std::is_integral_v<T> || std::is_pointer_v<T>) {
     if (acc_on_device(acc_device_host)) {
       return host_atomic_exchange(dest, value, MemoryOrder(), MemoryScope());
     }
@@ -92,7 +92,7 @@ T device_atomic_exchange(T* dest, T value, MemoryOrder, MemoryScope /*scope*/) {
 template <class T, class MemoryOrder, class MemoryScope>
 T device_atomic_compare_exchange(
     T* dest, T compare, T value, MemoryOrder, MemoryScope scope) {
-  if constexpr (std::is_integral_v<T>) {
+  if constexpr (std::is_integral_v<T> || std::is_pointer_v<T>) {
     if (acc_on_device(acc_device_host)) {
       return host_atomic_compare_exchange(dest, compare, value, MemoryOrder(), scope);
     }
