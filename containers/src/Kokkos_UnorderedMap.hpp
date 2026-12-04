@@ -31,7 +31,9 @@ import kokkos.functional;
 
 #include <cstdint>
 
-#if defined(__has_builtin)
+#if defined(__has_builtin) &&                                     \
+    !(defined(KOKKOS_COMPILER_NVCC) && defined(__CUDA_ARCH__)) && \
+    !defined(__SYCL_DEVICE_ONLY__)
 #if __has_builtin(__builtin_prefetch)
 #define KOKKOS_IMPL_NONTEMPORAL_PREFETCH_LOAD(addr) \
   __builtin_prefetch(addr, 0, 0)
