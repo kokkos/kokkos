@@ -31,19 +31,18 @@ import kokkos.functional;
 
 #include <cstdint>
 
-#if defined(KOKKOS_COMPILER_GNU) && !defined(__PGIC__) && \
-    !defined(__CUDA_ARCH__)
-
+#if defined(__has_builtin)
+#if __has_builtin(__builtin_prefetch)
 #define KOKKOS_IMPL_NONTEMPORAL_PREFETCH_LOAD(addr) \
   __builtin_prefetch(addr, 0, 0)
 #define KOKKOS_IMPL_NONTEMPORAL_PREFETCH_STORE(addr) \
   __builtin_prefetch(addr, 1, 0)
+#endif
+#endif
 
-#else
-
+#ifndef KOKKOS_IMPL_NONTEMPORAL_PREFETCH_LOAD
 #define KOKKOS_IMPL_NONTEMPORAL_PREFETCH_LOAD(addr) ((void)0)
 #define KOKKOS_IMPL_NONTEMPORAL_PREFETCH_STORE(addr) ((void)0)
-
 #endif
 
 namespace Kokkos {
