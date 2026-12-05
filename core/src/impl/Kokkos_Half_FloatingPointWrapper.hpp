@@ -383,7 +383,17 @@ class alignas(FloatType) floating_point_wrapper {
   floating_point_wrapper operator-() const {
     floating_point_wrapper tmp = *this;
 #ifdef KOKKOS_HALF_IS_FULL_TYPE_ON_ARCH
-    tmp.val = -tmp.val;
+#if defined(KOKKOS_ENABLE_CUDA) && defined(KOKKOS_COMPIBLER_CLANG) && \
+    defined(KOKKOS_ENABLE_CUDA_RELOCATABLE_DEVICE_CODE)
+    // FIXME_CUDA ptxas (at least 13.3) segfaults on neg.bf16 in relocatable
+    //  mode when the operand is loaded from constant memory, e.g.
+    //  -infinity<bhalf_t>::value. Flip the sign bit instead.
+    if constexpr (sizeof(impl_type) == sizeof(std::uint16_t)) {
+      tmp.val = Kokkos::bit_cast<impl_type>(static_cast<std::uint16_t>(
+          Kokkos::bit_cast<std::uint16_t>(tmp.val) ^ 0x8000u));
+    } else
+#endif
+      tmp.val = -tmp.val;
 #else
     tmp.val   = cast_to_wrapper(-cast_from_wrapper<float>(tmp), val).val;
 #endif
