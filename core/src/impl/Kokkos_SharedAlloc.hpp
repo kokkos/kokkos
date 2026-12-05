@@ -21,14 +21,32 @@ namespace Impl {
 template <class DstMemorySpace, class SrcMemorySpace>
 struct MemorySpaceAccess;
 
-template <class MemorySpace = void, class DestroyFunctor = void>
+// Inheritance hierarchy to manage shared allocations.
+// Tries to separate concerns and derived types strive to be exensions of the
+// base
+
+// Base type that handles all memory-space independent interface
+// Manages refernce counting, printing,tracking,sanity,size,pointer
+// access,header, etc. Additionally, carries a function pointer to potentially
+// destroy before deallocating
 class SharedAllocationRecord;
 
+// Extension of SharedAllocationRecord that knows how to allocate and deallocate
+// memory by using a MemorySpace
+template <class MemorySpace>
+class SharedAllocationMemoryHandler;
+
+// Extension of SharedAllocationMemoryHandler that additionally knows how to
+// destroy objects before deallocating
 template <class MemorySpace, class DestroyFunctor>
-inline void destroy_then_deallocate_shared_allocation_record(
-    SharedAllocationRecord<void, void>* record_ptr) {
-  using base_type = SharedAllocationRecord<MemorySpace, void>;
-  using this_type = SharedAllocationRecord<MemorySpace, DestroyFunctor>;
+class SharedAllocationMemoryAndDestructionHandler;
+
+template <class MemorySpace, class DestroyFunctor>
+inline void destroy_then_deallocate_shared_allocation(
+    SharedAllocationRecord* record_ptr) {
+  using base_type = SharedAllocationMemoryHandler<MemorySpace>;
+  using this_type =
+      SharedAllocationMemoryAndDestructionHandler<MemorySpace, DestroyFunctor>;
 
   this_type* const ptr =
       static_cast<this_type*>(static_cast<base_type*>(record_ptr));
@@ -39,14 +57,13 @@ inline void destroy_then_deallocate_shared_allocation_record(
 }
 
 template <class MemorySpace>
-inline void deallocate_shared_allocation_record(
-    SharedAllocationRecord<void, void>* record_ptr) {
-  delete static_cast<SharedAllocationRecord<MemorySpace, void>*>(record_ptr);
+inline void deallocate_shared_allocation(SharedAllocationRecord* record_ptr) {
+  delete static_cast<SharedAllocationMemoryHandler<MemorySpace>*>(record_ptr);
 }
 
 class SharedAllocationHeader {
  private:
-  using Record = SharedAllocationRecord<void, void>;
+  using Record = SharedAllocationRecord;
 
 #if defined(KOKKOS_ARCH_AMD_GPU)
   static constexpr unsigned maximum_label_length =
@@ -56,11 +73,12 @@ class SharedAllocationHeader {
       (1u << 7 /* 128 */) - sizeof(Record*);
 #endif
 
-  template <class, class>
   friend class SharedAllocationRecord;
-  friend void fill_host_accessible_header_info(
-      SharedAllocationRecord<void, void>*, SharedAllocationHeader&,
-      std::string const&);
+  template <class>
+  friend class SharedAllocationMemoryHandler;
+  friend void fill_host_accessible_header_info(SharedAllocationRecord*,
+                                               SharedAllocationHeader&,
+                                               std::string const&);
 
   Record* m_record;
   char m_label[maximum_label_length];
@@ -77,14 +95,13 @@ class SharedAllocationHeader {
   const char* label() const { return m_label; }
 };
 
-void fill_host_accessible_header_info(SharedAllocationRecord<void, void>*,
+void fill_host_accessible_header_info(SharedAllocationRecord*,
                                       SharedAllocationHeader&,
                                       std::string const&);
 
 template <class MemorySpace, class ExecutionSpace>
 void initialize_shared_allocation_header(
-    SharedAllocationRecord<void, void>* record,
-    SharedAllocationHeader* allocation_header,
+    SharedAllocationRecord* record, SharedAllocationHeader* allocation_header,
     ExecutionSpace const& execution_space, std::string const& label,
     bool fence_after_copy) {
   if constexpr (MemorySpaceAccess<HostSpace, MemorySpace>::accessible) {
@@ -106,11 +123,7 @@ void initialize_shared_allocation_header(
   }
 }
 
-// Specialization that is the base class.
-// Base type that handles all memory-space independent interface
-// Manages printing,tracking,sanity,size,pointer access,header, etc.
-template <>
-class SharedAllocationRecord<void, void> {
+class SharedAllocationRecord {
  protected:
 #if defined(KOKKOS_ARCH_AMD_GPU)
   static_assert(sizeof(SharedAllocationHeader) == (1u << 8 /* 256 */),
@@ -120,10 +133,10 @@ class SharedAllocationRecord<void, void> {
                 "sizeof(SharedAllocationHeader) != 128");
 #endif
 
-  template <class, class>
-  friend class SharedAllocationRecord;
+  // template <class, class>
+  // friend class SharedAllocationRecord;
 
-  using function_type = void (*)(SharedAllocationRecord<void, void>*);
+  using function_type = void (*)(SharedAllocationRecord*);
 
   SharedAllocationHeader* const m_alloc_ptr;
   size_t const m_alloc_size;
@@ -248,15 +261,10 @@ class SharedAllocationRecord<void, void> {
       const SharedAllocationRecord* const root, const bool detail);
 };
 
-// Template specialization for ordinary MemorySpaces without special destroy
-// functor Handles allocation and deallocation for all MemorySpaces that behave
-// ordinarily via forwarding to free functions. Inherits general interface from
-// ShareAllocationRecord<void,void>
 template <class MemorySpace>
-class SharedAllocationRecord<MemorySpace, void>
-    : public SharedAllocationRecord<void, void> {
+class SharedAllocationMemoryHandler : public SharedAllocationRecord {
  private:
-  using record_base_t = SharedAllocationRecord<void, void>;
+  using record_base_t = SharedAllocationRecord;
 
  protected:
   MemorySpace m_space;
@@ -266,20 +274,23 @@ class SharedAllocationRecord<MemorySpace, void>
 #endif
 
  public:
-  using derived_t = SharedAllocationRecord<MemorySpace, void>;
+  using derived_t = SharedAllocationMemoryHandler;
 
-  SharedAllocationRecord(const SharedAllocationRecord&)            = delete;
-  SharedAllocationRecord(SharedAllocationRecord&&)                 = delete;
-  SharedAllocationRecord& operator=(const SharedAllocationRecord&) = delete;
-  SharedAllocationRecord& operator=(SharedAllocationRecord&&)      = delete;
+  SharedAllocationMemoryHandler(const SharedAllocationMemoryHandler&) = delete;
+  SharedAllocationMemoryHandler(SharedAllocationMemoryHandler&&)      = delete;
+  SharedAllocationMemoryHandler& operator=(
+      const SharedAllocationMemoryHandler&) = delete;
+  SharedAllocationMemoryHandler& operator=(SharedAllocationMemoryHandler&&) =
+      delete;
 
   template <class ExecutionSpace>
-  SharedAllocationRecord(
-      ExecutionSpace const& execution_space, MemorySpace const& space,
-      std::string const& label, std::size_t alloc_size,
-      SharedAllocationRecord<void, void>::function_type dealloc =
-          &deallocate_shared_allocation_record<MemorySpace>)
-      : SharedAllocationRecord<void, void>(
+  SharedAllocationMemoryHandler(ExecutionSpace const& execution_space,
+                                MemorySpace const& space,
+                                std::string const& label,
+                                std::size_t alloc_size,
+                                SharedAllocationRecord::function_type dealloc =
+                                    &deallocate_shared_allocation<MemorySpace>)
+      : SharedAllocationRecord(
 #ifdef KOKKOS_ENABLE_DEBUG
             &s_root_record,
 #endif
@@ -292,12 +303,12 @@ class SharedAllocationRecord<MemorySpace, void>
         this, this->m_alloc_ptr, execution_space, label, false);
   }
 
-  SharedAllocationRecord(
-      MemorySpace const& space, std::string const& label,
-      std::size_t alloc_size,
-      SharedAllocationRecord<void, void>::function_type dealloc =
-          &deallocate_shared_allocation_record<MemorySpace>)
-      : SharedAllocationRecord<void, void>(
+  SharedAllocationMemoryHandler(MemorySpace const& space,
+                                std::string const& label,
+                                std::size_t alloc_size,
+                                SharedAllocationRecord::function_type dealloc =
+                                    &deallocate_shared_allocation<MemorySpace>)
+      : SharedAllocationRecord(
 #ifdef KOKKOS_ENABLE_DEBUG
             &s_root_record,
 #endif
@@ -317,7 +328,7 @@ class SharedAllocationRecord<MemorySpace, void>
   }
 
   // NOLINTBEGIN(bugprone-exception-escape)
-  ~SharedAllocationRecord() override {
+  ~SharedAllocationMemoryHandler() override {
     auto alloc_ptr  = this->m_alloc_ptr;
     auto alloc_size = this->m_alloc_size;
     auto label      = this->m_label;
@@ -328,8 +339,7 @@ class SharedAllocationRecord<MemorySpace, void>
 
   static derived_t* allocate(MemorySpace const& space, std::string const& label,
                              size_t alloc_size) {
-    return new SharedAllocationRecord<MemorySpace, void>(space, label,
-                                                         alloc_size);
+    return new SharedAllocationMemoryHandler(space, label, alloc_size);
   }
 
   /**\brief Allocate tracked memory in the space. */
@@ -338,7 +348,7 @@ class SharedAllocationRecord<MemorySpace, void>
     if (!alloc_size) return nullptr;
 
     auto* record = allocate(space, label, alloc_size);
-    SharedAllocationRecord<void, void>::increment(record);
+    SharedAllocationRecord::increment(record);
     return record->data();
   }
 
@@ -346,7 +356,7 @@ class SharedAllocationRecord<MemorySpace, void>
   static void deallocate_tracked(void* alloc_ptr) {
     if (alloc_ptr != nullptr) {
       auto* record = get_record(alloc_ptr);
-      SharedAllocationRecord<void, void>::decrement(record);
+      SharedAllocationRecord::decrement(record);
     }
   }
 
@@ -356,7 +366,7 @@ class SharedAllocationRecord<MemorySpace, void>
    */
   template <class ExecutionSpace = typename MemorySpace::execution_space>
   static void* reallocate_tracked(void* alloc_ptr, size_t alloc_size) {
-    using record_type = SharedAllocationRecord<MemorySpace, void>;
+    using record_type = SharedAllocationMemoryHandler;
 
     record_type* const old_record = get_record(alloc_ptr);
     record_type* const new_record =
@@ -365,17 +375,18 @@ class SharedAllocationRecord<MemorySpace, void>
     Kokkos::Impl::DeepCopy<MemorySpace, MemorySpace>(
         ExecutionSpace{}, new_record->data(), old_record->data(),
         std::min(old_record->size(), new_record->size()));
-    Kokkos::fence(std::string("SharedAllocationRecord<") + MemorySpace::name() +
+    Kokkos::fence(std::string("SharedAllocationMemoryHandler<") +
+                  MemorySpace::name() +
                   ", void>::reallocate_tracked(): fence after copying data");
 
-    SharedAllocationRecord<void, void>::increment(new_record);
-    SharedAllocationRecord<void, void>::decrement(old_record);
+    SharedAllocationRecord::increment(new_record);
+    SharedAllocationRecord::decrement(old_record);
 
     return new_record->data();
   }
 
   static derived_t* get_record(void* alloc_ptr) {
-    using record_type = SharedAllocationRecord<MemorySpace, void>;
+    using record_type = SharedAllocationMemoryHandler;
     using header_type = SharedAllocationHeader;
 
     header_type const* const allocation_header =
@@ -385,7 +396,7 @@ class SharedAllocationRecord<MemorySpace, void>
       if (!alloc_ptr ||
           allocation_header->m_record->head() != allocation_header) {
         Kokkos::Impl::throw_runtime_exception(
-            std::string("Kokkos::Impl::SharedAllocationRecord<") +
+            std::string("Kokkos::Impl::SharedAllocationMemoryHandler<") +
             std::string(MemorySpace::name()) +
             std::string(", void>::get_record ERROR"));
       }
@@ -400,7 +411,8 @@ class SharedAllocationRecord<MemorySpace, void>
             execution_space, &header, allocation_header,
             sizeof(SharedAllocationHeader));
         execution_space.fence(
-            std::string("SharedAllocationRecord<") + MemorySpace::name() +
+            std::string("SharedAllocationMemoryHandler<") +
+            MemorySpace::name() +
             ", void>::get_record(): fence after copying header to HostSpace");
       }
 
@@ -409,7 +421,7 @@ class SharedAllocationRecord<MemorySpace, void>
 
       if (!alloc_ptr || !record || record->head() != allocation_header) {
         Kokkos::Impl::throw_runtime_exception(
-            std::string("Kokkos::Impl::SharedAllocationRecord<") +
+            std::string("Kokkos::Impl::SharedAllocationMemoryHandler<") +
             std::string(MemorySpace::name()) +
             std::string(", void>::get_record ERROR"));
       }
@@ -426,12 +438,12 @@ class SharedAllocationRecord<MemorySpace, void>
                             bool detail = false) {
 #ifdef KOKKOS_ENABLE_DEBUG
     if constexpr (MemorySpaceAccess<HostSpace, MemorySpace>::accessible) {
-      SharedAllocationRecord<void, void>::print_host_accessible_records(
+      SharedAllocationRecord::print_host_accessible_records(
           stream, MemorySpace::name(),
-          &SharedAllocationRecord<MemorySpace, void>::s_root_record, detail);
+          &SharedAllocationMemoryHandler::s_root_record, detail);
     } else {
-      SharedAllocationRecord<void, void>* record =
-          &SharedAllocationRecord<MemorySpace, void>::s_root_record;
+      SharedAllocationRecord* record =
+          &SharedAllocationMemoryHandler::s_root_record;
 
       char buffer[256];
       SharedAllocationHeader header;
@@ -443,7 +455,8 @@ class SharedAllocationRecord<MemorySpace, void>
                 ExecutionSpace{}, &header, record->m_alloc_ptr,
                 sizeof(SharedAllocationHeader));
             Kokkos::fence(
-                "SharedAllocationRecord::print_records(): fence after copying "
+                "SharedAllocationMemoryHandler::print_records(): fence after "
+                "copying "
                 "header to HostSpace");
           } else {
             header.m_label[0] = 0;
@@ -472,8 +485,7 @@ class SharedAllocationRecord<MemorySpace, void>
               reinterpret_cast<uintptr_t>(record->m_dealloc), header.m_label);
           stream << buffer;
           record = record->m_next;
-        } while (record !=
-                 &SharedAllocationRecord<MemorySpace, void>::s_root_record);
+        } while (record != &SharedAllocationMemoryHandler::s_root_record);
       } else {
         do {
           if (record->m_alloc_ptr) {
@@ -481,7 +493,8 @@ class SharedAllocationRecord<MemorySpace, void>
                 ExecutionSpace{}, &header, record->m_alloc_ptr,
                 sizeof(SharedAllocationHeader));
             Kokkos::fence(
-                "SharedAllocationRecord::print_records(): fence after copying "
+                "SharedAllocationMemoryHandler::print_records(): fence after "
+                "copying "
                 "header to HostSpace");
 
             // Formatting dependent on sizeof(uintptr_t)
@@ -503,8 +516,7 @@ class SharedAllocationRecord<MemorySpace, void>
           }
           stream << buffer;
           record = record->m_next;
-        } while (record !=
-                 &SharedAllocationRecord<MemorySpace, void>::s_root_record);
+        } while (record != &SharedAllocationMemoryHandler::s_root_record);
       }
     }
 #else
@@ -517,64 +529,67 @@ class SharedAllocationRecord<MemorySpace, void>
   }
 };
 
-// AnonymousSpace is used for type-erased reference-counted data handles.  It
+// AnonymousSpace is used for type-erased reference-counted data.  It
 // does not own allocations and consequently has no allocate/deallocate API.
 template <>
-class SharedAllocationRecord<Kokkos::AnonymousSpace, void>
-    : public SharedAllocationRecord<void, void> {};
+class SharedAllocationMemoryHandler<Kokkos::AnonymousSpace>
+    : public SharedAllocationRecord {};
 
 template <class MemorySpace, class DestroyFunctor>
-class SharedAllocationRecord
-    : public SharedAllocationRecord<MemorySpace, void> {
+class SharedAllocationMemoryAndDestructionHandler
+    : public SharedAllocationMemoryHandler<MemorySpace> {
  private:
   template <typename ExecutionSpace>
-  SharedAllocationRecord(const ExecutionSpace& execution_space,
-                         const MemorySpace& arg_space,
-                         const std::string& arg_label, const size_t arg_alloc)
+  SharedAllocationMemoryAndDestructionHandler(
+      const ExecutionSpace& execution_space, const MemorySpace& arg_space,
+      const std::string& arg_label, const size_t arg_alloc)
       /*  Allocate user memory as [ SharedAllocationHeader , user_memory ] */
-      : SharedAllocationRecord<MemorySpace, void>(
+      : SharedAllocationMemoryHandler<MemorySpace>(
             execution_space, arg_space, arg_label, arg_alloc,
-            &destroy_then_deallocate_shared_allocation_record<MemorySpace,
-                                                              DestroyFunctor>),
+            &destroy_then_deallocate_shared_allocation<MemorySpace,
+                                                       DestroyFunctor>),
         m_destroy() {}
 
-  SharedAllocationRecord(const MemorySpace& arg_space,
-                         const std::string& arg_label, const size_t arg_alloc)
+  SharedAllocationMemoryAndDestructionHandler(const MemorySpace& arg_space,
+                                              const std::string& arg_label,
+                                              const size_t arg_alloc)
       /*  Allocate user memory as [ SharedAllocationHeader , user_memory ] */
-      : SharedAllocationRecord<MemorySpace, void>(
+      : SharedAllocationMemoryHandler<MemorySpace>(
             arg_space, arg_label, arg_alloc,
-            &destroy_then_deallocate_shared_allocation_record<MemorySpace,
-                                                              DestroyFunctor>),
+            &destroy_then_deallocate_shared_allocation<MemorySpace,
+                                                       DestroyFunctor>),
         m_destroy() {}
 
  public:
-  SharedAllocationRecord()                                         = delete;
-  SharedAllocationRecord(const SharedAllocationRecord&)            = delete;
-  SharedAllocationRecord& operator=(const SharedAllocationRecord&) = delete;
-  ~SharedAllocationRecord()                                        = default;
+  SharedAllocationMemoryAndDestructionHandler() = delete;
+  SharedAllocationMemoryAndDestructionHandler(
+      const SharedAllocationMemoryAndDestructionHandler&) = delete;
+  SharedAllocationMemoryAndDestructionHandler& operator=(
+      const SharedAllocationMemoryAndDestructionHandler&) = delete;
+  ~SharedAllocationMemoryAndDestructionHandler()          = default;
 
   DestroyFunctor m_destroy;
 
   // Allocate with a zero use count.  Incrementing the use count from zero to
   // one inserts the record into the tracking list.  Decrementing the count from
   // one to zero removes from the tracking list and deallocates.
-  KOKKOS_INLINE_FUNCTION static SharedAllocationRecord* allocate(
-      const MemorySpace& arg_space, const std::string& arg_label,
-      const size_t arg_alloc) {
-    KOKKOS_IF_ON_HOST(
-        (return new SharedAllocationRecord(arg_space, arg_label, arg_alloc);))
+  KOKKOS_INLINE_FUNCTION static SharedAllocationMemoryAndDestructionHandler*
+  allocate(const MemorySpace& arg_space, const std::string& arg_label,
+           const size_t arg_alloc) {
+    KOKKOS_IF_ON_HOST((return new SharedAllocationMemoryAndDestructionHandler(
+                                  arg_space, arg_label, arg_alloc);))
     KOKKOS_IF_ON_DEVICE(
         ((void)arg_space; (void)arg_label; (void)arg_alloc; return nullptr;))
     KOKKOS_IMPL_UNREACHABLE();
   }
 
   template <typename ExecutionSpace>
-  KOKKOS_INLINE_FUNCTION static SharedAllocationRecord* allocate(
-      const ExecutionSpace& exec_space, const MemorySpace& arg_space,
-      const std::string& arg_label, const size_t arg_alloc) {
+  KOKKOS_INLINE_FUNCTION static SharedAllocationMemoryAndDestructionHandler*
+  allocate(const ExecutionSpace& exec_space, const MemorySpace& arg_space,
+           const std::string& arg_label, const size_t arg_alloc) {
     KOKKOS_IF_ON_HOST(
-        (return new SharedAllocationRecord(exec_space, arg_space, arg_label,
-                                           arg_alloc);))
+        (return new SharedAllocationMemoryAndDestructionHandler(
+                    exec_space, arg_space, arg_label, arg_alloc);))
     KOKKOS_IF_ON_DEVICE(((void)exec_space; (void)arg_space; (void)arg_label;
                          (void)arg_alloc; return nullptr;))
     KOKKOS_IMPL_UNREACHABLE();
@@ -583,7 +598,7 @@ class SharedAllocationRecord
 
 union SharedAllocationTracker {
  private:
-  using Record = SharedAllocationRecord<void, void>;
+  using Record = SharedAllocationRecord;
 
   enum : uintptr_t { DO_NOT_DEREF_FLAG = 0x01ul };
 
@@ -629,11 +644,11 @@ union SharedAllocationTracker {
   }
 
   template <class MemorySpace>
-  constexpr SharedAllocationRecord<MemorySpace, void>* get_record()
+  constexpr SharedAllocationMemoryHandler<MemorySpace>* get_record()
       const noexcept {
     return (m_record_bits & DO_NOT_DEREF_FLAG)
                ? nullptr
-               : static_cast<SharedAllocationRecord<MemorySpace, void>*>(
+               : static_cast<SharedAllocationMemoryHandler<MemorySpace>*>(
                      m_record);
   }
 
@@ -641,7 +656,7 @@ union SharedAllocationTracker {
   std::string get_label() const {
     return (m_record_bits == DO_NOT_DEREF_FLAG)
                ? std::string()
-               : reinterpret_cast<SharedAllocationRecord<MemorySpace, void>*>(
+               : reinterpret_cast<SharedAllocationMemoryHandler<MemorySpace>*>(
                      m_record_bits & ~DO_NOT_DEREF_FLAG)
                      ->get_label();
   }
@@ -778,9 +793,8 @@ union SharedAllocationTracker {
 
 struct SharedAllocationDisableTrackingGuard {
   SharedAllocationDisableTrackingGuard() {
-    KOKKOS_ASSERT(
-        (Kokkos::Impl::SharedAllocationRecord<void, void>::tracking_enabled()));
-    Kokkos::Impl::SharedAllocationRecord<void, void>::tracking_disable();
+    KOKKOS_ASSERT((Kokkos::Impl::SharedAllocationRecord::tracking_enabled()));
+    Kokkos::Impl::SharedAllocationRecord::tracking_disable();
   }
 
   SharedAllocationDisableTrackingGuard(
@@ -789,9 +803,8 @@ struct SharedAllocationDisableTrackingGuard {
       delete;
 
   ~SharedAllocationDisableTrackingGuard() {
-    KOKKOS_ASSERT((
-        !Kokkos::Impl::SharedAllocationRecord<void, void>::tracking_enabled()));
-    Kokkos::Impl::SharedAllocationRecord<void, void>::tracking_enable();
+    KOKKOS_ASSERT((!Kokkos::Impl::SharedAllocationRecord::tracking_enabled()));
+    Kokkos::Impl::SharedAllocationRecord::tracking_enable();
   }
   // clang-format off
   // The old version of clang format we use is particularly egregious here
