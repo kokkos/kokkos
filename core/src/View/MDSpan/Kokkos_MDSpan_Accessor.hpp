@@ -338,7 +338,7 @@ class ReferenceCountedDataHandle {
   auto* get_record() const { return m_tracker.get_record<memory_space>(); }
   int use_count() const noexcept { return m_tracker.use_count(); }
 
-  std::string get_label() const { return m_tracker.get_label<memory_space>(); }
+  std::string get_label() const { return m_tracker.get_label(); }
   KOKKOS_FUNCTION
   const SharedAllocationTracker& tracker() const noexcept { return m_tracker; }
 

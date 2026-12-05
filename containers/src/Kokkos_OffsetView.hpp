@@ -109,7 +109,7 @@ KOKKOS_INLINE_FUNCTION void offsetview_verify_operator_bounds(
   if (!offsetview_verify_operator_bounds<0>(map, begins, args...)) {
     KOKKOS_IF_ON_HOST(
         (enum {LEN = 1024}; char buffer[LEN];
-         const std::string label = tracker.template get_label<MemorySpace>();
+         const std::string label = tracker.get_label();
          int n                   = snprintf(buffer, LEN,
                                             "OffsetView bounds error of view labeled %s (",
                                             label.c_str());

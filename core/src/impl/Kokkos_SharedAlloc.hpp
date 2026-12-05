@@ -652,12 +652,11 @@ union SharedAllocationTracker {
                      m_record);
   }
 
-  template <class MemorySpace>
   std::string get_label() const {
     return (m_record_bits == DO_NOT_DEREF_FLAG)
                ? std::string()
-               : reinterpret_cast<SharedAllocationMemoryHandler<MemorySpace>*>(
-                     m_record_bits & ~DO_NOT_DEREF_FLAG)
+               : reinterpret_cast<SharedAllocationRecord*>(m_record_bits &
+                                                           ~DO_NOT_DEREF_FLAG)
                      ->get_label();
   }
 
