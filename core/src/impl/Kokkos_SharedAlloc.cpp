@@ -18,8 +18,7 @@ namespace Kokkos {
 namespace Impl {
 
 #ifdef KOKKOS_ENABLE_DEBUG
-bool SharedAllocationRecord<void, void>::is_sane(
-    SharedAllocationRecord<void, void>* arg_record) {
+bool SharedAllocationRecord::is_sane(SharedAllocationRecord* arg_record) {
   SharedAllocationRecord* const root =
       arg_record ? arg_record->m_root : nullptr;
 
@@ -86,8 +85,7 @@ bool SharedAllocationRecord<void, void>::is_sane(
 
 #else
 
-bool SharedAllocationRecord<void, void>::is_sane(
-    SharedAllocationRecord<void, void>*) {
+bool SharedAllocationRecord::is_sane(SharedAllocationRecord*) {
   Kokkos::abort(
       "Kokkos::Impl::SharedAllocationRecord::is_sane only works with "
       "KOKKOS_ENABLE_DEBUG enabled");
@@ -96,9 +94,8 @@ bool SharedAllocationRecord<void, void>::is_sane(
 #endif  // #ifdef KOKKOS_ENABLE_DEBUG
 
 #ifdef KOKKOS_ENABLE_DEBUG
-SharedAllocationRecord<void, void>* SharedAllocationRecord<void, void>::find(
-    SharedAllocationRecord<void, void>* const arg_root,
-    void* const arg_data_ptr) {
+SharedAllocationRecord* SharedAllocationRecord::find(
+    SharedAllocationRecord* const arg_root, void* const arg_data_ptr) {
   SharedAllocationRecord* root_next             = nullptr;
   static constexpr SharedAllocationRecord* zero = nullptr;
 
@@ -126,8 +123,8 @@ SharedAllocationRecord<void, void>* SharedAllocationRecord<void, void>::find(
   return r;
 }
 #else
-SharedAllocationRecord<void, void>* SharedAllocationRecord<void, void>::find(
-    SharedAllocationRecord<void, void>* const, void* const) {
+SharedAllocationRecord* SharedAllocationRecord::find(
+    SharedAllocationRecord* const, void* const) {
   Kokkos::abort(
       "Kokkos::Impl::SharedAllocationRecord::find only works with "
       "KOKKOS_ENABLE_DEBUG enabled");
@@ -138,13 +135,12 @@ SharedAllocationRecord<void, void>* SharedAllocationRecord<void, void>::find(
 /**\brief  Construct and insert into 'arg_root' tracking set.
  *         use_count is zero.
  */
-SharedAllocationRecord<void, void>::SharedAllocationRecord(
+SharedAllocationRecord::SharedAllocationRecord(
 #ifdef KOKKOS_ENABLE_DEBUG
-    SharedAllocationRecord<void, void>* arg_root,
+    SharedAllocationRecord* arg_root,
 #endif
     SharedAllocationHeader* arg_alloc_ptr, size_t arg_alloc_size,
-    SharedAllocationRecord<void, void>::function_type arg_dealloc,
-    const std::string& label)
+    SharedAllocationRecord::function_type arg_dealloc, const std::string& label)
     : m_alloc_ptr(arg_alloc_ptr),
       m_alloc_size(arg_alloc_size),
       m_dealloc(arg_dealloc)
@@ -189,8 +185,7 @@ SharedAllocationRecord<void, void>::SharedAllocationRecord(
   }
 }
 
-void SharedAllocationRecord<void, void>::increment(
-    SharedAllocationRecord<void, void>* arg_record) {
+void SharedAllocationRecord::increment(SharedAllocationRecord* arg_record) {
   const int old_count = Kokkos::atomic_fetch_add(&arg_record->m_count, 1);
 
   if (old_count < 0) {  // Error
@@ -198,8 +193,8 @@ void SharedAllocationRecord<void, void>::increment(
   }
 }
 
-SharedAllocationRecord<void, void>* SharedAllocationRecord<
-    void, void>::decrement(SharedAllocationRecord<void, void>* arg_record) {
+SharedAllocationRecord* SharedAllocationRecord::decrement(
+    SharedAllocationRecord* arg_record) {
   const int old_count = Kokkos::atomic_fetch_sub(&arg_record->m_count, 1);
 
   if (old_count == 1) {
@@ -269,12 +264,12 @@ SharedAllocationRecord<void, void>* SharedAllocationRecord<
 }
 
 #ifdef KOKKOS_ENABLE_DEBUG
-void SharedAllocationRecord<void, void>::print_host_accessible_records(
+void SharedAllocationRecord::print_host_accessible_records(
     std::ostream& s, const char* const space_name,
     const SharedAllocationRecord* const root, const bool detail) {
   // Print every node except the root, which does not represent an actual
   // allocation.
-  const SharedAllocationRecord<void, void>* r = root->m_next;
+  const SharedAllocationRecord* r = root->m_next;
 
   std::ios_base::fmtflags saved_flags = s.flags();
 #define KOKKOS_PAD_HEX(ptr)                              \
@@ -302,7 +297,7 @@ void SharedAllocationRecord<void, void>::print_host_accessible_records(
   s.flags(saved_flags);
 }
 #else
-void SharedAllocationRecord<void, void>::print_host_accessible_records(
+void SharedAllocationRecord::print_host_accessible_records(
     std::ostream&, const char* const, const SharedAllocationRecord* const,
     const bool) {
   Kokkos::abort(
@@ -311,9 +306,9 @@ void SharedAllocationRecord<void, void>::print_host_accessible_records(
 }
 #endif
 
-void fill_host_accessible_header_info(
-    SharedAllocationRecord<void, void>* arg_record,
-    SharedAllocationHeader& arg_header, std::string const& arg_label) {
+void fill_host_accessible_header_info(SharedAllocationRecord* arg_record,
+                                      SharedAllocationHeader& arg_header,
+                                      std::string const& arg_label) {
   // Fill in the Header information, directly accessible on the host
 
   arg_header.m_record = arg_record;
