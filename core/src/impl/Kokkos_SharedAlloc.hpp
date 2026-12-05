@@ -133,15 +133,14 @@ class SharedAllocationRecord {
                 "sizeof(SharedAllocationHeader) != 128");
 #endif
 
-  // template <class, class>
-  // friend class SharedAllocationRecord;
-
   using function_type = void (*)(SharedAllocationRecord*);
 
   SharedAllocationHeader* const m_alloc_ptr;
   size_t const m_alloc_size;
   function_type const m_dealloc;
 #ifdef KOKKOS_ENABLE_DEBUG
+  template <class>
+  friend class SharedAllocationMemoryHandler;
   SharedAllocationRecord* const m_root;
   SharedAllocationRecord* m_prev;
   SharedAllocationRecord* m_next;
