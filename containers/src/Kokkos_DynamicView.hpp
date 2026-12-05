@@ -163,7 +163,8 @@ struct ChunkedArrayManager {
                              pointer_type* linked_allocation = nullptr) {
     using destroy_type = Destroy<Space>;
     using record_type =
-        Kokkos::Impl::SharedAllocationRecord<MemorySpace, destroy_type>;
+        Kokkos::Impl::SharedAllocationMemoryAndDestructionHandler<MemorySpace,
+                                                                  destroy_type>;
 
     // Allocate + 2 extra slots so that *m_chunk[m_chunk_max] ==
     // num_chunks_alloc and *m_chunk[m_chunk_max+1] == extent This must match in

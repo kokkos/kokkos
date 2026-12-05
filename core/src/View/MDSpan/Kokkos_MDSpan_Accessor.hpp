@@ -286,7 +286,7 @@ class ReferenceCountedDataHandle {
   ReferenceCountedDataHandle() = default;
 
   // this only ever works on host
-  explicit ReferenceCountedDataHandle(SharedAllocationRecord<void, void>* rec) {
+  explicit ReferenceCountedDataHandle(SharedAllocationRecord* rec) {
     m_tracker.assign_allocated_record_to_uninitialized(rec);
     m_handle = static_cast<pointer>(get_record()->data());
   }

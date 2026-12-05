@@ -31,10 +31,10 @@ template <class MemorySpace, class ExecutionSpace>
 void test_shared_alloc() {
   using Header     = const Kokkos::Impl::SharedAllocationHeader;
   using Tracker    = Kokkos::Impl::SharedAllocationTracker;
-  using RecordBase = Kokkos::Impl::SharedAllocationRecord<void, void>;
-  using RecordMemS = Kokkos::Impl::SharedAllocationRecord<MemorySpace, void>;
-  using RecordFull =
-      Kokkos::Impl::SharedAllocationRecord<MemorySpace, SharedAllocDestroy>;
+  using RecordBase = Kokkos::Impl::SharedAllocationRecord;
+  using RecordMemS = Kokkos::Impl::SharedAllocationMemoryHandler<MemorySpace>;
+  using RecordFull = Kokkos::Impl::SharedAllocationMemoryAndDestructionHandler<
+      MemorySpace, SharedAllocDestroy>;
 
   static_assert(sizeof(Tracker) == sizeof(int*),
                 "SharedAllocationTracker has wrong size!");

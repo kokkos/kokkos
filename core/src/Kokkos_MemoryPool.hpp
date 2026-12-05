@@ -94,7 +94,7 @@ class MemoryPool {
   };
 
   using Tracker = Kokkos::Impl::SharedAllocationTracker;
-  using Record  = Kokkos::Impl::SharedAllocationRecord<base_memory_space>;
+  using Record = Kokkos::Impl::SharedAllocationMemoryHandler<base_memory_space>;
 
   Tracker m_tracker;
   uint32_t *m_sb_state_array;
