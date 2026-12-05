@@ -434,8 +434,8 @@ class SharedAllocationMemoryHandler : public SharedAllocationRecord {
 
   /**\brief Print tracked records for this memory space. */
   template <class ExecutionSpace = Kokkos::DefaultHostExecutionSpace>
-  static void print_records(std::ostream& stream, MemorySpace const& space,
-                            bool detail = false) {
+  static void print_records([[maybe_unused]] std::ostream& stream,
+                            [[maybe_unused]] bool detail = false) {
 #ifdef KOKKOS_ENABLE_DEBUG
     if constexpr (MemorySpaceAccess<HostSpace, MemorySpace>::accessible) {
       SharedAllocationRecord::print_host_accessible_records(

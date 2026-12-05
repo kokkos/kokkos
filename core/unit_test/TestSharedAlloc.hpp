@@ -75,7 +75,7 @@ void test_shared_alloc() {
     // Sanity check for the whole set of allocation records to which this record
     // belongs.
     RecordBase::is_sane(r[0]);
-    // RecordMemS::print_records( std::cout, s, true );
+    // RecordMemS::print_records( std::cout, true );
 #endif
 
     // This must be a plain for-loop since deallocation (which can be triggered
