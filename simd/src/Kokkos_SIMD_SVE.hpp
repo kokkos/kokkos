@@ -89,17 +89,6 @@ namespace Impl {
 template <class Derived, int Bits>
 class sve_mask;
 
-// Generator constructors build a fixed-length vector (or predicate) whose lane
-// i is gen(i). SVE cannot build a vector from N scalars: svdupq only fills one
-// 128-bit quad and replicates it over the whole vector. So the lanes are split
-// in n = SVE_QUADS_IN_VECTOR classes (lane index modulo n), one svdupq per
-// class, and the n vectors are merged pairwise with svzip1 (it interleaves the
-// low halves of its inputs), which takes log2(n) levels. For 8 doubles at 512
-// bits (n = 4), with gk = gen(k):
-//   zip1(zip1(dupq(g0, g4), dupq(g2, g6)), zip1(dupq(g1, g5), dupq(g3, g7)))
-// sve_generate_zip1_dupq<Ops, O, S> returns a vector whose first lanes are
-// gen(O), gen(O + S), ...: one svdupq when S == n, else the svzip1 of the
-// vectors <O, 2S> and <O + S, 2S>.
 template <class T, class Abi>
 struct sve_generator_ops;
 
@@ -153,6 +142,25 @@ KOKKOS_IMPL_SVE_GENERATOR_OPS_2(vls_bool_t, bool, svdupq_b64, svzip1_b64);
 #undef KOKKOS_IMPL_SVE_GENERATOR_OPS_4
 
 // One svdupq of gen(Offset), gen(Offset + n), ... with n = SVE_QUADS_IN_VECTOR
+// Generator constructors build a vector whose lane i is gen(i). SVE cannot
+// build a vector from N scalars: svdupq only fills one 128-bit quad and
+// replicates it over the whole vector.
+// We split the lanes in n = SVE_QUADS_IN_VECTOR groups, the i'th group
+// containing lanes whose index modulo n equals i. We get n vectors by doing one
+// svdupq per group. The n vectors are then merged pairwise with svzip1 (which
+// interleaves the low halves of its inputs). We repeat this step until we get a
+// single vector.
+//
+// For example, the operation on a SVE 512-bit vector of 64-bit elements will
+// look like this:
+//
+//         (0,4)        (2,6)          (1,5)        (3,7)
+// dup       |            |              |            |
+//      [0, 4, ...]  [2, 6, ...]    [1, 5, ...]  [3, 7, ...]
+// zip          \         |              |         /
+//             [0, 2, 4, 6, ...]    [1, 3, 5, 7, ...]
+// zip                          \   /
+//                     [0, 1, 2, 3, 4, 5, 6, 7]
 template <class Ops, simd_size_t Offset, class G, simd_size_t... K>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr typename Ops::vector_type
 sve_generate_dupq(G& gen, std::integer_sequence<simd_size_t, K...>) noexcept {
