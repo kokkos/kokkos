@@ -141,7 +141,6 @@ KOKKOS_IMPL_SVE_GENERATOR_OPS_2(vls_bool_t, bool, svdupq_b64, svzip1_b64);
 #undef KOKKOS_IMPL_SVE_GENERATOR_OPS_2
 #undef KOKKOS_IMPL_SVE_GENERATOR_OPS_4
 
-// One svdupq of gen(Offset), gen(Offset + n), ... with n = SVE_QUADS_IN_VECTOR
 // Generator constructors build a vector whose lane i is gen(i). SVE cannot
 // build a vector from N scalars: svdupq only fills one 128-bit quad and
 // replicates it over the whole vector.
