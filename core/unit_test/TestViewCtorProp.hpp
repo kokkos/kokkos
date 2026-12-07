@@ -22,7 +22,7 @@ consteval bool test_view_alloc_noexcept() {
 
 // FIXME_MSVC There is a temporary std::string created, this should NOT be
 //            noexcept.
-#if defined(KOKKOS_COMPILER_MSVC)
+#if defined(KOKKOS_COMPILER_MSVC) && !defined(KOKKOS_ENABLE_CUDA)
   static_assert(noexcept(Kokkos::view_alloc("label")));
 #else
   static_assert(!noexcept(Kokkos::view_alloc("label")));
@@ -38,7 +38,7 @@ consteval bool test_view_alloc_noexcept() {
 
 // FIXME_MSVC There is a temporary std::string created, this should NOT be
 //            noexcept.
-#if defined(KOKKOS_COMPILER_MSVC)
+#if defined(KOKKOS_COMPILER_MSVC) && !defined(KOKKOS_ENABLE_CUDA)
   static_assert(
       noexcept(Kokkos::view_alloc(std::declval<TEST_EXECSPACE>(), "label")));
 #else
