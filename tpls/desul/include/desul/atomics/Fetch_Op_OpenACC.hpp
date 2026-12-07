@@ -63,8 +63,7 @@ std::enable_if_t<is_openacc_arithmetic_type_v<T>, T> device_atomic_fetch_add(
   // the real host atomic at run time.
   if constexpr (std::is_integral_v<T>) {
     if (acc_on_device(acc_device_host)) {
-      return host_atomic_fetch_add(ptr, val, MemoryOrderRelaxed(),
-                                   MemoryScopeDevice());
+      return host_atomic_fetch_add(ptr, val, MemoryOrderRelaxed(), MemoryScopeDevice());
     }
   }
   T old;
@@ -82,8 +81,8 @@ std::enable_if_t<is_openacc_arithmetic_type_v<T>, T> device_atomic_fetch_inc(
     T* ptr, MemoryOrderRelaxed, MemoryScopeDevice) {
   if constexpr (std::is_integral_v<T>) {
     if (acc_on_device(acc_device_host)) {
-      return host_atomic_fetch_add(ptr, T(1), MemoryOrderRelaxed(),
-                                   MemoryScopeDevice());
+      return host_atomic_fetch_add(
+          ptr, T(1), MemoryOrderRelaxed(), MemoryScopeDevice());
     }
   }
   T old;
@@ -104,8 +103,7 @@ std::enable_if_t<is_openacc_arithmetic_type_v<T>, T> device_atomic_fetch_sub(
   // the real host atomic at run time.
   if constexpr (std::is_integral_v<T>) {
     if (acc_on_device(acc_device_host)) {
-      return host_atomic_fetch_sub(ptr, val, MemoryOrderRelaxed(),
-                                     MemoryScopeDevice());
+      return host_atomic_fetch_sub(ptr, val, MemoryOrderRelaxed(), MemoryScopeDevice());
     }
   }
   T old;
@@ -123,8 +121,8 @@ std::enable_if_t<is_openacc_arithmetic_type_v<T>, T> device_atomic_fetch_dec(
     T* ptr, MemoryOrderRelaxed, MemoryScopeDevice) {
   if constexpr (std::is_integral_v<T>) {
     if (acc_on_device(acc_device_host)) {
-      return host_atomic_fetch_sub(ptr, T(1), MemoryOrderRelaxed(),
-                                   MemoryScopeDevice());
+      return host_atomic_fetch_sub(
+          ptr, T(1), MemoryOrderRelaxed(), MemoryScopeDevice());
     }
   }
   T old;
@@ -381,8 +379,10 @@ std::enable_if_t<is_openacc_integral_type_v<T>, T> device_atomic_min_fetch(
 
 #pragma acc routine seq
 template <class T>
-float device_atomic_min_fetch(
-    float* ptr, const float val, MemoryOrderRelaxed, MemoryScopeDevice) {
+float device_atomic_min_fetch(float* ptr,
+                              const float val,
+                              MemoryOrderRelaxed,
+                              MemoryScopeDevice) {
   static_assert(sizeof(int) == sizeof(float));
 
   int* ptr_as_int = reinterpret_cast<int*>(ptr);
@@ -401,8 +401,10 @@ float device_atomic_min_fetch(
 
 #pragma acc routine seq
 template <class T>
-double device_atomic_min_fetch(
-    double* ptr, const double val, MemoryOrderRelaxed, MemoryScopeDevice) {
+double device_atomic_min_fetch(double* ptr,
+                               const double val,
+                               MemoryOrderRelaxed,
+                               MemoryScopeDevice) {
   static_assert(sizeof(unsigned long long) == sizeof(double));
 
   unsigned long long* ptr_as_ull = reinterpret_cast<unsigned long long*>(ptr);
@@ -418,7 +420,7 @@ double device_atomic_min_fetch(
 
   return __longlong_as_double(old);
 }
-#endif // __NVCOMPILER
+#endif  // __NVCOMPILER
 
 #pragma acc routine seq
 template <class T>
