@@ -37,7 +37,7 @@ Polaris:
     - ctest -VV
         -D CDASH_MODEL=Nightly
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_${ARCHITECTURE}.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_STAGE}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab-ci.alcf.anl.gov"
         -D CTEST_BUILD_NAME="Polaris-A100"
