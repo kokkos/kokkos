@@ -459,11 +459,11 @@ jobs:
         working-directory: kokkos/build
         run: KOKKOS_NUM_THREADS=64 ctest --output-on-failure --timeout 3600
 
-  SNL_OPENACC_CUDA_12_2_NVHPC_23_7_CPP20:
-    name: SNL_OPENACC_CUDA_12_2_NVHPC_23_7_CPP20
+  SNL_OPENACC_CUDA_13_4_NVHPC_26_11_CPP20:
+    name: SNL_OPENACC_CUDA_13_4_NVHPC_26_11_CPP20
     needs: SNL_NeedChecks
     if: needs.SNL_NeedChecks.outputs.code == 'true'
-    runs-on: [cuda-12.2_nvhpc-23.7_x86-64-latest]
+    runs-on: [cuda-13.4_nvhpc-26.11_x86-64-latest]
 
     steps:
       - name: checkout_kokkos
@@ -474,6 +474,8 @@ jobs:
 
       - name: configure_kokkos
         run: |
+          nvc++ --version
+          cmake --version
           nvidia-smi
           cd kokkos
           cmake -B build \
@@ -486,7 +488,7 @@ jobs:
             -DKokkos_ENABLE_TESTS=ON \
             -DKokkos_ENABLE_EXAMPLES=ON \
             -DKokkos_ENABLE_OPENACC=ON \
-            -DKokkos_ARCH_VOLTA70=ON \
+            -DKokkos_ARCH_HOPPER90=ON \
             -DKokkos_ENABLE_DEPRECATED_CODE_5=OFF \
             ./
 
@@ -599,7 +601,7 @@ jobs:
       - SNL_SERIAL_LLVM_14_0_6
       - SNL_SERIAL_CLANG_19_MODULES
       - SNL_HPX_GCC_15_1_1
-      - SNL_OPENACC_CUDA_12_2_NVHPC_23_7_CPP20
+      - SNL_OPENACC_CUDA_13_4_NVHPC_26_11_CPP20
       - SNL_NextSilicon_Latest
     runs-on: ubuntu-latest
     steps:
