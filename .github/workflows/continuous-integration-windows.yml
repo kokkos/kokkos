@@ -28,7 +28,7 @@ jobs:
     - name: build library
       shell: bash
       run: |
-        cmake --build build --parallel 4 --config Debug
+        cmake --build build --parallel 4 --config Release
 
   windows-serial:
     # Serial build on Windows
