@@ -40,8 +40,9 @@ inline SYCLDeviceKernelLimits sycl_device_kernel_limits(const sycl::device& d) {
       sub_group_sizes.empty()
           ? 1
           : *std::max_element(sub_group_sizes.begin(), sub_group_sizes.end());
-  return {max_sg, d.get_info<sycl::info::device::max_work_group_size>(),
-          max_sg};
+  return {.max_sub_group_size = max_sg,
+          .work_group_size = d.get_info<sycl::info::device::max_work_group_size>(),
+          .preferred_work_group_size_multiple = max_sg};
 }
 #endif
 
