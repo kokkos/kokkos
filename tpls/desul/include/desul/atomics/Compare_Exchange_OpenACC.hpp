@@ -100,8 +100,14 @@ T device_atomic_compare_exchange(
   // Floating point types treated separetely to work around compiler errors
   // "parse invalid cast opcode for cast from 'i32' to 'float'".
   // Also not just "forwarding" arguments to atomicCAS because it does not have an
-  // overload that takes int64_t
-  if constexpr (std::is_integral_v<T> && ((sizeof(T) == 4) || (sizeof(T) == 8))) {
+  // overload that takes int64_t.
+  //
+  // Any other trivially copyable 4- or 8-byte type (e.g., complex<float>)
+  // is compared and swapped bitwise through the same-size integer type.
+  // The generic atomic_load, and the lock-free fetch_op, require this
+  // for every type that device_atomic_always_lock_free says is lock free.
+  if constexpr (!std::is_floating_point_v<T> && std::is_trivially_copyable_v<T> &&
+                ((sizeof(T) == 4) || (sizeof(T) == 8))) {
     static_assert(sizeof(unsigned int) == 4);
     static_assert(sizeof(unsigned long long int) == 8);
     using cas_t =
