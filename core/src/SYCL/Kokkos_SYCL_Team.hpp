@@ -496,19 +496,19 @@ template <typename iType, class Closure>
 #ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
   requires Impl::is_invocable_functor<iType, Closure, Impl::SYCLTeamMember>
 #endif
-void parallel_for(const Impl::TeamThreadRangeBoundariesStruct<
-                      iType, Impl::SYCLTeamMember>& loop_boundaries,
-                  const Closure& closure) {
+void parallel_for_impl(const Impl::TeamThreadRangeBoundariesStruct<
+                           iType, Impl::SYCLTeamMember>& loop_boundaries,
+                       const Closure& closure) {
   using thread_handle_t = Impl::ThreadHandleType<Impl::SYCLTeamMember>;
 
   for (iType i = loop_boundaries.start +
                  loop_boundaries.member.item().get_local_id(0);
        i < loop_boundaries.end;
        i += loop_boundaries.member.item().get_local_range(0)) {
-    if constexpr (std::is_invocable_v<Closure, iType>) {
+    if constexpr (Impl::is_invocable_by_index<iType, Closure>) {
       closure(i);
-    } else if constexpr (std::is_invocable_v<Closure, thread_handle_t const&,
-                                             iType>) {
+    } else if constexpr (Impl::is_invocable_by_handle<iType, Closure,
+                                                      Impl::SYCLTeamMember>) {
       closure(thread_handle_t(loop_boundaries.member), i);
     } else {
       static_assert(Kokkos::Impl::always_false<Closure>::value,
@@ -516,6 +516,16 @@ void parallel_for(const Impl::TeamThreadRangeBoundariesStruct<
                     "invocable with (iType) or (ThreadHandleType, iType)");
     }
   }
+}
+
+template <typename iType, class Closure>
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+  requires Impl::is_invocable_functor<iType, Closure, Impl::SYCLTeamMember>
+#endif
+void parallel_for(const Impl::TeamThreadRangeBoundariesStruct<
+                      iType, Impl::SYCLTeamMember>& loop_boundaries,
+                  const Closure& closure) {
+  parallel_for_impl<iType, Closure>(loop_boundaries, closure);
 }
 
 #ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
@@ -530,23 +540,7 @@ KOKKOS_DEPRECATED_WITH_COMMENT(
                                                                             loop_boundaries,
                                                                     const Closure&
                                                                         closure) {
-  using thread_handle_t = Impl::ThreadHandleType<Impl::SYCLTeamMember>;
-
-  for (iType i = loop_boundaries.start +
-                 loop_boundaries.member.item().get_local_id(0);
-       i < loop_boundaries.end;
-       i += loop_boundaries.member.item().get_local_range(0)) {
-    if constexpr (std::is_invocable_v<Closure, iType&>) {
-      closure(i);
-    } else if constexpr (std::is_invocable_v<Closure, thread_handle_t const&,
-                                             iType&>) {
-      closure(thread_handle_t(loop_boundaries.member), i);
-    } else {
-      static_assert(Kokkos::Impl::always_false<Closure>::value,
-                    "Kokkos::parallel_for(TeamThreadRange) closure must be "
-                    "invocable with (iType) or (ThreadHandleType, iType)");
-    }
-  }
+  parallel_for_impl<iType, Closure>(loop_boundaries, closure);
 }
 #endif
 
@@ -687,9 +681,9 @@ void parallel_scan(const Impl::TeamThreadRangeBoundariesStruct<
 }
 
 template <typename iType, class Closure>
-void parallel_for(const Impl::TeamVectorRangeBoundariesStruct<
-                      iType, Impl::SYCLTeamMember>& loop_boundaries,
-                  const Closure& closure) {
+void parallel_for_impl(const Impl::TeamVectorRangeBoundariesStruct<
+                           iType, Impl::SYCLTeamMember>& loop_boundaries,
+                       const Closure& closure) {
   const iType tidx0 = loop_boundaries.member.item().get_local_id(0);
   const iType tidx1 = loop_boundaries.member.item().get_local_id(1);
 
@@ -697,9 +691,42 @@ void parallel_for(const Impl::TeamVectorRangeBoundariesStruct<
   const iType grange1 = loop_boundaries.member.item().get_local_range(1);
 
   for (iType i = loop_boundaries.start + tidx0 * grange1 + tidx1;
-       i < loop_boundaries.end; i += grange0 * grange1)
-    closure(i);
+       i < loop_boundaries.end; i += grange0 * grange1) {
+    if constexpr (Impl::is_invocable_by_index<iType, Closure>) {
+      closure(i);
+    } else {
+      static_assert(Kokkos::Impl::always_false<Closure>::value,
+                    "Kokkos::parallel_for(TeamVectorRange) closure must be "
+                    "invocable with (iType) or (ThreadHandleType, iType)");
+    }
+  }
 }
+
+template <typename iType, class Closure>
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+  requires Impl::is_invocable_functor<iType, Closure, Impl::SYCLTeamMember>
+#endif
+void parallel_for(const Impl::TeamVectorRangeBoundariesStruct<
+                      iType, Impl::SYCLTeamMember>& loop_boundaries,
+                  const Closure& closure) {
+  parallel_for_impl<iType, Closure>(loop_boundaries, closure);
+}
+
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+template <typename iType, class Closure>
+  requires(!Impl::is_invocable_functor<iType, Closure, Impl::SYCLTeamMember>)
+KOKKOS_DEPRECATED_WITH_COMMENT(
+    "Do not take indices by non-const reference") void parallel_for(const Impl::
+                                                                        TeamVectorRangeBoundariesStruct<
+                                                                            iType,
+                                                                            Impl::
+                                                                                SYCLTeamMember>&
+                                                                            loop_boundaries,
+                                                                    const Closure&
+                                                                        closure) {
+  parallel_for_impl<iType, Closure>(loop_boundaries, closure);
+}
+#endif
 
 template <typename iType, class Closure, class ReducerType>
 std::enable_if_t<Kokkos::is_reducer<ReducerType>::value> parallel_reduce(
@@ -776,15 +803,22 @@ std::enable_if_t<!Kokkos::is_reducer<ValueType>::value> parallel_reduce(
  * The range [0..N) is mapped to all vector lanes of the calling thread.
  */
 template <typename iType, class Closure>
-void parallel_for(const Impl::ThreadVectorRangeBoundariesStruct<
-                      iType, Impl::SYCLTeamMember>& loop_boundaries,
-                  const Closure& closure) {
+void parallel_for_impl(const Impl::ThreadVectorRangeBoundariesStruct<
+                           iType, Impl::SYCLTeamMember>& loop_boundaries,
+                       const Closure& closure) {
   const iType tidx1   = loop_boundaries.member.item().get_local_id(1);
   const iType grange1 = loop_boundaries.member.item().get_local_range(1);
 
   for (iType i = loop_boundaries.start + tidx1; i < loop_boundaries.end;
-       i += grange1)
-    closure(i);
+       i += grange1) {
+    if constexpr (Impl::is_invocable_by_index<iType, Closure>) {
+      closure(i);
+    } else {
+      static_assert(Kokkos::Impl::always_false<Closure>::value,
+                    "Kokkos::parallel_for(ThreadVectorRange) closure must be "
+                    "invocable with (iType) or (ThreadHandleType, iType)");
+    }
+  }
 
   // FIXME_SYCL We only should fence active threads here but this not yet
   // available in the compiler. We need https://github.com/intel/llvm/pull/4904
@@ -794,6 +828,32 @@ void parallel_for(const Impl::ThreadVectorRangeBoundariesStruct<
   // is essentially a no-op (only a memory fence), though.
   sycl::group_barrier(loop_boundaries.member.item().get_sub_group());
 }
+
+template <typename iType, class Closure>
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+  requires Impl::is_invocable_functor<iType, Closure, Impl::SYCLTeamMember>
+#endif
+void parallel_for(const Impl::ThreadVectorRangeBoundariesStruct<
+                      iType, Impl::SYCLTeamMember>& loop_boundaries,
+                  const Closure& closure) {
+  parallel_for_impl<iType, Closure>(loop_boundaries, closure);
+}
+
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+template <typename iType, class Closure>
+  requires(!Impl::is_invocable_functor<iType, Closure, Impl::SYCLTeamMember>)
+KOKKOS_DEPRECATED_WITH_COMMENT(
+    "Do not take indices by non-const reference") void parallel_for(const Impl::
+                                                                        ThreadVectorRangeBoundariesStruct<
+                                                                            iType,
+                                                                            Impl::
+                                                                                SYCLTeamMember>&
+                                                                            loop_boundaries,
+                                                                    const Closure&
+                                                                        closure) {
+  parallel_for_impl<iType, Closure>(loop_boundaries, closure);
+}
+#endif
 
 //----------------------------------------------------------------------------
 

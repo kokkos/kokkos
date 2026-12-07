@@ -54,7 +54,7 @@ namespace Kokkos {
 // Hierarchical Parallelism -> Team thread level implementation
 #pragma acc routine seq
 template <typename iType, class Lambda>
-KOKKOS_INLINE_FUNCTION void parallel_for(
+KOKKOS_INLINE_FUNCTION void parallel_for_impl(
     const Impl::TeamThreadRangeBoundariesStruct<iType, Impl::OpenACCTeamMember>&
         loop_boundaries,
     const Lambda& lambda) {
@@ -67,10 +67,10 @@ KOKKOS_INLINE_FUNCTION void parallel_for(
   if (j_start >= loop_boundaries.start) {
 #pragma acc loop seq
     for (iType j = j_start; j < j_end; j += j_step) {
-      if constexpr (std::is_invocable_v<Lambda, iType>) {
+      if constexpr (Impl::is_invocable_by_index<iType, Lambda>) {
         lambda(j);
-      } else if constexpr (std::is_invocable_v<Lambda, thread_handle_t const&,
-                                               iType>) {
+      } else if constexpr (Impl::is_invocable_by_handle<
+                               iType, Lambda, Impl::OpenACCTeamMember>) {
         lambda(thread_handle_t(loop_boundaries.member), j);
       } else {
         static_assert(Kokkos::Impl::always_false<Lambda>::value,
@@ -81,43 +81,130 @@ KOKKOS_INLINE_FUNCTION void parallel_for(
   }
 }
 
+#pragma acc routine seq
+template <typename iType, class Lambda>
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+  requires Impl::is_invocable_functor<iType, Lambda, Impl::OpenACCTeamMember>
+#endif
+KOKKOS_INLINE_FUNCTION void parallel_for(
+    const Impl::TeamThreadRangeBoundariesStruct<iType, Impl::OpenACCTeamMember>&
+        loop_boundaries,
+    const Lambda& lambda) {
+  parallel_for_impl<iType, Lambda>(loop_boundaries, lambda);
+}
+
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+#pragma acc routine seq
+template <typename iType, class Lambda>
+  requires(!Impl::is_invocable_functor<iType, Lambda, Impl::OpenACCTeamMember>)
+KOKKOS_DEPRECATED_WITH_COMMENT("Do not take indices by non-const reference")
+    KOKKOS_INLINE_FUNCTION
+    void parallel_for(const Impl::TeamThreadRangeBoundariesStruct<
+                          iType, Impl::OpenACCTeamMember>& loop_boundaries,
+                      const Lambda& lambda) {
+  parallel_for_impl<iType, Lambda>(loop_boundaries, lambda);
+}
+#endif
+
 // Hierarchical Parallelism -> Thread vector level implementation
 #pragma acc routine seq
 template <typename iType, class Lambda>
+KOKKOS_INLINE_FUNCTION void parallel_for_impl(
+    const Impl::ThreadVectorRangeBoundariesStruct<
+        iType, Impl::OpenACCTeamMember>& loop_boundaries,
+    const Lambda& lambda) {
+  if constexpr (Impl::is_invocable_by_index<iType, Lambda>) {
+    iType j_start = loop_boundaries.member.team_rank() %
+                    loop_boundaries.member.vector_length();
+    iType j_end  = loop_boundaries.end;
+    iType j_step = loop_boundaries.member.vector_length();
+    if (j_start >= loop_boundaries.start) {
+#pragma acc loop seq
+      for (iType j = j_start; j < j_end; j += j_step) {
+        lambda(j);
+      }
+    }
+  } else {
+    static_assert(Kokkos::Impl::always_false<Lambda>::value,
+                  "Kokkos::parallel_for(ThreadVectorRange) closure must be "
+                  "invocable with (iType) or (ThreadHandleType, iType)");
+  }
+}
+
+#pragma acc routine seq
+template <typename iType, class Lambda>
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+  requires Impl::is_invocable_functor<iType, Lambda, Impl::OpenACCTeamMember>
+#endif
 KOKKOS_INLINE_FUNCTION void parallel_for(
     const Impl::ThreadVectorRangeBoundariesStruct<
         iType, Impl::OpenACCTeamMember>& loop_boundaries,
     const Lambda& lambda) {
-  iType j_start = loop_boundaries.member.team_rank() %
-                  loop_boundaries.member.vector_length();
-  iType j_end  = loop_boundaries.end;
-  iType j_step = loop_boundaries.member.vector_length();
-  if (j_start >= loop_boundaries.start) {
-#pragma acc loop seq
-    for (iType j = j_start; j < j_end; j += j_step) {
-      lambda(j);
-    }
-  }
+  parallel_for_impl<iType, Lambda>(loop_boundaries, lambda);
 }
+
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+#pragma acc routine seq
+template <typename iType, class Lambda>
+  requires(!Impl::is_invocable_functor<iType, Lambda, Impl::OpenACCTeamMember>)
+KOKKOS_DEPRECATED_WITH_COMMENT("Do not take indices by non-const reference")
+    KOKKOS_INLINE_FUNCTION
+    void parallel_for(const Impl::ThreadVectorRangeBoundariesStruct<
+                          iType, Impl::OpenACCTeamMember>& loop_boundaries,
+                      const Lambda& lambda) {
+  parallel_for_impl<iType, Lambda>(loop_boundaries, lambda);
+}
+#endif
 
 // Hierarchical Parallelism -> Team vector level implementation
 #pragma acc routine seq
 template <typename iType, class Lambda>
+KOKKOS_INLINE_FUNCTION void parallel_for_impl(
+    const Impl::TeamVectorRangeBoundariesStruct<iType, Impl::OpenACCTeamMember>&
+        loop_boundaries,
+    const Lambda& lambda) {
+  if constexpr (Impl::is_invocable_by_index<iType, Lambda>) {
+    iType j_start = loop_boundaries.member.team_rank() %
+                    loop_boundaries.member.vector_length();
+    iType j_end  = loop_boundaries.end;
+    iType j_step = loop_boundaries.member.vector_length();
+    if (j_start >= loop_boundaries.start) {
+#pragma acc loop seq
+      for (iType j = j_start; j < j_end; j += j_step) {
+        lambda(j);
+      }
+    }
+  } else {
+    static_assert(Kokkos::Impl::always_false<Lambda>::value,
+                  "Kokkos::parallel_for(TeamVectorRange) closure must be "
+                  "invocable with (iType) or (ThreadHandleType, iType)");
+  }
+}
+
+#pragma acc routine seq
+template <typename iType, class Lambda>
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+  requires Impl::is_invocable_functor<iType, Lambda, Impl::OpenACCTeamMember>
+#endif
 KOKKOS_INLINE_FUNCTION void parallel_for(
     const Impl::TeamVectorRangeBoundariesStruct<iType, Impl::OpenACCTeamMember>&
         loop_boundaries,
     const Lambda& lambda) {
-  iType j_start = loop_boundaries.member.team_rank() %
-                  loop_boundaries.member.vector_length();
-  iType j_end  = loop_boundaries.end;
-  iType j_step = loop_boundaries.member.vector_length();
-  if (j_start >= loop_boundaries.start) {
-#pragma acc loop seq
-    for (iType j = j_start; j < j_end; j += j_step) {
-      lambda(j);
-    }
-  }
+  parallel_for_impl<iType, Lambda>(loop_boundaries, lambda);
 }
+
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+#pragma acc routine seq
+template <typename iType, class Lambda>
+  requires(!Impl::is_invocable_functor<iType, Lambda, Impl::OpenACCTeamMember>)
+KOKKOS_DEPRECATED_WITH_COMMENT("Do not take indices by non-const reference")
+    KOKKOS_INLINE_FUNCTION
+    void parallel_for(const Impl::TeamVectorRangeBoundariesStruct<
+                          iType, Impl::OpenACCTeamMember>& loop_boundaries,
+                      const Lambda& lambda) {
+  parallel_for_impl<iType, Lambda>(loop_boundaries, lambda);
+}
+#endif
 
 }  // namespace Kokkos
 
@@ -174,7 +261,13 @@ KOKKOS_INLINE_FUNCTION void parallel_for(
     const Lambda& lambda) {
 #pragma acc loop worker
   for (iType j = loop_boundaries.start; j < loop_boundaries.end; j++) {
-    lambda(j);
+    if constexpr (Impl::is_invocable_by_index<iType, Lambda>) {
+      lambda(j);
+    } else {
+      static_assert(Kokkos::Impl::always_false<Lambda>::value,
+                    "Kokkos::parallel_for(TeamThreadRange) closure must be "
+                    "invocable with (iType) or (ThreadHandleType, iType)");
+    }
   }
 }
 
@@ -187,7 +280,13 @@ KOKKOS_INLINE_FUNCTION void parallel_for(
     const Lambda& lambda) {
 #pragma acc loop vector
   for (iType i = loop_boundaries.start; i < loop_boundaries.end; i++) {
-    lambda(i);
+    if constexpr (Impl::is_invocable_by_index<iType, Lambda>) {
+      lambda(i);
+    } else {
+      static_assert(Kokkos::Impl::always_false<Lambda>::value,
+                    "Kokkos::parallel_for(ThreadVectorRange) closure must be "
+                    "invocable with (iType) or (ThreadHandleType, iType)");
+    }
   }
 }
 
@@ -200,7 +299,13 @@ KOKKOS_INLINE_FUNCTION void parallel_for(
     const Lambda& lambda) {
 #pragma acc loop vector
   for (iType i = loop_boundaries.start; i < loop_boundaries.end; i++) {
-    lambda(i);
+    if constexpr (Impl::is_invocable_by_index<iType, Lambda>) {
+      lambda(i);
+    } else {
+      static_assert(Kokkos::Impl::always_false<Lambda>::value,
+                    "Kokkos::parallel_for(TeamVectorRange) closure must be "
+                    "invocable with (iType) or (ThreadHandleType, iType)");
+    }
   }
 }
 
