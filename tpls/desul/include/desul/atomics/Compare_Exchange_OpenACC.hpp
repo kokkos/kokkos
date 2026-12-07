@@ -32,7 +32,7 @@ namespace Impl {
 void device_atomic_exchange_for_non_arithmetic_types_is_unsupported_in_OpenACC_backend();
 
 #pragma acc routine seq
-void device_atomic_compare_exchange_for_non_integral_types_is_unsupported_in_OpenACC_backend();
+void device_atomic_compare_exchange_for_general_types_is_unsupported_in_OpenACC_backend();
 
 #pragma acc routine seq
 void device_atomic_exchange_for_non_arithmetic_types_is_unsupported_in_OpenACC_backend();
@@ -97,11 +97,6 @@ T device_atomic_compare_exchange(
       return host_atomic_compare_exchange(dest, compare, value, MemoryOrder(), scope);
     }
   }
-  // Floating point types treated separetely to work around compiler errors
-  // "parse invalid cast opcode for cast from 'i32' to 'float'".
-  // Also not just "forwarding" arguments to atomicCAS because it does not have an
-  // overload that takes int64_t.
-  //
   // Any other trivially copyable 4- or 8-byte type (e.g., complex<float>)
   // is compared and swapped bitwise through the same-size integer type.
   // The generic atomic_load, and the lock-free fetch_op, require this
@@ -110,28 +105,28 @@ T device_atomic_compare_exchange(
                 ((sizeof(T) == 4) || (sizeof(T) == 8))) {
     static_assert(sizeof(unsigned int) == 4);
     static_assert(sizeof(unsigned long long int) == 8);
+    // Using uint32_t and uint64_t here leads to interesting build errors.
+    // This calls for more investigation, but not now.
     using cas_t =
         std::conditional_t<(sizeof(T) == 4), unsigned int, unsigned long long int>;
     cas_t return_val = atomicCAS(reinterpret_cast<cas_t*>(dest),
                                  *reinterpret_cast<cas_t*>(&compare),
                                  *reinterpret_cast<cas_t*>(&value));
     return reinterpret_cast<T&>(return_val);
-
-    // FIXME_OPENACC Kokkos doesn't support pre-Pascal GPUs.
-#ifdef DESUL_CUDA_ARCH_IS_PRE_PASCAL
-  } else if constexpr (std::is_same_v<T, float>) {
-#else
   } else if constexpr (std::is_same_v<T, float> || std::is_same_v<T, double>) {
-#endif
     return atomicCAS(dest, compare, value);
   } else {
     if (acc_on_device(acc_device_not_host)) {
       // FIXME_OPENACC DESUL's OpenACC backend does not currently
       // support device_atomic_compare_exchange for types that are not
-      // integral types, or for integral types that are not 4 or 8
-      // bytes.
-      device_atomic_compare_exchange_for_non_integral_types_is_unsupported_in_OpenACC_backend();
+      // 4 or 8 bytes, and also are none of the following.
+      //
+      // * float
+      // * double
+      // * trivially copyable
+      device_atomic_compare_exchange_for_general_types_is_unsupported_in_OpenACC_backend();
     }
+    // FIXME_OPENACC This is a non-atomic host fall-back.
     T current_val = *dest;
     // Acquire a lock for the address
     // while (!lock_address_openacc((void*)dest, scope)) {
