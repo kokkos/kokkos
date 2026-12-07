@@ -32,16 +32,14 @@ workflow:
   artifacts:
     when: always
     paths:
-      - build/result_${ARCHITECTURE}.xml
+      - build/result_${CI_JOB_STAGE}.xml
     reports:
-      junit: build/result_${ARCHITECTURE}.xml
+      junit: build/result_${CI_JOB_STAGE}.xml
 
 NVIDIA-HOPPER-OPENACC:
   extends: .common-setup
   tags: [cuda90, hpsf-gpu]
   image: nvcr.io/nvidia/nvhpc:26.9-devel-cuda13.3-ubuntu24.04
-  variables:
-    ARCHITECTURE: hopper_openacc
   script:
     - apt-get update && apt-get install -y cmake git
     - export CMAKE_BUILD_PARALLEL_LEVEL=32
@@ -59,7 +57,7 @@ NVIDIA-HOPPER-OPENACC:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_${ARCHITECTURE}.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_STAGE}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
@@ -70,8 +68,6 @@ NVIDIA-RTX5080:
   extends: .common-setup
   tags: [nvidia-rtx5080, hpsf-gpu]
   image: nvcr.io/nvidia/cuda:13.3.0-devel-ubuntu26.04
-  variables:
-    ARCHITECTURE: rtx5080
   script:
     - apt-get update && apt-get install -y cmake git python3
     - export CMAKE_BUILD_PARALLEL_LEVEL=32
@@ -89,7 +85,7 @@ NVIDIA-RTX5080:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_${ARCHITECTURE}.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_STAGE}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
@@ -100,8 +96,6 @@ NVIDIA-GH200:
   extends: .common-setup
   tags: [nvidia-gh200]
   image: nvcr.io/nvidia/cuda:13.1.0-devel-ubuntu24.04
-  variables:
-    ARCHITECTURE: gh200
   script:
     - apt-get update && apt-get install -y cmake git python3
     - export CMAKE_BUILD_PARALLEL_LEVEL=48
@@ -129,7 +123,7 @@ NVIDIA-GH200:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_${ARCHITECTURE}.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_STAGE}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
@@ -140,8 +134,6 @@ NVIDIA-P100:
   extends: .common-setup
   tags: [nvidia-p100]
   image: nvcr.io/nvidia/cuda:12.3.2-devel-ubuntu22.04
-  variables:
-    ARCHITECTURE: p100
   script:
     - apt-get update && apt-get install -y cmake git python3
     - export CMAKE_BUILD_PARALLEL_LEVEL=48
@@ -159,7 +151,7 @@ NVIDIA-P100:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_${ARCHITECTURE}.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_STAGE}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
@@ -170,8 +162,6 @@ INTEL-DATA-CENTER-MAX-1100:
   extends: .common-setup
   tags: [intel-data-center-max-1100]
   image: intel/oneapi:2026.0.0-devel-ubuntu24.04
-  variables:
-    ARCHITECTURE: pvc1100
   script:
     - apt-get update && apt-get install -y git intel-ocloc
     - sycl-ls
@@ -198,7 +188,7 @@ INTEL-DATA-CENTER-MAX-1100:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_${ARCHITECTURE}.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_STAGE}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
@@ -209,8 +199,6 @@ INTEL-B70:
   extends: .common-setup
   tags: [intel-b70]
   image: intel/oneapi:2026.1.0-devel-ubuntu26.04
-  variables:
-    ARCHITECTURE: b70
   script:
     - apt-get update && apt-get install -y git intel-ocloc
     - wget -q https://github.com/Kitware/CMake/releases/download/v4.5.1/cmake-4.5.1-linux-x86_64.sh -O /tmp/cmake-install.sh
@@ -244,7 +232,7 @@ INTEL-B70:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_${ARCHITECTURE}.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_STAGE}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
@@ -255,8 +243,6 @@ INTEL-DATA-CENTER-MAX-1100-OUT-OF-ORDER:
   extends: .common-setup
   tags: [intel-data-center-max-1100]
   image: intel/oneapi-basekit:2024.2.1-0-devel-ubuntu22.04
-  variables:
-    ARCHITECTURE: pvc1100_out_of_order
   script:
     - apt-get update && apt-get install -y git
     - sycl-ls
@@ -280,7 +266,7 @@ INTEL-DATA-CENTER-MAX-1100-OUT-OF-ORDER:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_${ARCHITECTURE}.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_STAGE}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
@@ -291,8 +277,6 @@ AMD-MI300A:
   extends: .common-setup
   tags: [uo-gpu, odyssey, amd-mi300]
   image: rocm/dev-ubuntu-26.04:7.14.0-full
-  variables:
-    ARCHITECTURE: mi300a
   script:
     - apt-get update && apt-get install -y cmake git
     - export CMAKE_BUILD_PARALLEL_LEVEL=48
@@ -317,7 +301,7 @@ AMD-MI300A:
       -D CDASH_MODEL=${CDASH_MODEL}
       -D GITHUB_PR_ID="${GITHUB_PR_ID}"
       -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-      -D OUTPUT_JUNIT_FILE=result_${ARCHITECTURE}.xml
+      -D OUTPUT_JUNIT_FILE=result_${CI_JOB_STAGE}.xml
       -S scripts/CTestRun.cmake
       -D CTEST_SITE="gitlab.spack.io"
       -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
@@ -334,8 +318,6 @@ NVIDIA-GRACE-GRACE:
   extends: .common-setup
   tags: [grace, hpsf-neoverse_v2, hpsf-aarch64]
   image: ubuntu:latest
-  variables:
-    ARCHITECTURE: grace_grace
   script:
     - apt-get update && apt-get install -y cmake git g++
     - export CMAKE_BUILD_PARALLEL_LEVEL=48
@@ -362,7 +344,7 @@ NVIDIA-GRACE-GRACE:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_${ARCHITECTURE}.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_STAGE}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
@@ -375,8 +357,6 @@ NVIDIA-DGX-SPARK:
   extends: .common-setup
   tags: [nvidia-gb10, hpsf-gpu]
   image: nvcr.io/nvidia/cuda:13.1.1-devel-ubuntu24.04
-  variables:
-    ARCHITECTURE: dgx_spark
   script:
     - apt-get update && apt-get install -y cmake git python3
     - export CMAKE_BUILD_PARALLEL_LEVEL=32
@@ -395,7 +375,7 @@ NVIDIA-DGX-SPARK:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_${ARCHITECTURE}.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_STAGE}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"

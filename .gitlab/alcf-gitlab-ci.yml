@@ -8,15 +8,13 @@ include:
   artifacts:
     when: always
     paths:
-      - build/result_${ARCHITECTURE}.xml
+      - build/result_${CI_JOB_STAGE}.xml
     reports:
-      junit: build/result_${ARCHITECTURE}.xml
+      junit: build/result_${CI_JOB_STAGE}.xml
 
 Polaris:
   stage: test
   extends: [.polaris-shell-runner, .common-setup]
-  variables:
-    ARCHITECTURE: a100
   script:
     - module use /soft/modulefiles
     - module load PrgEnv-gnu
@@ -56,7 +54,6 @@ Aurora:
   extends: [.aurora-batch-runner, .common-setup]
   variables:
     ANL_AURORA_SCHEDULER_PARAMETERS: "-q debug -A kokkos_math -l select=1,walltime=60:00,filesystems=flare"
-    ARCHITECTURE: pvc1550
   script:
     - module load cmake oneapi
     - module list
@@ -76,7 +73,7 @@ Aurora:
     - ctest -VV
         -D CDASH_MODEL=Nightly
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_${ARCHITECTURE}.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_STAGE}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab-ci.alcf.anl.gov"
         -D CTEST_BUILD_NAME="INTEL-DATA-CENTER-MAX-1550"
