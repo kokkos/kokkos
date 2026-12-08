@@ -10,6 +10,7 @@ SPDX-License-Identifier: (BSD-3-Clause)
 
 #include <algorithm>  // min, max
 #include <desul/atomics/Common.hpp>
+#include <cstring>  // memcpy
 #include <type_traits>
 
 namespace desul {
@@ -377,9 +378,28 @@ std::enable_if_t<is_openacc_integral_type_v<T>, T> device_atomic_min_fetch(
   return tmp;
 }
 
+// __int_as_float and __float_as_int are CUDA intrinsics.  Replace
+// them both with memcpy.  std::bit_cast would be better, but that
+// requires C++20.
+
 #pragma acc routine seq
-template <class T>
-float device_atomic_min_fetch(float* ptr,
+inline float int_as_float(int in) {
+  static_assert(sizeof(int) == sizeof(float));
+  float out;
+  std::memcpy(&out, &in, sizeof(float));
+  return out;
+}
+
+#pragma acc routine seq
+inline int float_as_int(float in) {
+  static_assert(sizeof(int) == sizeof(float));
+  int out;
+  std::memcpy(&out, &in, sizeof(int));
+  return out;
+}
+
+#pragma acc routine seq
+inline float device_atomic_min_fetch(float* ptr,
                               const float val,
                               MemoryOrderRelaxed,
                               MemoryScopeDevice) {
@@ -391,17 +411,36 @@ float device_atomic_min_fetch(float* ptr,
 
   do {
     assumed = old;
-    if (__int_as_float(assumed) <= val) break;
+    if (int_as_float(assumed) <= val) break;
 
-    old = atomicCAS(ptr_as_int, assumed, __float_as_int(val));
+    old = atomicCAS(ptr_as_int, assumed, float_as_int(val));
   } while (assumed != old);
 
-  return __int_as_float(old);
+  return int_as_float(old);
+}
+
+// __longlong_as_double and __double_as_longlong are CUDA intrinsics.
+// Replace them both with memcpy.  std::bit_cast would be better, but
+// that requires C++20.
+
+#pragma acc routine seq
+inline double unsigned_long_long_as_double(unsigned long long in) {
+  static_assert(sizeof(unsigned long long) == sizeof(double));
+  double out;
+  std::memcpy(&out, &in, sizeof(double));
+  return out;
 }
 
 #pragma acc routine seq
-template <class T>
-double device_atomic_min_fetch(double* ptr,
+inline unsigned long long double_as_unsigned_long_long(double in) {
+  static_assert(sizeof(unsigned long long) == sizeof(double));
+  unsigned long long out;
+  std::memcpy(&out, &in, sizeof(unsigned long long));
+  return out;
+}
+
+#pragma acc routine seq
+inline double device_atomic_min_fetch(double* ptr,
                                const double val,
                                MemoryOrderRelaxed,
                                MemoryScopeDevice) {
@@ -413,12 +452,12 @@ double device_atomic_min_fetch(double* ptr,
 
   do {
     assumed = old;
-    if (__longlong_as_double(assumed) <= val) break;
+    if (unsigned_long_long_as_double(assumed) <= val) break;
 
-    old = atomicCAS(ptr_as_ull, assumed, __double_as_longlong(val));
+    old = atomicCAS(ptr_as_ull, assumed, double_as_unsigned_long_long(val));
   } while (assumed != old);
 
-  return __longlong_as_double(old);
+  return unsigned_long_long_as_double(old);
 }
 #endif  // __NVCOMPILER
 
