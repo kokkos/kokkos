@@ -39,8 +39,7 @@ workflow:
 
 HPX-GCC-15:
   extends: .common-setup
-  # Use the tag registered for the HPSF x86_64 CPU runner.
-  tags: [hpsf]
+  tags: [hpsf-x86_64]
   image: fedora:rawhide
   variables:
     HPX_HANDLE_FAILED_NEW: "0"
