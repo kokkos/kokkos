@@ -3265,14 +3265,13 @@ condition(
 }
 #endif
 
-#if SVE_DOUBLES_IN_VECTOR >= 8
+// The half-size int32_t simd type only exists for 128 and 256-bit vectors and
+// is deprecated: it is only provided when deprecated code is enabled.
+#if defined(KOKKOS_ENABLE_DEPRECATED_CODE_5) && SVE_DOUBLES_IN_VECTOR < 8
+#define KOKKOS_IMPL_SVE_HALF_SIZE_INT32
+#endif
 
-// TODO: We don't know, for the moment, how to implement a int32x8_t vector
-// on a 512-bit SVE arch. We must either implement it as always the low-half
-// of a SVE register, or a tuple of two Neon registers.
-#error "Not implemented: SVE_DOUBLES_IN_VECTOR >= 8, i.e. SVE-512bit"
-
-#else
+#ifdef KOKKOS_IMPL_SVE_HALF_SIZE_INT32
 
 // Map simd type int32_t[SVE_DOUBLES_IN_VECTOR] on Neon:
 // - This half-size int32_t simd type is needed to describe index_type in
@@ -3399,12 +3398,13 @@ basic_simd<std::uint64_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>::
             other) noexcept
     : m_value(svreinterpret_u64(other.to_s64())) {}
 
-#endif  // #if SVE_DOUBLES_IN_VECTOR >= 8
+#endif  // KOKKOS_IMPL_SVE_HALF_SIZE_INT32
 
 }  // namespace Experimental
 
 namespace Experimental {
 
+#ifdef KOKKOS_IMPL_SVE_HALF_SIZE_INT32
 template <typename SimdType, typename... Flags>
   requires std::same_as<typename SimdType::abi_type,
                         simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>
@@ -3415,6 +3415,7 @@ KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
   return basic_simd<std::int32_t,
                     simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>(ptr, flag);
 }
+#endif  // KOKKOS_IMPL_SVE_HALF_SIZE_INT32
 
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
 basic_simd<double, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>::basic_simd(
@@ -3502,6 +3503,7 @@ basic_simd<std::uint64_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>::
             other) noexcept
     : m_value(svreinterpret_u64_s64(static_cast<vls_int64_t>(other))) {}
 
+#ifdef KOKKOS_IMPL_SVE_HALF_SIZE_INT32
 // FIXME should be converted to use sve mask
 template <typename... Flags>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
@@ -3641,6 +3643,8 @@ condition(
       [=](Impl::simd_size_t i) { return a[i] ? b[i] : c[i]; });
 }
 #endif
+#endif  // KOKKOS_IMPL_SVE_HALF_SIZE_INT32
+#undef KOKKOS_IMPL_SVE_HALF_SIZE_INT32
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
     double, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>, {
