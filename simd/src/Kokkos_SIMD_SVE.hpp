@@ -175,7 +175,6 @@ sve_generate_zip1_dupq(G& gen) noexcept {
     return sve_generate_dupq<Ops, Offset>(
         gen, std::make_integer_sequence<simd_size_t, Ops::values_per_quad>());
   } else {
-    // two statements: the lower half is always generated first
     typename Ops::vector_type const lo =
         sve_generate_zip1_dupq<Ops, Offset, 2 * Stride>(gen);
     typename Ops::vector_type const hi =
