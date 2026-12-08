@@ -1091,6 +1091,7 @@ struct TeamThreadMDRange<Rank<N, OuterDir, InnerDir>, TeamHandle, Index> {
   // Constructor for range {[0, arg1), [0, arg2), ...}
   template <class... Args>
     requires(sizeof...(Args) == total_nest_level &&
+             (std::integral<std::remove_cvref_t<Args>> && ...) &&
              (std::convertible_to<Args, IndexType> && ...))
   KOKKOS_INLINE_FUNCTION TeamThreadMDRange(TeamHandleType const& team_,
                                            Args&&... args)
@@ -1151,7 +1152,6 @@ KOKKOS_DEDUCTION_GUIDE TeamThreadMDRange(TeamHandle const&, LT const (&)[N],
                          std::common_type_t<LT, UT>>;
 
 template <typename TeamHandle, typename... Args>
-  requires((std::is_integral_v<std::remove_cvref_t<Args>> && ...))
 KOKKOS_DEDUCTION_GUIDE TeamThreadMDRange(TeamHandle const&, Args&&...)
     -> TeamThreadMDRange<Rank<sizeof...(Args), Iterate::Default>, TeamHandle,
                          std::common_type_t<std::remove_cvref_t<Args>...>>;
@@ -1187,6 +1187,7 @@ struct ThreadVectorMDRange<Rank<N, OuterDir, InnerDir>, TeamHandle, Index> {
   // Constructor for range {[0, arg1), [0, arg2), ...}
   template <class... Args>
     requires(sizeof...(Args) == total_nest_level &&
+             (std::integral<std::remove_cvref_t<Args>> && ...) &&
              (std::convertible_to<Args, IndexType> && ...))
   KOKKOS_INLINE_FUNCTION ThreadVectorMDRange(TeamHandleType const& team_,
                                              Args&&... args)
@@ -1247,7 +1248,6 @@ KOKKOS_DEDUCTION_GUIDE ThreadVectorMDRange(TeamHandle const&, LT const (&)[N],
                            std::common_type_t<LT, UT>>;
 
 template <typename TeamHandle, typename... Args>
-  requires((std::is_integral_v<std::remove_cvref_t<Args>> && ...))
 KOKKOS_DEDUCTION_GUIDE ThreadVectorMDRange(TeamHandle const&, Args&&...)
     -> ThreadVectorMDRange<Rank<sizeof...(Args), Iterate::Default>, TeamHandle,
                            std::common_type_t<std::remove_cvref_t<Args>...>>;
@@ -1282,6 +1282,7 @@ struct TeamVectorMDRange<Rank<N, OuterDir, InnerDir>, TeamHandle, Index> {
   // Constructor for range {[0, arg1), [0, arg2), ...}
   template <class... Args>
     requires(sizeof...(Args) == total_nest_level &&
+             (std::integral<std::remove_cvref_t<Args>> && ...) &&
              (std::convertible_to<Args, IndexType> && ...))
   KOKKOS_INLINE_FUNCTION TeamVectorMDRange(TeamHandleType const& team_,
                                            Args&&... args)
@@ -1342,7 +1343,6 @@ KOKKOS_DEDUCTION_GUIDE TeamVectorMDRange(TeamHandle const&, LT const (&)[N],
                          std::common_type_t<LT, UT>>;
 
 template <typename TeamHandle, typename... Args>
-  requires((std::is_integral_v<std::remove_cvref_t<Args>> && ...))
 KOKKOS_DEDUCTION_GUIDE TeamVectorMDRange(TeamHandle const&, Args&&...)
     -> TeamVectorMDRange<Rank<sizeof...(Args), Iterate::Default>, TeamHandle,
                          std::common_type_t<std::remove_cvref_t<Args>...>>;
