@@ -203,7 +203,8 @@ struct TestTeamThreadMDRangeParallelFor
   }
 
   template <Kokkos::Iterate Direction = Kokkos::Iterate::Default>
-  static void test_parallel_for_4D_TeamThreadMDRange(DimsType const& dims) {
+  static void test_parallel_for_4D_TeamThreadMDRange(DimsType const& dims,
+                                                     DimsType const& lower) {
     using ViewType     = typename Kokkos::View<DataType****, ExecSpace>;
     using HostViewType = typename ViewType::host_mirror_type;
 
@@ -213,10 +214,10 @@ struct TestTeamThreadMDRangeParallelFor
     auto n2                                 = dims[3];
     Kokkos::Array<IndexType, 3> upperBounds = {n0, n1, n2};
 
-    // For 4D, use lower bound constructors
-    int s0                                  = 1;
-    int s1                                  = 1;
-    int s2                                  = 1;
+    // For 4D, use Kokkos::Array lower bound constructors
+    auto s0                                 = lower[1];
+    auto s1                                 = lower[2];
+    auto s2                                 = lower[3];
     Kokkos::Array<IndexType, 3> lowerBounds = {s0, s1, s2};
 
     ViewType v("v", leagueSize, n0, n1, n2);
@@ -282,7 +283,8 @@ struct TestTeamThreadMDRangeParallelFor
   }
 
   template <Kokkos::Iterate Direction = Kokkos::Iterate::Default>
-  static void test_parallel_for_6D_TeamThreadMDRange(DimsType const& dims) {
+  static void test_parallel_for_6D_TeamThreadMDRange(DimsType const& dims,
+                                                     DimsType const& lower) {
     using ViewType     = typename Kokkos::View<DataType******, ExecSpace>;
     using HostViewType = typename ViewType::host_mirror_type;
 
@@ -293,12 +295,12 @@ struct TestTeamThreadMDRangeParallelFor
     auto n3         = dims[4];
     auto n4         = dims[5];
 
-    // For 6D, use lower bound constructors
-    int s0 = 1;
-    int s1 = 1;
-    int s2 = 1;
-    int s3 = 1;
-    int s4 = 1;
+    // For 6D, use C-style array lower bound constructors
+    auto s0 = lower[1];
+    auto s1 = lower[2];
+    auto s2 = lower[3];
+    auto s3 = lower[4];
+    auto s4 = lower[5];
 
     ViewType v("v", leagueSize, n0, n1, n2, n3, n4);
     FillFlattenedIndex fillFlattenedIndex(leagueSize, n0, n1, n2, n3, n4);
@@ -451,7 +453,8 @@ struct TestThreadVectorMDRangeParallelFor
   using typename base_t::DimsType;
 
   template <Kokkos::Iterate Direction = Kokkos::Iterate::Default>
-  static void test_parallel_for_4D_ThreadVectorMDRange(DimsType const& dims) {
+  static void test_parallel_for_4D_ThreadVectorMDRange(DimsType const& dims,
+                                                       DimsType const& lower) {
     using ViewType     = typename Kokkos::View<DataType****, ExecSpace>;
     using HostViewType = typename ViewType::host_mirror_type;
 
@@ -461,9 +464,9 @@ struct TestThreadVectorMDRangeParallelFor
     auto n2                                 = dims[3];
     Kokkos::Array<IndexType, 2> upperBounds = {n1, n2};
 
-    // For 4D, use lower bound constructors
-    int s1                                  = 1;
-    int s2                                  = 1;
+    // For 4D, use Kokkos::Array lower bound constructors
+    auto s1                                 = lower[2];
+    auto s2                                 = lower[3];
     Kokkos::Array<IndexType, 2> lowerBounds = {s1, s2};
 
     ViewType v("v", leagueSize, n0, n1, n2);
@@ -536,7 +539,8 @@ struct TestThreadVectorMDRangeParallelFor
   }
 
   template <Kokkos::Iterate Direction = Kokkos::Iterate::Default>
-  static void test_parallel_for_6D_ThreadVectorMDRange(DimsType const& dims) {
+  static void test_parallel_for_6D_ThreadVectorMDRange(DimsType const& dims,
+                                                       DimsType const& lower) {
     using ViewType     = typename Kokkos::View<DataType******, ExecSpace>;
     using HostViewType = typename ViewType::host_mirror_type;
 
@@ -547,11 +551,11 @@ struct TestThreadVectorMDRangeParallelFor
     auto n3         = dims[4];
     auto n4         = dims[5];
 
-    // For 6D, use lower bound constructors
-    int s1 = 1;
-    int s2 = 1;
-    int s3 = 1;
-    int s4 = 1;
+    // For 6D, use C-style array lower bound constructors
+    auto s1 = lower[2];
+    auto s2 = lower[3];
+    auto s3 = lower[4];
+    auto s4 = lower[5];
 
     ViewType v("v", leagueSize, n0, n1, n2, n3, n4);
     FillFlattenedIndex fillFlattenedIndex(leagueSize, n0, n1, n2, n3, n4);
@@ -717,7 +721,8 @@ struct TestTeamVectorMDRangeParallelFor
   }
 
   template <Kokkos::Iterate Direction = Kokkos::Iterate::Default>
-  static void test_parallel_for_4D_TeamVectorMDRange(DimsType const& dims) {
+  static void test_parallel_for_4D_TeamVectorMDRange(DimsType const& dims,
+                                                     DimsType const& lower) {
     using ViewType     = typename Kokkos::View<DataType****, ExecSpace>;
     using HostViewType = typename ViewType::host_mirror_type;
 
@@ -727,10 +732,10 @@ struct TestTeamVectorMDRangeParallelFor
     auto n2                                 = dims[3];
     Kokkos::Array<IndexType, 3> upperBounds = {n0, n1, n2};
 
-    // For 4D, use lower bound constructors
-    int s0                                  = 1;
-    int s1                                  = 1;
-    int s2                                  = 1;
+    // For 4D, use Kokkos::Array lower bound constructors
+    auto s0                                 = lower[1];
+    auto s1                                 = lower[2];
+    auto s2                                 = lower[3];
     Kokkos::Array<IndexType, 3> lowerBounds = {s0, s1, s2};
 
     ViewType v("v", leagueSize, n0, n1, n2);
@@ -796,7 +801,8 @@ struct TestTeamVectorMDRangeParallelFor
   }
 
   template <Kokkos::Iterate Direction = Kokkos::Iterate::Default>
-  static void test_parallel_for_6D_TeamVectorMDRange(DimsType const& dims) {
+  static void test_parallel_for_6D_TeamVectorMDRange(DimsType const& dims,
+                                                     DimsType const& lower) {
     using ViewType     = typename Kokkos::View<DataType******, ExecSpace>;
     using HostViewType = typename ViewType::host_mirror_type;
 
@@ -807,12 +813,12 @@ struct TestTeamVectorMDRangeParallelFor
     auto n3         = dims[4];
     auto n4         = dims[5];
 
-    // For 6D, use lower bound constructors
-    int s0 = 1;
-    int s1 = 1;
-    int s2 = 1;
-    int s3 = 1;
-    int s4 = 1;
+    // For 6D, use C-style array lower bound constructors
+    auto s0 = lower[1];
+    auto s1 = lower[2];
+    auto s2 = lower[3];
+    auto s3 = lower[4];
+    auto s4 = lower[5];
 
     ViewType v("v", leagueSize, n0, n1, n2, n3, n4);
     FillFlattenedIndex fillFlattenedIndex(leagueSize, n0, n1, n2, n3, n4);
@@ -1050,27 +1056,27 @@ struct TestTeamThreadMDRangeParallelReduce
 
   template <Kokkos::Iterate Direction = Kokkos::Iterate::Default>
   static void test_parallel_reduce_for_4D_TeamThreadMDRange(
-      DimsType const& dims) {
+      DimsType const& dims, DimsType const& lower) {
     using ViewType = typename Kokkos::View<DataType****, ExecSpace>;
 
     auto leagueSize                         = dims[0];
     auto n0                                 = dims[1];
     auto n1                                 = dims[2];
     auto n2                                 = dims[3];
-    Kokkos::Array<IndexType, 4> upperBounds = {leagueSize, n0, n1, n2};
+    Kokkos::Array<IndexType, 3> upperBounds = {n0, n1, n2};
 
-    // For 4D, use lower bound constructors
-    int s0                                  = 1;
-    int s1                                  = 1;
-    int s2                                  = 1;
-    Kokkos::Array<IndexType, 4> lowerBounds = {0, s0, s1, s2};
+    // For 4D, use Kokkos::Array lower bound constructors
+    auto s0                                 = lower[1];
+    auto s1                                 = lower[2];
+    auto s2                                 = lower[3];
+    Kokkos::Array<IndexType, 3> lowerBounds = {s0, s1, s2};
 
     ViewType v("v", leagueSize, n0, n1, n2);
     FillFlattenedIndex fillFlattenedIndex(leagueSize, n0, n1, n2);
 
     Kokkos::parallel_for(
-        Kokkos::MDRangePolicy<ExecSpace, Kokkos::Rank<4>>(lowerBounds,
-                                                          upperBounds),
+        Kokkos::MDRangePolicy<ExecSpace, Kokkos::Rank<4>>(
+            {0, 0, 0, 0}, {leagueSize, n0, n1, n2}),
         KOKKOS_LAMBDA(const int i, const int j, const int k, const int l) {
           v(i, j, k, l) = fillFlattenedIndex(i, j, k, l);
         });
@@ -1087,8 +1093,8 @@ struct TestTeamThreadMDRangeParallelReduce
 
           Kokkos::parallel_reduce(
               Kokkos::TeamThreadMDRange<Kokkos::Rank<3, Direction>, TeamType,
-                                        IndexType>(team, {s0, s1, s2},
-                                                   {n0, n1, n2}),
+                                        IndexType>(team, lowerBounds,
+                                                   upperBounds),
               [=](const int& i, const int& j, const int& k,
                   DataType& threadSum) { threadSum += v(leagueRank, i, j, k); },
               teamSum);
@@ -1097,8 +1103,8 @@ struct TestTeamThreadMDRangeParallelReduce
         },
         finalSum);
 
-    DataType expectedSum =
-        base_t::get_expected_sum(dims, 4, fillFlattenedIndex, {0, s0, s1, s2});
+    DataType expectedSum = base_t::get_expected_sum(
+        dims, 4, fillFlattenedIndex, {0, s0, s1, s2, 0, 0, 0, 0});
 
     EXPECT_EQ(finalSum, expectedSum);
   }
@@ -1156,7 +1162,7 @@ struct TestTeamThreadMDRangeParallelReduce
 
   template <Kokkos::Iterate Direction = Kokkos::Iterate::Default>
   static void test_parallel_reduce_for_6D_TeamThreadMDRange(
-      DimsType const& dims) {
+      DimsType const& dims, DimsType const& lower) {
     using ViewType = typename Kokkos::View<DataType******, ExecSpace>;
 
     auto leagueSize = dims[0];
@@ -1166,12 +1172,12 @@ struct TestTeamThreadMDRangeParallelReduce
     auto n3         = dims[4];
     auto n4         = dims[5];
 
-    // For 6D, use lower bound constructors
-    int s0 = 1;
-    int s1 = 1;
-    int s2 = 1;
-    int s3 = 1;
-    int s4 = 1;
+    // For 6D, use C-style array lower bound constructors
+    auto s0 = lower[1];
+    auto s1 = lower[2];
+    auto s2 = lower[3];
+    auto s3 = lower[4];
+    auto s4 = lower[5];
 
     ViewType v("v", leagueSize, n0, n1, n2, n3, n4);
     FillFlattenedIndex fillFlattenedIndex(leagueSize, n0, n1, n2, n3, n4);
@@ -1350,26 +1356,26 @@ struct TestThreadVectorMDRangeParallelReduce
 
   template <Kokkos::Iterate Direction = Kokkos::Iterate::Default>
   static void test_parallel_reduce_for_4D_ThreadVectorMDRange(
-      DimsType const& dims) {
+      DimsType const& dims, DimsType const& lower) {
     using ViewType = typename Kokkos::View<DataType****, ExecSpace>;
 
     auto leagueSize                         = dims[0];
     auto n0                                 = dims[1];
     auto n1                                 = dims[2];
     auto n2                                 = dims[3];
-    Kokkos::Array<IndexType, 4> upperBounds = {leagueSize, n0, n1, n2};
+    Kokkos::Array<IndexType, 2> upperBounds = {n1, n2};
 
-    // For 4D, use lower bound constructors
-    int s1                                  = 1;
-    int s2                                  = 1;
-    Kokkos::Array<IndexType, 4> lowerBounds = {0, 0, s1, s2};
+    // For 4D, use Kokkos::Array lower bound constructors
+    auto s1                                 = lower[2];
+    auto s2                                 = lower[3];
+    Kokkos::Array<IndexType, 2> lowerBounds = {s1, s2};
 
     ViewType v("v", leagueSize, n0, n1, n2);
     FillFlattenedIndex fillFlattenedIndex(leagueSize, n0, n1, n2);
 
     Kokkos::parallel_for(
-        Kokkos::MDRangePolicy<ExecSpace, Kokkos::Rank<4>>(lowerBounds,
-                                                          upperBounds),
+        Kokkos::MDRangePolicy<ExecSpace, Kokkos::Rank<4>>(
+            {0, 0, 0, 0}, {leagueSize, n0, n1, n2}),
         KOKKOS_LAMBDA(const int i, const int j, const int k, const int l) {
           v(i, j, k, l) = fillFlattenedIndex(i, j, k, l);
         });
@@ -1386,7 +1392,8 @@ struct TestThreadVectorMDRangeParallelReduce
           auto teamThreadRange = Kokkos::TeamThreadRange(team, n0);
           auto threadVectorRange =
               Kokkos::ThreadVectorMDRange<Kokkos::Rank<2, Direction>, TeamType,
-                                          IndexType>(team, {s1, s2}, {n1, n2});
+                                          IndexType>(team, lowerBounds,
+                                                     upperBounds);
 
           Kokkos::parallel_for(teamThreadRange, [=, &leagueSum](const int& i) {
             DataType threadSum = 0;
@@ -1402,8 +1409,8 @@ struct TestThreadVectorMDRangeParallelReduce
         },
         finalSum);
 
-    DataType expectedSum =
-        base_t::get_expected_sum(dims, 4, fillFlattenedIndex, {0, 0, s1, s2});
+    DataType expectedSum = base_t::get_expected_sum(dims, 4, fillFlattenedIndex,
+                                                    {0, 0, s1, s2, 0, 0, 0, 0});
 
     EXPECT_EQ(finalSum, expectedSum);
   }
@@ -1468,7 +1475,7 @@ struct TestThreadVectorMDRangeParallelReduce
 
   template <Kokkos::Iterate Direction = Kokkos::Iterate::Default>
   static void test_parallel_reduce_for_6D_ThreadVectorMDRange(
-      DimsType const& dims) {
+      DimsType const& dims, DimsType const& lower) {
     using ViewType = typename Kokkos::View<DataType******, ExecSpace>;
 
     auto leagueSize = dims[0];
@@ -1478,11 +1485,11 @@ struct TestThreadVectorMDRangeParallelReduce
     auto n3         = dims[4];
     auto n4         = dims[5];
 
-    // For 6D, use lower bound constructors
-    int s1 = 1;
-    int s2 = 1;
-    int s3 = 1;
-    int s4 = 1;
+    // For 6D, use C-style array lower bound constructors
+    auto s1 = lower[2];
+    auto s2 = lower[3];
+    auto s3 = lower[4];
+    auto s4 = lower[5];
 
     ViewType v("v", leagueSize, n0, n1, n2, n3, n4);
     FillFlattenedIndex fillFlattenedIndex(leagueSize, n0, n1, n2, n3, n4);
@@ -1675,27 +1682,27 @@ struct TestTeamVectorMDRangeParallelReduce
 
   template <Kokkos::Iterate Direction = Kokkos::Iterate::Default>
   static void test_parallel_reduce_for_4D_TeamVectorMDRange(
-      DimsType const& dims) {
+      DimsType const& dims, DimsType const& lower) {
     using ViewType = typename Kokkos::View<DataType****, ExecSpace>;
 
     auto leagueSize                         = dims[0];
     auto n0                                 = dims[1];
     auto n1                                 = dims[2];
     auto n2                                 = dims[3];
-    Kokkos::Array<IndexType, 4> upperBounds = {leagueSize, n0, n1, n2};
+    Kokkos::Array<IndexType, 3> upperBounds = {n0, n1, n2};
 
-    // For 4D, use lower bound constructors
-    int s0                                  = 1;
-    int s1                                  = 1;
-    int s2                                  = 1;
-    Kokkos::Array<IndexType, 4> lowerBounds = {0, s0, s1, s2};
+    // For 4D, use Kokkos::Array lower bound constructors
+    auto s0                                 = lower[1];
+    auto s1                                 = lower[2];
+    auto s2                                 = lower[3];
+    Kokkos::Array<IndexType, 3> lowerBounds = {s0, s1, s2};
 
     ViewType v("v", leagueSize, n0, n1, n2);
     FillFlattenedIndex fillFlattenedIndex(leagueSize, n0, n1, n2);
 
     Kokkos::parallel_for(
-        Kokkos::MDRangePolicy<ExecSpace, Kokkos::Rank<4>>(lowerBounds,
-                                                          upperBounds),
+        Kokkos::MDRangePolicy<ExecSpace, Kokkos::Rank<4>>(
+            {0, 0, 0, 0}, {leagueSize, n0, n1, n2}),
         KOKKOS_LAMBDA(const int i, const int j, const int k, const int l) {
           v(i, j, k, l) = fillFlattenedIndex(i, j, k, l);
         });
@@ -1712,8 +1719,8 @@ struct TestTeamVectorMDRangeParallelReduce
 
           auto teamVectorRange =
               Kokkos::TeamVectorMDRange<Kokkos::Rank<3, Direction>, TeamType,
-                                        IndexType>(team, {s0, s1, s2},
-                                                   {n0, n1, n2});
+                                        IndexType>(team, lowerBounds,
+                                                   upperBounds);
 
           Kokkos::parallel_reduce(
               teamVectorRange,
@@ -1725,8 +1732,8 @@ struct TestTeamVectorMDRangeParallelReduce
         },
         finalSum);
 
-    DataType expectedSum =
-        base_t::get_expected_sum(dims, 4, fillFlattenedIndex, {0, s0, s1, s2});
+    DataType expectedSum = base_t::get_expected_sum(
+        dims, 4, fillFlattenedIndex, {0, s0, s1, s2, 0, 0, 0, 0});
 
     EXPECT_EQ(finalSum, expectedSum);
   }
@@ -1787,7 +1794,7 @@ struct TestTeamVectorMDRangeParallelReduce
 
   template <Kokkos::Iterate Direction = Kokkos::Iterate::Default>
   static void test_parallel_reduce_for_6D_TeamVectorMDRange(
-      DimsType const& dims) {
+      DimsType const& dims, DimsType const& lower) {
     using ViewType = typename Kokkos::View<DataType******, ExecSpace>;
 
     auto leagueSize = dims[0];
@@ -1797,12 +1804,12 @@ struct TestTeamVectorMDRangeParallelReduce
     auto n3         = dims[4];
     auto n4         = dims[5];
 
-    // For 6D, use lower bound constructors
-    int s0 = 1;
-    int s1 = 1;
-    int s2 = 1;
-    int s3 = 1;
-    int s4 = 1;
+    // For 6D, use C-style array lower bound constructors
+    auto s0 = lower[1];
+    auto s1 = lower[2];
+    auto s2 = lower[3];
+    auto s3 = lower[4];
+    auto s4 = lower[5];
 
     ViewType v("v", leagueSize, n0, n1, n2, n3, n4);
     FillFlattenedIndex fillFlattenedIndex(leagueSize, n0, n1, n2, n3, n4);
@@ -1981,11 +1988,19 @@ constexpr auto Left  = Kokkos::Iterate::Left;
 constexpr auto Right = Kokkos::Iterate::Right;
 
 // Using prime numbers makes debugging easier
-// small dimensions were needed for larger dimensions to reduce test run
-// time
 int dims[]       = {3, 5, 7, 11, 13, 17, 19, 23};
 int64_t dims64[] = {3, 5, 7, 11, 13, 17, 19, 23};
-int smallDims[]  = {2, 3, 2, 3, 5, 2, 3, 5};
+
+// For 4D and 6D tests, we use non-zero lower bounds
+// dims[0] is always for TeamPolicy, so keep at 0.
+// dims[1-5] are used in Team-level MDRange policy, so set non-zero.
+// dims[6-7] are not used in the lower bounds for 4D and 6D tests, so keep at 0.
+int lowers[]       = {0, 1, 2, 3, 5, 7, 0, 0};
+int64_t lowers64[] = {0, 1, 2, 3, 5, 7, 0, 0};
+
+// small dimensions sizes were needed for larger dimensions to reduce test run
+// time
+int smallDims[] = {2, 3, 2, 3, 5, 2, 3, 5};
 
 TEST(TEST_CATEGORY, TeamThreadMDRangeParallelFor) {
   TestTeamThreadMDRangeParallelFor<
@@ -1994,9 +2009,9 @@ TEST(TEST_CATEGORY, TeamThreadMDRangeParallelFor) {
       TEST_EXECSPACE>::test_parallel_for_3D_TeamThreadMDRange<Right>(dims);
 
   TestTeamThreadMDRangeParallelFor<TEST_EXECSPACE, int64_t>::
-      test_parallel_for_4D_TeamThreadMDRange<Left>(dims64);
+      test_parallel_for_4D_TeamThreadMDRange<Left>(dims64, lowers64);
   TestTeamThreadMDRangeParallelFor<TEST_EXECSPACE, int64_t>::
-      test_parallel_for_4D_TeamThreadMDRange<Right>(dims64);
+      test_parallel_for_4D_TeamThreadMDRange<Right>(dims64, lowers64);
 
   TestTeamThreadMDRangeParallelFor<TEST_EXECSPACE, int64_t>::
       test_parallel_for_5D_TeamThreadMDRange<Left>(dims64);
@@ -2004,9 +2019,11 @@ TEST(TEST_CATEGORY, TeamThreadMDRangeParallelFor) {
       test_parallel_for_5D_TeamThreadMDRange<Right>(dims64);
 
   TestTeamThreadMDRangeParallelFor<
-      TEST_EXECSPACE>::test_parallel_for_6D_TeamThreadMDRange<Left>(dims);
+      TEST_EXECSPACE>::test_parallel_for_6D_TeamThreadMDRange<Left>(dims,
+                                                                    lowers);
   TestTeamThreadMDRangeParallelFor<
-      TEST_EXECSPACE>::test_parallel_for_6D_TeamThreadMDRange<Right>(dims);
+      TEST_EXECSPACE>::test_parallel_for_6D_TeamThreadMDRange<Right>(dims,
+                                                                     lowers);
 // FIXME_NEXTSILICON: projection failure in 1.3.0-120
 #ifdef KOKKOS_ENABLE_NEXTSILICON
   if (!std::is_same_v<TEST_EXECSPACE, Kokkos::Experimental::NextSilicon>) {
@@ -2041,9 +2058,9 @@ TEST(TEST_CATEGORY, TeamThreadMDRangeParallelFor) {
 
 TEST(TEST_CATEGORY, ThreadVectorMDRangeParallelFor) {
   TestThreadVectorMDRangeParallelFor<TEST_EXECSPACE, int64_t>::
-      test_parallel_for_4D_ThreadVectorMDRange<Left>(dims64);
+      test_parallel_for_4D_ThreadVectorMDRange<Left>(dims64, lowers64);
   TestThreadVectorMDRangeParallelFor<TEST_EXECSPACE, int64_t>::
-      test_parallel_for_4D_ThreadVectorMDRange<Right>(dims64);
+      test_parallel_for_4D_ThreadVectorMDRange<Right>(dims64, lowers64);
 
   TestThreadVectorMDRangeParallelFor<TEST_EXECSPACE, int64_t>::
       test_parallel_for_5D_ThreadVectorMDRange<Left>(dims64);
@@ -2051,9 +2068,11 @@ TEST(TEST_CATEGORY, ThreadVectorMDRangeParallelFor) {
       test_parallel_for_5D_ThreadVectorMDRange<Right>(dims64);
 
   TestThreadVectorMDRangeParallelFor<
-      TEST_EXECSPACE>::test_parallel_for_6D_ThreadVectorMDRange<Left>(dims);
+      TEST_EXECSPACE>::test_parallel_for_6D_ThreadVectorMDRange<Left>(dims,
+                                                                      lowers);
   TestThreadVectorMDRangeParallelFor<
-      TEST_EXECSPACE>::test_parallel_for_6D_ThreadVectorMDRange<Right>(dims);
+      TEST_EXECSPACE>::test_parallel_for_6D_ThreadVectorMDRange<Right>(dims,
+                                                                       lowers);
 
 // FIXME_NEXTSILICON: projection failure in 1.3.0-120
 #ifdef KOKKOS_ENABLE_NEXTSILICON
@@ -2090,9 +2109,9 @@ TEST(TEST_CATEGORY, TeamVectorMDRangeParallelFor) {
       TEST_EXECSPACE>::test_parallel_for_3D_TeamVectorMDRange<Right>(dims);
 
   TestTeamVectorMDRangeParallelFor<TEST_EXECSPACE, int64_t>::
-      test_parallel_for_4D_TeamVectorMDRange<Left>(dims64);
+      test_parallel_for_4D_TeamVectorMDRange<Left>(dims64, lowers64);
   TestTeamVectorMDRangeParallelFor<TEST_EXECSPACE, int64_t>::
-      test_parallel_for_4D_TeamVectorMDRange<Right>(dims64);
+      test_parallel_for_4D_TeamVectorMDRange<Right>(dims64, lowers64);
 
   TestTeamVectorMDRangeParallelFor<TEST_EXECSPACE, int64_t>::
       test_parallel_for_5D_TeamVectorMDRange<Left>(dims64);
@@ -2100,9 +2119,11 @@ TEST(TEST_CATEGORY, TeamVectorMDRangeParallelFor) {
       test_parallel_for_5D_TeamVectorMDRange<Right>(dims64);
 
   TestTeamVectorMDRangeParallelFor<
-      TEST_EXECSPACE>::test_parallel_for_6D_TeamVectorMDRange<Left>(dims);
+      TEST_EXECSPACE>::test_parallel_for_6D_TeamVectorMDRange<Left>(dims,
+                                                                    lowers);
   TestTeamVectorMDRangeParallelFor<
-      TEST_EXECSPACE>::test_parallel_for_6D_TeamVectorMDRange<Right>(dims);
+      TEST_EXECSPACE>::test_parallel_for_6D_TeamVectorMDRange<Right>(dims,
+                                                                     lowers);
   // FIXME_NEXTSILICON: projection failure in 1.3.0-120
 #ifdef KOKKOS_ENABLE_NEXTSILICON
   if (!std::is_same_v<TEST_EXECSPACE, Kokkos::Experimental::NextSilicon>) {
@@ -2143,9 +2164,9 @@ TEST(TEST_CATEGORY, TeamThreadMDRangeParallelReduce) {
       test_parallel_reduce_for_3D_TeamThreadMDRange<Right>(dims);
 
   TestTeamThreadMDRangeParallelReduce<TEST_EXECSPACE, int64_t>::
-      test_parallel_reduce_for_4D_TeamThreadMDRange<Left>(dims64);
+      test_parallel_reduce_for_4D_TeamThreadMDRange<Left>(dims64, lowers64);
   TestTeamThreadMDRangeParallelReduce<TEST_EXECSPACE, int64_t>::
-      test_parallel_reduce_for_4D_TeamThreadMDRange<Right>(dims64);
+      test_parallel_reduce_for_4D_TeamThreadMDRange<Right>(dims64, lowers64);
 
   TestTeamThreadMDRangeParallelReduce<TEST_EXECSPACE, int64_t>::
       test_parallel_reduce_for_5D_TeamThreadMDRange<Left>(dims64);
@@ -2153,9 +2174,9 @@ TEST(TEST_CATEGORY, TeamThreadMDRangeParallelReduce) {
       test_parallel_reduce_for_5D_TeamThreadMDRange<Right>(dims64);
 
   TestTeamThreadMDRangeParallelReduce<TEST_EXECSPACE>::
-      test_parallel_reduce_for_6D_TeamThreadMDRange<Left>(dims);
+      test_parallel_reduce_for_6D_TeamThreadMDRange<Left>(dims, lowers);
   TestTeamThreadMDRangeParallelReduce<TEST_EXECSPACE>::
-      test_parallel_reduce_for_6D_TeamThreadMDRange<Right>(dims);
+      test_parallel_reduce_for_6D_TeamThreadMDRange<Right>(dims, lowers);
 
   // FIXME_NEXTSILICON: projection failure in 1.3.0-120
 #ifdef KOKKOS_ENABLE_NEXTSILICON
@@ -2194,9 +2215,9 @@ TEST(TEST_CATEGORY, ThreadVectorMDRangeParallelReduce) {
 #endif
 
   TestThreadVectorMDRangeParallelReduce<TEST_EXECSPACE, int64_t>::
-      test_parallel_reduce_for_4D_ThreadVectorMDRange<Left>(dims64);
+      test_parallel_reduce_for_4D_ThreadVectorMDRange<Left>(dims64, lowers64);
   TestThreadVectorMDRangeParallelReduce<TEST_EXECSPACE, int64_t>::
-      test_parallel_reduce_for_4D_ThreadVectorMDRange<Right>(dims64);
+      test_parallel_reduce_for_4D_ThreadVectorMDRange<Right>(dims64, lowers64);
 
   TestThreadVectorMDRangeParallelReduce<TEST_EXECSPACE, int64_t>::
       test_parallel_reduce_for_5D_ThreadVectorMDRange<Left>(dims64);
@@ -2204,9 +2225,9 @@ TEST(TEST_CATEGORY, ThreadVectorMDRangeParallelReduce) {
       test_parallel_reduce_for_5D_ThreadVectorMDRange<Right>(dims64);
 
   TestThreadVectorMDRangeParallelReduce<TEST_EXECSPACE>::
-      test_parallel_reduce_for_6D_ThreadVectorMDRange<Left>(dims);
+      test_parallel_reduce_for_6D_ThreadVectorMDRange<Left>(dims, lowers);
   TestThreadVectorMDRangeParallelReduce<TEST_EXECSPACE>::
-      test_parallel_reduce_for_6D_ThreadVectorMDRange<Right>(dims);
+      test_parallel_reduce_for_6D_ThreadVectorMDRange<Right>(dims, lowers);
 
   // FIXME_NEXTSILICON: projection failure in 1.3.0-120
 #ifdef KOKKOS_ENABLE_NEXTSILICON
@@ -2245,9 +2266,9 @@ TEST(TEST_CATEGORY, TeamVectorMDRangeParallelReduce) {
 #endif
 
   TestTeamVectorMDRangeParallelReduce<TEST_EXECSPACE, int64_t>::
-      test_parallel_reduce_for_4D_TeamVectorMDRange<Left>(dims64);
+      test_parallel_reduce_for_4D_TeamVectorMDRange<Left>(dims64, lowers64);
   TestTeamVectorMDRangeParallelReduce<TEST_EXECSPACE, int64_t>::
-      test_parallel_reduce_for_4D_TeamVectorMDRange<Right>(dims64);
+      test_parallel_reduce_for_4D_TeamVectorMDRange<Right>(dims64, lowers64);
 
   TestTeamVectorMDRangeParallelReduce<TEST_EXECSPACE, int64_t>::
       test_parallel_reduce_for_5D_TeamVectorMDRange<Left>(dims64);
@@ -2255,9 +2276,9 @@ TEST(TEST_CATEGORY, TeamVectorMDRangeParallelReduce) {
       test_parallel_reduce_for_5D_TeamVectorMDRange<Right>(dims64);
 
   TestTeamVectorMDRangeParallelReduce<TEST_EXECSPACE>::
-      test_parallel_reduce_for_6D_TeamVectorMDRange<Left>(dims);
+      test_parallel_reduce_for_6D_TeamVectorMDRange<Left>(dims, lowers);
   TestTeamVectorMDRangeParallelReduce<TEST_EXECSPACE>::
-      test_parallel_reduce_for_6D_TeamVectorMDRange<Right>(dims);
+      test_parallel_reduce_for_6D_TeamVectorMDRange<Right>(dims, lowers);
 
   // FIXME_NEXTSILICON: projection failure in 1.3.0-120
 #ifdef KOKKOS_ENABLE_NEXTSILICON
