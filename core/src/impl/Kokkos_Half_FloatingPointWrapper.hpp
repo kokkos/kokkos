@@ -23,12 +23,12 @@
 #endif
 
 // FIXME_CUDA ptxas segfaults on bf16 abs/neg of constant-memory operands with
-// Clang 22 in relocatable device code mode for sm_80, sm_86, sm_87 and sm_90.
+// Clang 22 in relocatable device code mode for sm_80, sm_86, sm_87 and sm_89.
 #if defined(KOKKOS_ENABLE_CUDA) && defined(KOKKOS_COMPILER_CLANG) &&           \
     (KOKKOS_COMPILER_CLANG >= 2200) && (KOKKOS_COMPILER_CLANG < 2300) &&       \
     defined(KOKKOS_ENABLE_CUDA_RELOCATABLE_DEVICE_CODE) &&                     \
     (KOKKOS_IMPL_ARCH_NVIDIA_GPU == 80 || KOKKOS_IMPL_ARCH_NVIDIA_GPU == 86 || \
-     KOKKOS_IMPL_ARCH_NVIDIA_GPU == 87 || KOKKOS_IMPL_ARCH_NVIDIA_GPU == 90)
+     KOKKOS_IMPL_ARCH_NVIDIA_GPU == 87 || KOKKOS_IMPL_ARCH_NVIDIA_GPU == 89)
 #define KOKKOS_IMPL_CUDA_CLANG22_RDC_BF16_WORKAROUND
 #endif
 
