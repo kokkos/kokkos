@@ -13,18 +13,23 @@ jobs:
   desul-version-check:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v7.0.1
-    - run: echo "ref=$(cat tpls/desul-hash.txt)" >> $GITHUB_ENV
-    - uses: actions/checkout@v7.0.1
+    - name: Get Kokkos PR
+      uses: actions/checkout@v7.0.1
+      run: echo "ref=$(cat tpls/desul-hash.txt)" >> $GITHUB_ENV
+    - name: Get upstream desul @ stored hash
+      uses: actions/checkout@v7.0.1
       with:
         repository: desul/desul
         ref: ${{ env.ref }}
         path: desul-atomics
-    - run: |
+    - name: Remove files we don't ship in Kokkos
+      run: |
         rm tpls/desul/include/desul/.clang-format
         rm -r desul-atomics/atomics/performance_tests
         rm -r desul-atomics/atomics/unit_tests
         rm desul-atomics/atomics/CMakeLists.txt
         rm desul-atomics/atomics/desul_atomicsConfig.cmake.in
         rm desul-atomics/atomics/src/common.cpp
+    - name: Check if diff is empty
+      run: |
         diff --unified=3 --recursive tpls/desul desul-atomics/atomics
