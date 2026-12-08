@@ -461,9 +461,7 @@ void cuda_prefetch_pointer(cudaStream_t stream, const void *ptr, size_t bytes,
       default_instance.cuda_device_prop().concurrentManagedAccess) {
     const int dstDevice = default_instance.cuda_device();
 #if CUDART_VERSION >= 13000
-    cudaMemLocation loc = {};
-    loc.type            = cudaMemLocationTypeDevice;
-    loc.id              = dstDevice;
+    cudaMemLocation loc = {.type = cudaMemLocationTypeDevice, .id = dstDevice};
     KOKKOS_IMPL_CUDA_SAFE_CALL(
         (cudaMemPrefetchAsync(ptr, bytes, loc, /*flags=*/0, stream)));
 #else
