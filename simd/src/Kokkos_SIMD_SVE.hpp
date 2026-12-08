@@ -3265,8 +3265,8 @@ condition(
 }
 #endif
 
-// The half-size int32_t simd type only exists for 128 and 256-bit vectors and
-// is deprecated: it is only provided when deprecated code is enabled.
+// The half-size int32_t simd type only exists for 128 and 256-bit SVE since it
+// uses NEON vectors
 #if defined(KOKKOS_ENABLE_DEPRECATED_CODE_5) && SVE_DOUBLES_IN_VECTOR < 8
 #define KOKKOS_IMPL_SVE_HALF_SIZE_INT32
 #endif
@@ -3287,7 +3287,8 @@ condition(
 //           std::int32_t, simd_abi::neon_fixed_size<SVE_DOUBLES_IN_VECTOR>> {};
 
 template <>
-class basic_simd<std::int32_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>
+class KOKKOS_DEPRECATED
+    basic_simd<std::int32_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>
     : public Experimental::basic_simd<
           std::int32_t, simd_abi::neon_fixed_size<SVE_DOUBLES_IN_VECTOR>> {
   using base_type = Experimental::basic_simd<
@@ -3405,6 +3406,7 @@ basic_simd<std::uint64_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>::
 namespace Experimental {
 
 #ifdef KOKKOS_IMPL_SVE_HALF_SIZE_INT32
+KOKKOS_IMPL_DISABLE_DEPRECATED_WARNINGS_PUSH()
 template <typename SimdType, typename... Flags>
   requires std::same_as<typename SimdType::abi_type,
                         simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>
@@ -3415,6 +3417,7 @@ KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
   return basic_simd<std::int32_t,
                     simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>(ptr, flag);
 }
+KOKKOS_IMPL_DISABLE_DEPRECATED_WARNINGS_POP()
 #endif  // KOKKOS_IMPL_SVE_HALF_SIZE_INT32
 
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
@@ -3504,6 +3507,7 @@ basic_simd<std::uint64_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>::
     : m_value(svreinterpret_u64_s64(static_cast<vls_int64_t>(other))) {}
 
 #ifdef KOKKOS_IMPL_SVE_HALF_SIZE_INT32
+KOKKOS_IMPL_DISABLE_DEPRECATED_WARNINGS_PUSH()
 // FIXME should be converted to use sve mask
 template <typename... Flags>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
@@ -3643,6 +3647,7 @@ condition(
       [=](Impl::simd_size_t i) { return a[i] ? b[i] : c[i]; });
 }
 #endif
+KOKKOS_IMPL_DISABLE_DEPRECATED_WARNINGS_POP()
 #endif  // KOKKOS_IMPL_SVE_HALF_SIZE_INT32
 #undef KOKKOS_IMPL_SVE_HALF_SIZE_INT32
 
