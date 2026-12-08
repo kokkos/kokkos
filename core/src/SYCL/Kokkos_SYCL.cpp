@@ -93,6 +93,11 @@ void SYCL::print_configuration(std::ostream& os, bool verbose) const {
 #else
   os << "macro  SYCL_EXT_ONEAPI_DEVICE_GLOBAL : undefined\n";
 #endif
+#ifdef SYCL_EXT_ONEAPI_FREE_FUNCTION_QUERIES
+  os << "macro  SYCL_EXT_ONEAPI_FREE_FUNCTION_QUERIES : defined\n";
+#else
+  os << "macro  SYCL_EXT_ONEAPI_FREE_FUNCTION_QUERIES : undefined\n";
+#endif
 #ifdef KOKKOS_IMPL_SYCL_USE_IN_ORDER_QUEUES
   os << "macro  KOKKOS_IMPL_SYCL_USE_IN_ORDER_QUEUES : defined\n";
 #else
