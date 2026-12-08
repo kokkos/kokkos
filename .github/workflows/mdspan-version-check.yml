@@ -15,6 +15,7 @@ jobs:
     steps:
     - name: Get Kokkos PR
       uses: actions/checkout@v7.0.1
+    - name: Extract mdspan hash
       run: echo "ref=$(cat tpls/mdspan-hash.txt)" >> $GITHUB_ENV
     - name: Get upstream mdspan @ stored hash
       uses: actions/checkout@v7.0.1

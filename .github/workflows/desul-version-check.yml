@@ -15,6 +15,7 @@ jobs:
     steps:
     - name: Get Kokkos PR
       uses: actions/checkout@v7.0.1
+    - name: Extract Desul hash
       run: echo "ref=$(cat tpls/desul-hash.txt)" >> $GITHUB_ENV
     - name: Get upstream desul @ stored hash
       uses: actions/checkout@v7.0.1
