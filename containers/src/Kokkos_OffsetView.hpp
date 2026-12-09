@@ -346,14 +346,19 @@ class OffsetView : public View<DataType, Properties...> {
   KOKKOS_FUNCTION static constexpr const char* unmanaged_label() {
     return "UNMANAGED";
   }
+
   template <typename... P>
-  static const std::string label_from_view_ctor_prop(
+  static const char* label_from_view_ctor_prop(
       const Kokkos::Impl::ViewCtorProp<P...>& arg_prop) {
-    return Kokkos::Impl::ViewCtorProp<P...>::has_pointer
-               ? unmanaged_label()
-               : Kokkos::Impl::get_property<Kokkos::Impl::LabelTag>(
-                     Kokkos::Impl::with_properties_if_unset(arg_prop,
-                                                            std::string{}));
+    using view_prop = Kokkos::Impl::ViewCtorProp<P...>;
+    if constexpr (view_prop::has_pointer) {
+      return unmanaged_label();
+    } else if constexpr (view_prop::has_label) {
+      return Kokkos::Impl::get_property<Kokkos::Impl::LabelTag>(arg_prop)
+          .c_str();
+    } else {
+      return "";
+    }
   }
 
   // Copies a fixed-size index range into begins_type. Host-only, since the
@@ -525,9 +530,9 @@ class OffsetView : public View<DataType, Properties...> {
     requires(!Kokkos::Impl::ViewCtorProp<P...>::has_pointer)
   OffsetView(begins_ends_tag, const Kokkos::Impl::ViewCtorProp<P...>& arg_prop,
              const B& begins_, const E& ends_)
-      : base_t(arg_prop, compute_layout_from_begins_ends(
-                             begins_, ends_,
-                             label_from_view_ctor_prop(arg_prop).c_str())) {
+      : base_t(arg_prop,
+               compute_layout_from_begins_ends(
+                   begins_, ends_, label_from_view_ctor_prop(arg_prop))) {
     for (size_t i = 0; i < m_begins.size(); ++i) m_begins[i] = at(begins_, i);
   }
 
@@ -733,10 +738,9 @@ class OffsetView : public View<DataType, Properties...> {
       const std::pair<int64_t, int64_t> range7 = invalid_range())
       : OffsetView(
             begins_ends_tag{}, arg_prop,
-            deprecated_ranges_to_begins(
-                {range0, range1, range2, range3, range4, range5, range6,
-                 range7},
-                label_from_view_ctor_prop(arg_prop).c_str()),
+            deprecated_ranges_to_begins({range0, range1, range2, range3, range4,
+                                         range5, range6, range7},
+                                        label_from_view_ctor_prop(arg_prop)),
             deprecated_ranges_to_ends({range0, range1, range2, range3, range4,
                                        range5, range6, range7})) {
     static_assert(
@@ -755,8 +759,7 @@ class OffsetView : public View<DataType, Properties...> {
       const index_list_type begins)
       : base_t(arg_prop, arg_layout) {
     KOKKOS_IF_ON_HOST(
-        (runtime_check_begins(begins,
-                              label_from_view_ctor_prop(arg_prop).c_str());))
+        (runtime_check_begins(begins, label_from_view_ctor_prop(arg_prop));))
     KOKKOS_IF_ON_DEVICE((runtime_check_begins(begins, "");))
     for (size_t i = 0; i < begins.size(); ++i) {
       m_begins[i] = begins.begin()[i];
