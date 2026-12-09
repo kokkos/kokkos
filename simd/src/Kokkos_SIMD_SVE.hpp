@@ -6,6 +6,7 @@
 
 #include <functional>
 #include <type_traits>
+#include <utility>
 
 #include <Kokkos_SIMD_Common.hpp>
 #include <Kokkos_SIMD_NEON.hpp>
@@ -88,6 +89,108 @@ namespace Impl {
 template <class Derived, int Bits>
 class sve_mask;
 
+template <class T, class Abi>
+struct sve_generator_ops;
+
+#define KOKKOS_IMPL_SVE_GENERATOR_OPS_2(VECTOR, VALUE, DUPQ, ZIP1)            \
+  template <>                                                                 \
+  struct sve_generator_ops<VALUE,                                             \
+                           simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>> { \
+    using vector_type                            = VECTOR;                    \
+    using value_type                             = VALUE;                     \
+    static constexpr simd_size_t values_per_quad = 2;                         \
+    KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION static vector_type dupq(            \
+        value_type a, value_type b) {                                         \
+      return DUPQ(a, b);                                                      \
+    }                                                                         \
+    KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION static vector_type zip1(            \
+        vector_type a, vector_type b) {                                       \
+      return ZIP1(a, b);                                                      \
+    }                                                                         \
+  }
+
+#define KOKKOS_IMPL_SVE_GENERATOR_OPS_4(VECTOR, VALUE, DUPQ, ZIP1)          \
+  template <>                                                               \
+  struct sve_generator_ops<VALUE,                                           \
+                           simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>> { \
+    using vector_type                            = VECTOR;                  \
+    using value_type                             = VALUE;                   \
+    static constexpr simd_size_t values_per_quad = 4;                       \
+    KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION static vector_type dupq(          \
+        value_type a, value_type b, value_type c, value_type d) {           \
+      return DUPQ(a, b, c, d);                                              \
+    }                                                                       \
+    KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION static vector_type zip1(          \
+        vector_type a, vector_type b) {                                     \
+      return ZIP1(a, b);                                                    \
+    }                                                                       \
+  }
+
+KOKKOS_IMPL_SVE_GENERATOR_OPS_4(vls_int32_t, std::int32_t, svdupq_s32,
+                                svzip1_s32);
+KOKKOS_IMPL_SVE_GENERATOR_OPS_4(vls_uint32_t, std::uint32_t, svdupq_u32,
+                                svzip1_u32);
+KOKKOS_IMPL_SVE_GENERATOR_OPS_4(vls_float32_t, float, svdupq_f32, svzip1_f32);
+KOKKOS_IMPL_SVE_GENERATOR_OPS_2(vls_int64_t, std::int64_t, svdupq_s64,
+                                svzip1_s64);
+KOKKOS_IMPL_SVE_GENERATOR_OPS_2(vls_uint64_t, std::uint64_t, svdupq_u64,
+                                svzip1_u64);
+KOKKOS_IMPL_SVE_GENERATOR_OPS_2(vls_float64_t, double, svdupq_f64, svzip1_f64);
+KOKKOS_IMPL_SVE_GENERATOR_OPS_4(vls_bool_t, bool, svdupq_b32, svzip1_b32);
+KOKKOS_IMPL_SVE_GENERATOR_OPS_2(vls_bool_t, bool, svdupq_b64, svzip1_b64);
+#undef KOKKOS_IMPL_SVE_GENERATOR_OPS_2
+#undef KOKKOS_IMPL_SVE_GENERATOR_OPS_4
+
+// Generator constructors build a vector whose lane i is gen(i). SVE cannot
+// build a vector from N scalars: svdupq only fills one 128-bit quad and
+// replicates it over the whole vector.
+// We split the lanes in n = SVE_QUADS_IN_VECTOR groups, the i'th group
+// containing lanes whose index modulo n equals i. We get n vectors by doing one
+// svdupq per group. The n vectors are then merged pairwise with svzip1 (which
+// interleaves the low halves of its inputs). We repeat this step until we get a
+// single vector.
+//
+// For example, the operation on a SVE 512-bit vector of 64-bit elements will
+// look like this:
+//
+//         (0,4)        (2,6)          (1,5)        (3,7)
+// dup       |            |              |            |
+//      [0, 4, ...]  [2, 6, ...]    [1, 5, ...]  [3, 7, ...]
+// zip          \         |              |         /
+//             [0, 2, 4, 6, ...]    [1, 3, 5, 7, ...]
+// zip                          \   /
+//                     [0, 1, 2, 3, 4, 5, 6, 7]
+template <class Ops, simd_size_t Offset, class G, simd_size_t... K>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr typename Ops::vector_type
+sve_generate_dupq(G& gen, std::integer_sequence<simd_size_t, K...>) noexcept {
+  return Ops::dupq(static_cast<typename Ops::value_type>(
+      gen(std::integral_constant<simd_size_t,
+                                 Offset + K * SVE_QUADS_IN_VECTOR>()))...);
+}
+
+template <class Ops, simd_size_t Offset, simd_size_t Stride, class G>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr typename Ops::vector_type
+sve_generate_zip1_dupq(G& gen) noexcept {
+  if constexpr (Stride == SVE_QUADS_IN_VECTOR) {
+    return sve_generate_dupq<Ops, Offset>(
+        gen, std::make_integer_sequence<simd_size_t, Ops::values_per_quad>());
+  } else {
+    // two statements: the lower half is always generated first
+    typename Ops::vector_type const lo =
+        sve_generate_zip1_dupq<Ops, Offset, 2 * Stride>(gen);
+    typename Ops::vector_type const hi =
+        sve_generate_zip1_dupq<Ops, Offset + Stride, 2 * Stride>(gen);
+    return Ops::zip1(lo, hi);
+  }
+}
+
+template <class T, class Abi, class G>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr
+    typename sve_generator_ops<T, Abi>::vector_type
+    sve_generate(G&& gen) noexcept {
+  return sve_generate_zip1_dupq<sve_generator_ops<T, Abi>, 0, 1>(gen);
+}
+
 template <int nbits>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION static vls_bool_t get_pred(
     simd_size_t lane) noexcept {
@@ -127,40 +230,8 @@ class sve_mask<Derived, 64> {
         G, value_type, std::integral_constant<simd_size_t, 0>>
   // NOLINTNEXTLINE(bugprone-forwarding-reference-overload)
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit sve_mask(
-      G&& gen) noexcept {
-    // https://dougallj.github.io/asil/doc/zip1_p_pp_64.html
-#if SVE_DOUBLES_IN_VECTOR == 2
-    m_value = svdupq_b64(
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 0>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 1>())));
-#elif SVE_DOUBLES_IN_VECTOR == 4
-    vls_bool_t b02 = svdupq_b64(
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 0>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 2>())));
-    vls_bool_t b13 = svdupq_b64(
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 1>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 3>())));
-    m_value          = svzip1_b64(b02, b13);
-#elif SVE_DOUBLES_IN_VECTOR == 8
-    vls_bool_t b04 = svdupq_b64(
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 0>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 4>())));
-    vls_bool_t b26 = svdupq_b64(
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 2>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 6>())));
-    vls_bool_t b15 = svdupq_b64(
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 1>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 5>())));
-    vls_bool_t b37 = svdupq_b64(
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 3>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 7>())));
-    vls_bool_t b0246 = svzip1_b64(b04, b26);
-    vls_bool_t b1357 = svzip1_b64(b15, b37);
-    m_value          = svzip1_b64(b0246, b1357);
-#else
-#error "Not implemented: SVE_DOUBLES_IN_VECTOR > 8"
-#endif
-  }
+      G&& gen) noexcept
+      : m_value(sve_generate<value_type, abi_type>(gen)) {}
   template <class U>
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION sve_mask(
       sve_mask<U, 64> const& other) noexcept
@@ -249,54 +320,8 @@ class sve_mask<Derived, 32> {
         G, value_type, std::integral_constant<simd_size_t, 0>>
   // NOLINTNEXTLINE(bugprone-forwarding-reference-overload)
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit sve_mask(
-      G&& gen) noexcept {
-    // https://dougallj.github.io/asil/doc/zip1_p_pp_32.html
-#if SVE_WORDS_IN_VECTOR == 4
-    m_value = svdupq_b32(
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 0>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 1>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 2>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 3>())));
-#elif SVE_WORDS_IN_VECTOR == 8
-    vls_bool_t b0246 = svdupq_b32(
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 0>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 2>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 4>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 6>())));
-    vls_bool_t b1357 = svdupq_b32(
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 1>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 3>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 5>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 7>())));
-    m_value = svzip1_b32(b0246, b1357);
-#elif SVE_WORDS_IN_VECTOR == 16
-    vls_bool_t b048c = svdupq_b32(
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 0>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 4>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 8>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 12>())));
-    vls_bool_t b26ae = svdupq_b32(
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 2>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 6>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 10>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 14>())));
-    vls_bool_t b159d = svdupq_b32(
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 1>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 5>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 9>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 13>())));
-    vls_bool_t b37bf = svdupq_b32(
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 3>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 7>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 11>())),
-        static_cast<bool>(gen(std::integral_constant<simd_size_t, 15>())));
-    vls_bool_t b02468ace = svzip1_b32(b048c, b26ae);
-    vls_bool_t b13579bdf = svzip1_b32(b159d, b37bf);
-    m_value              = svzip1_b32(b02468ace, b13579bdf);
-#else
-#error "Not implemented: SVE_WORDS_IN_VECTOR > 16"
-#endif
-  }
+      G&& gen) noexcept
+      : m_value(sve_generate<value_type, abi_type>(gen)) {}
   template <class U>
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION sve_mask(
       sve_mask<U, 32> const& other) noexcept
@@ -450,53 +475,8 @@ class basic_simd<double, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>> {
         G, value_type, std::integral_constant<Impl::simd_size_t, 0>>
   // NOLINTNEXTLINE(bugprone-forwarding-reference-overload)
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
-      G&& gen) noexcept {
-#if SVE_DOUBLES_IN_VECTOR == 2
-    m_value =
-        svdupq_f64(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 0>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 1>())));
-#elif SVE_DOUBLES_IN_VECTOR == 4
-    implementation_type b02 =
-        svdupq_f64(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 0>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 2>())));
-    implementation_type b13 =
-        svdupq_f64(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 1>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 3>())));
-    m_value = svzip1_f64(b02, b13);
-#elif SVE_DOUBLES_IN_VECTOR == 8
-    implementation_type b04 =
-        svdupq_f64(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 0>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 4>())));
-    implementation_type b26 =
-        svdupq_f64(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 2>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 6>())));
-    implementation_type b15 =
-        svdupq_f64(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 1>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 5>())));
-    implementation_type b37 =
-        svdupq_f64(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 3>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 7>())));
-    implementation_type b0246 = svzip1_f64(b04, b26);
-    implementation_type b1357 = svzip1_f64(b15, b37);
-    m_value                   = svzip1_f64(b0246, b1357);
-#else
-#error "Not implemented: SVE_DOUBLES_IN_VECTOR > 8"
-#endif
-  }
+      G&& gen) noexcept
+      : m_value(Impl::sve_generate<value_type, abi_type>(gen)) {}
 
   template <typename... Flags>
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
@@ -873,81 +853,8 @@ class basic_simd<float, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>> {
         G, value_type, std::integral_constant<Impl::simd_size_t, 0>>
   // NOLINTNEXTLINE(bugprone-forwarding-reference-overload)
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
-      G&& gen) noexcept {
-#if SVE_WORDS_IN_VECTOR == 4
-    m_value =
-        svdupq_f32(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 0>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 1>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 2>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 3>())));
-#elif SVE_WORDS_IN_VECTOR == 8
-    implementation_type b0246 =
-        svdupq_f32(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 0>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 2>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 4>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 6>())));
-    implementation_type b1357 =
-        svdupq_f32(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 1>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 3>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 5>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 7>())));
-    m_value = svzip1_f32(b0246, b1357);
-#elif SVE_WORDS_IN_VECTOR == 16
-    implementation_type b048c =
-        svdupq_f32(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 0>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 4>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 8>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 12>())));
-    implementation_type b26ae =
-        svdupq_f32(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 2>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 6>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 10>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 14>())));
-    implementation_type b159d =
-        svdupq_f32(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 1>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 5>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 9>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 13>())));
-    implementation_type b37bf =
-        svdupq_f32(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 3>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 7>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 11>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 15>())));
-    implementation_type b02468ace = svzip1_f32(b048c, b26ae);
-    implementation_type b13579bdf = svzip1_f32(b159d, b37bf);
-    m_value                       = svzip1_f32(b02468ace, b13579bdf);
-#else
-#error "Not implemented: SVE_WORDS_IN_VECTOR > 16"
-#endif
-  }
+      G&& gen) noexcept
+      : m_value(Impl::sve_generate<value_type, abi_type>(gen)) {}
 
   template <typename... Flags>
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
@@ -1317,81 +1224,8 @@ class basic_simd<std::int32_t, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>> {
         G, value_type, std::integral_constant<Impl::simd_size_t, 0>>
   // NOLINTNEXTLINE(bugprone-forwarding-reference-overload)
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
-      G&& gen) noexcept {
-#if SVE_WORDS_IN_VECTOR == 4
-    m_value =
-        svdupq_s32(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 0>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 1>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 2>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 3>())));
-#elif SVE_WORDS_IN_VECTOR == 8
-    implementation_type b0246 =
-        svdupq_s32(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 0>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 2>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 4>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 6>())));
-    implementation_type b1357 =
-        svdupq_s32(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 1>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 3>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 5>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 7>())));
-    m_value = svzip1_s32(b0246, b1357);
-#elif SVE_WORDS_IN_VECTOR == 16
-    implementation_type b048c =
-        svdupq_s32(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 0>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 4>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 8>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 12>())));
-    implementation_type b26ae =
-        svdupq_s32(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 2>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 6>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 10>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 14>())));
-    implementation_type b159d =
-        svdupq_s32(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 1>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 5>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 9>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 13>())));
-    implementation_type b37bf =
-        svdupq_s32(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 3>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 7>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 11>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 15>())));
-    implementation_type b02468ace = svzip1_s32(b048c, b26ae);
-    implementation_type b13579bdf = svzip1_s32(b159d, b37bf);
-    m_value                       = svzip1_s32(b02468ace, b13579bdf);
-#else
-#error "Not implemented: SVE_WORDS_IN_VECTOR > 16"
-#endif
-  }
+      G&& gen) noexcept
+      : m_value(Impl::sve_generate<value_type, abi_type>(gen)) {}
 
   template <typename... Flags>
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
@@ -1825,81 +1659,8 @@ class basic_simd<std::uint32_t, simd_abi::sve_fixed_size<SVE_WORDS_IN_VECTOR>> {
         G, value_type, std::integral_constant<Impl::simd_size_t, 0>>
   // NOLINTNEXTLINE(bugprone-forwarding-reference-overload)
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
-      G&& gen) noexcept {
-#if SVE_WORDS_IN_VECTOR == 4
-    m_value =
-        svdupq_u32(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 0>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 1>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 2>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 3>())));
-#elif SVE_WORDS_IN_VECTOR == 8
-    implementation_type b0246 =
-        svdupq_u32(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 0>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 2>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 4>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 6>())));
-    implementation_type b1357 =
-        svdupq_u32(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 1>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 3>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 5>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 7>())));
-    m_value = svzip1_u32(b0246, b1357);
-#elif SVE_WORDS_IN_VECTOR == 16
-    implementation_type b048c =
-        svdupq_u32(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 0>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 4>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 8>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 12>())));
-    implementation_type b26ae =
-        svdupq_u32(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 2>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 6>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 10>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 14>())));
-    implementation_type b159d =
-        svdupq_u32(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 1>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 5>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 9>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 13>())));
-    implementation_type b37bf =
-        svdupq_u32(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 3>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 7>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 11>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 15>())));
-    implementation_type b02468ace = svzip1_u32(b048c, b26ae);
-    implementation_type b13579bdf = svzip1_u32(b159d, b37bf);
-    m_value                       = svzip1_u32(b02468ace, b13579bdf);
-#else
-#error "Not implemented: SVE_WORDS_IN_VECTOR > 16"
-#endif
-  }
+      G&& gen) noexcept
+      : m_value(Impl::sve_generate<value_type, abi_type>(gen)) {}
 
   template <typename... Flags>
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
@@ -2324,53 +2085,8 @@ class basic_simd<std::int64_t,
         G, value_type, std::integral_constant<Impl::simd_size_t, 0>>
   // NOLINTNEXTLINE(bugprone-forwarding-reference-overload)
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
-      G&& gen) noexcept {
-#if SVE_DOUBLES_IN_VECTOR == 2
-    m_value =
-        svdupq_s64(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 0>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 1>())));
-#elif SVE_DOUBLES_IN_VECTOR == 4
-    implementation_type b02 =
-        svdupq_s64(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 0>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 2>())));
-    implementation_type b13 =
-        svdupq_s64(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 1>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 3>())));
-    m_value = svzip1_s64(b02, b13);
-#elif SVE_DOUBLES_IN_VECTOR == 8
-    implementation_type b04 =
-        svdupq_s64(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 0>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 4>())));
-    implementation_type b26 =
-        svdupq_s64(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 2>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 6>())));
-    implementation_type b15 =
-        svdupq_s64(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 1>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 5>())));
-    implementation_type b37 =
-        svdupq_s64(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 3>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 7>())));
-    implementation_type b0246 = svzip1_s64(b04, b26);
-    implementation_type b1357 = svzip1_s64(b15, b37);
-    m_value                   = svzip1_s64(b0246, b1357);
-#else
-#error "Not implemented: SVE_DOUBLES_IN_VECTOR > 8"
-#endif
-  }
+      G&& gen) noexcept
+      : m_value(Impl::sve_generate<value_type, abi_type>(gen)) {}
 
   template <typename... Flags>
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
@@ -2817,53 +2533,8 @@ class basic_simd<std::uint64_t,
         G, value_type, std::integral_constant<Impl::simd_size_t, 0>>
   // NOLINTNEXTLINE(bugprone-forwarding-reference-overload)
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
-      G&& gen) noexcept {
-#if SVE_DOUBLES_IN_VECTOR == 2
-    m_value =
-        svdupq_u64(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 0>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 1>())));
-#elif SVE_DOUBLES_IN_VECTOR == 4
-    implementation_type b02 =
-        svdupq_u64(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 0>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 2>())));
-    implementation_type b13 =
-        svdupq_u64(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 1>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 3>())));
-    m_value = svzip1_u64(b02, b13);
-#elif SVE_DOUBLES_IN_VECTOR == 8
-    implementation_type b04 =
-        svdupq_u64(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 0>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 4>())));
-    implementation_type b26 =
-        svdupq_u64(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 2>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 6>())));
-    implementation_type b15 =
-        svdupq_u64(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 1>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 5>())));
-    implementation_type b37 =
-        svdupq_u64(static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 3>())),
-                   static_cast<value_type>(
-                       gen(std::integral_constant<Impl::simd_size_t, 7>())));
-    implementation_type b0246 = svzip1_u64(b04, b26);
-    implementation_type b1357 = svzip1_u64(b15, b37);
-    m_value                   = svzip1_u64(b0246, b1357);
-#else
-#error "Not implemented: SVE_DOUBLES_IN_VECTOR > 8"
-#endif
-  }
+      G&& gen) noexcept
+      : m_value(Impl::sve_generate<value_type, abi_type>(gen)) {}
 
   template <typename... Flags>
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
@@ -3265,156 +2936,9 @@ condition(
 }
 #endif
 
-#if SVE_DOUBLES_IN_VECTOR >= 8
-
-// TODO: We don't know, for the moment, how to implement a int32x8_t vector
-// on a 512-bit SVE arch. We must either implement it as always the low-half
-// of a SVE register, or a tuple of two Neon registers.
-#error "Not implemented: SVE_DOUBLES_IN_VECTOR >= 8, i.e. SVE-512bit"
-
-#else
-
-// Map simd type int32_t[SVE_DOUBLES_IN_VECTOR] on Neon:
-// - This half-size int32_t simd type is needed to describe index_type in
-//   gather/scatter operations, even for 64-bit data.
-// - SVE does not have half-size VL (unlike __m128i for __m256i). Hopefully,
-//   they can still be mapped on Neon. However, we have a drawback on SVE-512,
-//   where half-size vector = 256-bit, while Neon vector is only 128-bit.
-
-// template <>
-// class basic_simd_mask<std::int32_t,
-// simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>
-//     : public Experimental::basic_simd_mask<
-//           std::int32_t, simd_abi::neon_fixed_size<SVE_DOUBLES_IN_VECTOR>> {};
-
-template <>
-class basic_simd<std::int32_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>
-    : public Experimental::basic_simd<
-          std::int32_t, simd_abi::neon_fixed_size<SVE_DOUBLES_IN_VECTOR>> {
-  using base_type = Experimental::basic_simd<
-      std::int32_t, simd_abi::neon_fixed_size<SVE_DOUBLES_IN_VECTOR>>;
-  using base_abi_type = base_type::abi_type;
-
- protected:
-#if SVE_DOUBLES_IN_VECTOR == 2
-  using implementation_type = int32x2_t;
-#elif SVE_DOUBLES_IN_VECTOR == 4
-  using implementation_type = int32x4_t;
-#endif
-
- public:
-  using abi_type = simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>;
-
-  static constexpr std::integral_constant<Impl::simd_size_t,
-                                          SVE_DOUBLES_IN_VECTOR>
-      size{};
-
-  KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd() noexcept = default;
-
-  template <class U>
-    requires std::convertible_to<U, value_type>
-  // NOLINTNEXTLINE(bugprone-forwarding-reference-overload)
-  KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd(U&& value) noexcept
-      : base_type(value) {}
-
-  KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
-      implementation_type const& value_in) noexcept
-      : base_type(value_in) {}
-
-  template <class G>
-    requires Impl::InvocableWithReturnType<
-        G, value_type, std::integral_constant<Impl::simd_size_t, 0>>
-  // NOLINTNEXTLINE(bugprone-forwarding-reference-overload)
-  KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
-      G&& gen) noexcept
-      : base_type(gen) {}
-
-  template <typename... Flags>
-  KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
-      value_type const* ptr, simd_flags<Flags...> flags = {}) noexcept
-      : base_type(ptr, flags) {}
-
-  template <typename... Flags>
-  KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
-      const value_type* ptr, mask_type const& mask,
-      simd_flags<Flags...> flags = {}) noexcept
-      : base_type(ptr, mask, flags) {}
-
-  KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION explicit basic_simd(
-      basic_simd<std::uint64_t, abi_type> const& other) noexcept
-      : base_type(
-#if SVE_DOUBLES_IN_VECTOR == 2
-            basic_simd<std::uint64_t,
-                       simd_abi::neon_fixed_size<SVE_DOUBLES_IN_VECTOR>>(
-                svget_neonq_u64(static_cast<vls_uint64_t>(other)))
-#elif SVE_DOUBLES_IN_VECTOR == 4
-            svget_neonq_s32(svuzp1_s32(
-#ifdef __ARM_FEATURE_SVE2
-                svqxtnb_s64(svreinterpret_s64((
-                    to_sve_vla<std::uint64_t>)static_cast<vls_uint64_t>(other)))
-#else
-                // [SVE1] FIXME: Implement proper clamp here (same as SVE2
-                // svqxtnb_s64()), instead of savagely truncating and packing
-                // 32-bit elements with unzip1.
-                svreinterpret_s32(
-                    (to_sve_vla<std::uint64_t>)static_cast<vls_uint64_t>(other))
-#endif  // __ARM_FEATURE_SVE2
-                    ,
-                svundef_s32()))
-#endif
-        ) {
-  }
-
-  KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION svint64_t to_s64() const noexcept {
-    // - Duplicate half-size 32-bit index vector into a full-size 32-bit one,
-    //   then sign-extend the low-half to int64_t[SVE_DOUBLES_IN_VECTOR]:
-    //                            int32_t[SVE_DOUBLES_IN_VECTOR]
-    // =======(duplicate)=======> int32_t[SVE_WORDS_IN_VECTOR  ]
-    // =(sign-extend(low-half))=> int64_t[SVE_DOUBLES_IN_VECTOR]
-#if SVE_DOUBLES_IN_VECTOR == 2
-    svint64_t dindex =
-        svdupq_s64(std::int64_t((*this)[0]), std::int64_t((*this)[1]));
-#elif SVE_DOUBLES_IN_VECTOR == 4
-    svint32_t sindex =
-        svdupq_s32(std::int32_t((*this)[0]), std::int32_t((*this)[1]),
-                   std::int32_t((*this)[2]), std::int32_t((*this)[3]));
-    svint64_t dindex = svunpklo_s64(sindex);
-#endif
-    return dindex;
-  }
-  KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION friend basic_simd impl_simd_select(
-      base_type::mask_type const& mask, basic_simd const& a,
-      basic_simd const& b) noexcept {
-    return basic_simd(static_cast<implementation_type>(
-        impl_simd_select(mask, static_cast<base_type const&>(a),
-                         static_cast<base_type const&>(b))));
-  }
-};
-
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-basic_simd<std::uint64_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>::
-    basic_simd(
-        basic_simd<std::int32_t,
-                   simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>> const&
-            other) noexcept
-    : m_value(svreinterpret_u64(other.to_s64())) {}
-
-#endif  // #if SVE_DOUBLES_IN_VECTOR >= 8
-
 }  // namespace Experimental
 
 namespace Experimental {
-
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<std::int32_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>
-    simd_unchecked_load(const std::int32_t* ptr,
-                        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::int32_t,
-                    simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>(ptr, flag);
-}
 
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
 basic_simd<double, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>::basic_simd(
@@ -3501,146 +3025,6 @@ basic_simd<std::uint64_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>::
                    simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>> const&
             other) noexcept
     : m_value(svreinterpret_u64_s64(static_cast<vls_int64_t>(other))) {}
-
-// FIXME should be converted to use sve mask
-template <typename... Flags>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<std::int32_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>
-    simd_unchecked_load(
-        const double* ptr,
-        basic_simd_mask<std::int32_t,
-                        simd_abi::neon_fixed_size<SVE_DOUBLES_IN_VECTOR>> const&
-            mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  basic_simd_mask<std::int32_t,
-                  simd_abi::neon_fixed_size<SVE_DOUBLES_IN_VECTOR>>
-      nmask([=](Impl::simd_size_t i) { return mask[i]; });
-  return basic_simd<std::int32_t,
-                    simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>(ptr, nmask,
-                                                                     flag);
-}
-
-// FIXME should be converted to use sve mask
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<std::int32_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>
-    simd_unchecked_load(
-        const std::int32_t* ptr,
-        basic_simd_mask<std::int32_t,
-                        simd_abi::neon_fixed_size<SVE_DOUBLES_IN_VECTOR>> const&
-            mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  basic_simd_mask<std::int32_t,
-                  simd_abi::neon_fixed_size<SVE_DOUBLES_IN_VECTOR>>
-      nmask([=](Impl::simd_size_t i) { return mask[i]; });
-  return basic_simd<std::int32_t,
-                    simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>(ptr, nmask,
-                                                                     flag);
-}
-
-// FIXME should be converted to use sve mask
-template <typename... Flags>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<std::int32_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>
-    simd_partial_load(
-        const std::int32_t* ptr,
-        basic_simd_mask<std::int32_t,
-                        simd_abi::neon_fixed_size<SVE_DOUBLES_IN_VECTOR>> const&
-            mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  basic_simd_mask<std::int32_t,
-                  simd_abi::neon_fixed_size<SVE_DOUBLES_IN_VECTOR>>
-      nmask([=](Impl::simd_size_t i) { return mask[i]; });
-  return basic_simd<std::int32_t,
-                    simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>(ptr, nmask,
-                                                                     flag);
-}
-
-// FIXME should be converted to use sve mask
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<std::int32_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>
-    simd_partial_load(
-        const std::int32_t* ptr,
-        basic_simd_mask<std::int32_t,
-                        simd_abi::neon_fixed_size<SVE_DOUBLES_IN_VECTOR>> const&
-            mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  basic_simd_mask<std::int32_t,
-                  simd_abi::neon_fixed_size<SVE_DOUBLES_IN_VECTOR>>
-      nmask([=](Impl::simd_size_t i) { return mask[i]; });
-  return basic_simd<std::int32_t,
-                    simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>(ptr, nmask,
-                                                                     flag);
-}
-
-template <typename... Flags>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
-    basic_simd<std::int32_t,
-               simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>> const& simd,
-    std::int32_t* ptr, simd_flags<Flags...> flag = simd_flag_default) {
-  simd_unchecked_store<std::int32_t,
-                       simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>(
-      simd, ptr, flag);
-}
-
-// FIXME should be converted to use sve mask
-template <typename... Flags>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
-    basic_simd<std::int32_t,
-               simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>> const& simd,
-    std::int32_t* ptr,
-    basic_simd_mask<std::int32_t,
-                    simd_abi::neon_fixed_size<SVE_DOUBLES_IN_VECTOR>> const&
-        mask,
-    simd_flags<Flags...> flag = simd_flag_default) {
-  basic_simd_mask<std::int32_t,
-                  simd_abi::neon_fixed_size<SVE_DOUBLES_IN_VECTOR>>
-      nmask([=](Impl::simd_size_t i) { return mask[i]; });
-  simd_unchecked_store<std::int32_t,
-                       simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>(
-      simd, ptr, nmask, flag);
-}
-
-// FIXME should be converted to use sve mask
-template <typename... Flags>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
-    basic_simd<std::int32_t,
-               simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>> const& simd,
-    std::int32_t* ptr,
-    basic_simd_mask<std::int32_t,
-                    simd_abi::neon_fixed_size<SVE_DOUBLES_IN_VECTOR>> const&
-        mask,
-    simd_flags<Flags...> flag = simd_flag_default) {
-  basic_simd_mask<std::int32_t,
-                  simd_abi::neon_fixed_size<SVE_DOUBLES_IN_VECTOR>>
-      nmask([=](Impl::simd_size_t i) { return mask[i]; });
-  simd_partial_store<std::int32_t,
-                     simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>(
-      simd, ptr, nmask, flag);
-}
-
-#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
-KOKKOS_DEPRECATED_WITH_COMMENT("Use select instead.")
-// FIXME should be converted to use sve mask
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd<
-    std::int32_t, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>
-condition(
-    basic_simd_mask<std::int32_t,
-                    simd_abi::neon_fixed_size<SVE_DOUBLES_IN_VECTOR>> const& a,
-    basic_simd<std::int32_t,
-               simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>> const& b,
-    basic_simd<std::int32_t,
-               simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>> const& c) {
-  return basic_simd<std::int32_t,
-                    simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>>(
-      [=](Impl::simd_size_t i) { return a[i] ? b[i] : c[i]; });
-}
-#endif
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
     double, simd_abi::sve_fixed_size<SVE_DOUBLES_IN_VECTOR>, {
