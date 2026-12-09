@@ -1034,6 +1034,21 @@ enum class TeamMDRangeParThread : bool { NotParThread, ParThread };
 enum class TeamMDRangeParVector : bool { NotParVector, ParVector };
 enum class TeamMDRangeThreadAndVector : bool { NotBoth, Both };
 
+// Deduction guide for team-level mdrange uses std::common_type to decide the
+// index type for the policy. We must require that both types have the same
+// signedness to guarentee we can preserve the same input bound values.
+template <class LT, class UT>
+concept DeductionGuideIndicesCheck =
+    std::is_signed_v<std::remove_cvref_t<LT>> ==
+    std::is_signed_v<std::remove_cvref_t<UT>>;
+
+// Similar, but for each arg in a parameter pack.
+template <class... Args>
+concept DeductionGuidePackCheck =
+    sizeof...(Args) > 0 &&
+    ((std::is_signed_v<std::remove_cvref_t<Args>> && ...) ||
+     (std::is_unsigned_v<std::remove_cvref_t<Args>> && ...));
+
 template <typename Rank, TeamMDRangeThreadAndVector ThreadAndVector>
 struct HostBasedNestLevel;
 
@@ -1118,14 +1133,12 @@ struct TeamThreadMDRange<Rank<N, OuterDir, InnerDir>, TeamHandle, Index> {
   }
 
   // Constructor for Kokkos::Array lower and upper bounds
-  template <typename LT, typename UT>
-    requires(std::is_integral_v<LT> && std::is_integral_v<UT> &&
-             std::convertible_to<LT, IndexType> &&
-             std::convertible_to<UT, IndexType>)
+  template <typename T>
+    requires(std::is_integral_v<T> && std::convertible_to<T, IndexType>)
   KOKKOS_INLINE_FUNCTION TeamThreadMDRange(
       TeamHandleType const& team_,
-      Kokkos::Array<LT, total_nest_level> const& lower_,
-      Kokkos::Array<UT, total_nest_level> const& upper_)
+      Kokkos::Array<T, total_nest_level> const& lower_,
+      Kokkos::Array<T, total_nest_level> const& upper_)
       : team(team_) {
     for (size_t i = 0; i < total_nest_level; ++i) {
       lower[i] = static_cast<IndexType>(lower_[i]);
@@ -1138,23 +1151,24 @@ struct TeamThreadMDRange<Rank<N, OuterDir, InnerDir>, TeamHandle, Index> {
   BoundaryType upper = {};
 };
 
-template <typename TeamHandle, size_t N, typename LT, typename UT>
-KOKKOS_DEDUCTION_GUIDE TeamThreadMDRange(TeamHandle const&,
-                                         Kokkos::Array<LT, N> const&,
-                                         Kokkos::Array<UT, N> const&)
-    -> TeamThreadMDRange<Rank<N, Iterate::Default>, TeamHandle,
-                         std::common_type_t<LT, UT>>;
+template <typename TeamHandle, typename... Args>
+  requires(Impl::DeductionGuidePackCheck<Args...>)
+KOKKOS_DEDUCTION_GUIDE TeamThreadMDRange(TeamHandle const&, Args&&...)
+    -> TeamThreadMDRange<Rank<sizeof...(Args), Iterate::Default>, TeamHandle,
+                         std::common_type_t<std::remove_cvref_t<Args>...>>;
 
 template <typename TeamHandle, size_t N, typename LT, typename UT>
+  requires(Impl::DeductionGuideIndicesCheck<LT, UT>)
 KOKKOS_DEDUCTION_GUIDE TeamThreadMDRange(TeamHandle const&, LT const (&)[N],
                                          UT const (&)[N])
     -> TeamThreadMDRange<Rank<N, Iterate::Default>, TeamHandle,
                          std::common_type_t<LT, UT>>;
 
-template <typename TeamHandle, typename... Args>
-KOKKOS_DEDUCTION_GUIDE TeamThreadMDRange(TeamHandle const&, Args&&...)
-    -> TeamThreadMDRange<Rank<sizeof...(Args), Iterate::Default>, TeamHandle,
-                         std::common_type_t<std::remove_cvref_t<Args>...>>;
+template <typename TeamHandle, size_t N, typename T>
+KOKKOS_DEDUCTION_GUIDE TeamThreadMDRange(TeamHandle const&,
+                                         Kokkos::Array<T, N> const&,
+                                         Kokkos::Array<T, N> const&)
+    -> TeamThreadMDRange<Rank<N, Iterate::Default>, TeamHandle, T>;
 
 template <typename Rank, typename TeamHandle, typename Index = int>
 struct ThreadVectorMDRange;
@@ -1214,14 +1228,12 @@ struct ThreadVectorMDRange<Rank<N, OuterDir, InnerDir>, TeamHandle, Index> {
   }
 
   // Constructor for Kokkos::Array lower and upper bounds
-  template <typename LT, typename UT>
-    requires(std::is_integral_v<LT> && std::is_integral_v<UT> &&
-             std::convertible_to<LT, IndexType> &&
-             std::convertible_to<UT, IndexType>)
+  template <typename T>
+    requires(std::is_integral_v<T> && std::convertible_to<T, IndexType>)
   KOKKOS_INLINE_FUNCTION ThreadVectorMDRange(
       TeamHandleType const& team_,
-      Kokkos::Array<LT, total_nest_level> const& lower_,
-      Kokkos::Array<UT, total_nest_level> const& upper_)
+      Kokkos::Array<T, total_nest_level> const& lower_,
+      Kokkos::Array<T, total_nest_level> const& upper_)
       : team(team_) {
     for (size_t i = 0; i < total_nest_level; ++i) {
       lower[i] = static_cast<IndexType>(lower_[i]);
@@ -1234,23 +1246,24 @@ struct ThreadVectorMDRange<Rank<N, OuterDir, InnerDir>, TeamHandle, Index> {
   BoundaryType upper = {};
 };
 
-template <typename TeamHandle, size_t N, typename LT, typename UT>
-KOKKOS_DEDUCTION_GUIDE ThreadVectorMDRange(TeamHandle const&,
-                                           Kokkos::Array<LT, N> const&,
-                                           Kokkos::Array<UT, N> const&)
-    -> ThreadVectorMDRange<Rank<N, Iterate::Default>, TeamHandle,
-                           std::common_type_t<LT, UT>>;
+template <typename TeamHandle, typename... Args>
+  requires(Impl::DeductionGuidePackCheck<Args...>)
+KOKKOS_DEDUCTION_GUIDE ThreadVectorMDRange(TeamHandle const&, Args&&...)
+    -> ThreadVectorMDRange<Rank<sizeof...(Args), Iterate::Default>, TeamHandle,
+                           std::common_type_t<std::remove_cvref_t<Args>...>>;
 
 template <typename TeamHandle, size_t N, typename LT, typename UT>
+  requires(Impl::DeductionGuideIndicesCheck<LT, UT>)
 KOKKOS_DEDUCTION_GUIDE ThreadVectorMDRange(TeamHandle const&, LT const (&)[N],
                                            UT const (&)[N])
     -> ThreadVectorMDRange<Rank<N, Iterate::Default>, TeamHandle,
                            std::common_type_t<LT, UT>>;
 
-template <typename TeamHandle, typename... Args>
-KOKKOS_DEDUCTION_GUIDE ThreadVectorMDRange(TeamHandle const&, Args&&...)
-    -> ThreadVectorMDRange<Rank<sizeof...(Args), Iterate::Default>, TeamHandle,
-                           std::common_type_t<std::remove_cvref_t<Args>...>>;
+template <typename TeamHandle, size_t N, typename T>
+KOKKOS_DEDUCTION_GUIDE ThreadVectorMDRange(TeamHandle const&,
+                                           Kokkos::Array<T, N> const&,
+                                           Kokkos::Array<T, N> const&)
+    -> ThreadVectorMDRange<Rank<N, Iterate::Default>, TeamHandle, T>;
 
 template <typename Rank, typename TeamHandle, typename Index = int>
 struct TeamVectorMDRange;
@@ -1309,14 +1322,12 @@ struct TeamVectorMDRange<Rank<N, OuterDir, InnerDir>, TeamHandle, Index> {
   }
 
   // Constructor for Kokkos::Array lower and upper bounds
-  template <typename LT, typename UT>
-    requires(std::is_integral_v<LT> && std::is_integral_v<UT> &&
-             std::convertible_to<LT, IndexType> &&
-             std::convertible_to<UT, IndexType>)
+  template <typename T>
+    requires(std::is_integral_v<T> && std::convertible_to<T, IndexType>)
   KOKKOS_INLINE_FUNCTION TeamVectorMDRange(
       TeamHandleType const& team_,
-      Kokkos::Array<LT, total_nest_level> const& lower_,
-      Kokkos::Array<UT, total_nest_level> const& upper_)
+      Kokkos::Array<T, total_nest_level> const& lower_,
+      Kokkos::Array<T, total_nest_level> const& upper_)
       : team(team_) {
     for (size_t i = 0; i < total_nest_level; ++i) {
       lower[i] = static_cast<IndexType>(lower_[i]);
@@ -1329,23 +1340,24 @@ struct TeamVectorMDRange<Rank<N, OuterDir, InnerDir>, TeamHandle, Index> {
   BoundaryType upper = {};
 };
 
-template <typename TeamHandle, size_t N, typename LT, typename UT>
-KOKKOS_DEDUCTION_GUIDE TeamVectorMDRange(TeamHandle const&,
-                                         Kokkos::Array<LT, N> const&,
-                                         Kokkos::Array<UT, N> const&)
-    -> TeamVectorMDRange<Rank<N, Iterate::Default>, TeamHandle,
-                         std::common_type_t<LT, UT>>;
+template <typename TeamHandle, typename... Args>
+  requires(Impl::DeductionGuidePackCheck<Args...>)
+KOKKOS_DEDUCTION_GUIDE TeamVectorMDRange(TeamHandle const&, Args&&...)
+    -> TeamVectorMDRange<Rank<sizeof...(Args), Iterate::Default>, TeamHandle,
+                         std::common_type_t<std::remove_cvref_t<Args>...>>;
 
 template <typename TeamHandle, size_t N, typename LT, typename UT>
+  requires(Impl::DeductionGuideIndicesCheck<LT, UT>)
 KOKKOS_DEDUCTION_GUIDE TeamVectorMDRange(TeamHandle const&, LT const (&)[N],
                                          UT const (&)[N])
     -> TeamVectorMDRange<Rank<N, Iterate::Default>, TeamHandle,
                          std::common_type_t<LT, UT>>;
 
-template <typename TeamHandle, typename... Args>
-KOKKOS_DEDUCTION_GUIDE TeamVectorMDRange(TeamHandle const&, Args&&...)
-    -> TeamVectorMDRange<Rank<sizeof...(Args), Iterate::Default>, TeamHandle,
-                         std::common_type_t<std::remove_cvref_t<Args>...>>;
+template <typename TeamHandle, size_t N, typename T>
+KOKKOS_DEDUCTION_GUIDE TeamVectorMDRange(TeamHandle const&,
+                                         Kokkos::Array<T, N> const&,
+                                         Kokkos::Array<T, N> const&)
+    -> TeamVectorMDRange<Rank<N, Iterate::Default>, TeamHandle, T>;
 
 template <typename Rank, typename TeamHandle, typename Index, typename Lambda,
           typename ReducerValueType>

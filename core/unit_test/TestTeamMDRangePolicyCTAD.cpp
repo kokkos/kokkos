@@ -8,6 +8,7 @@ import kokkos.core;
 #include <Kokkos_Core.hpp>
 #endif
 #include <type_traits>
+#include <cstdint>
 
 namespace {
 
@@ -26,16 +27,17 @@ struct TestTeamThreadMDRangeCTAD {
 
     // Rank 3 TeamThreadMDRange
     {
-      Kokkos::TeamThreadMDRange md_range(team_handle, 0, 0, 0);
+      Kokkos::TeamThreadMDRange md_range(team_handle, (int64_t)0, 0, 0);
       static_assert(
-          std::is_same_v<Kokkos::TeamThreadMDRange<Kokkos::Rank<3>, TeamHandle>,
-                         decltype(md_range)>);
+          std::is_same_v<
+              Kokkos::TeamThreadMDRange<Kokkos::Rank<3>, TeamHandle, int64_t>,
+              decltype(md_range)>);
     }
 
     // Rank 4 TeamThreadMDRange
     {
       Kokkos::Array<int64_t, 4> lower{0, 0, 0, 0};
-      Kokkos::Array<int, 4> upper{0, 0, 0, 0};
+      Kokkos::Array<int64_t, 4> upper{0, 0, 0, 0};
       Kokkos::TeamThreadMDRange md_range(team_handle, lower, upper);
       static_assert(
           std::is_same_v<
@@ -55,11 +57,13 @@ struct TestTeamThreadMDRangeCTAD {
 
     // Rank 6 TeamThreadMDRange
     {
-      Kokkos::TeamThreadMDRange md_range(team_handle, {0, 0, 0, 0, 0, 0},
-                                         {0, 0, 0, 0, 0, 0});
+      int lower[6]     = {0, 0, 0, 0, 0, 0};
+      int64_t upper[6] = {0, 0, 0, 0, 0, 0};
+      Kokkos::TeamThreadMDRange md_range(team_handle, lower, upper);
       static_assert(
-          std::is_same_v<Kokkos::TeamThreadMDRange<Kokkos::Rank<6>, TeamHandle>,
-                         decltype(md_range)>);
+          std::is_same_v<
+              Kokkos::TeamThreadMDRange<Kokkos::Rank<6>, TeamHandle, int64_t>,
+              decltype(md_range)>);
     }
 
     // Rank 7 TeamThreadMDRange
@@ -99,16 +103,17 @@ struct TestTeamVectorMDRangeCTAD {
 
     // Rank 3 TeamVectorMDRange
     {
-      Kokkos::TeamVectorMDRange md_range(team_handle, 0, 0, 0);
+      Kokkos::TeamVectorMDRange md_range(team_handle, (int64_t)0, 0, 0);
       static_assert(
-          std::is_same_v<Kokkos::TeamVectorMDRange<Kokkos::Rank<3>, TeamHandle>,
-                         decltype(md_range)>);
+          std::is_same_v<
+              Kokkos::TeamVectorMDRange<Kokkos::Rank<3>, TeamHandle, int64_t>,
+              decltype(md_range)>);
     }
 
     // Rank 4 TeamVectorMDRange
     {
       Kokkos::Array<int64_t, 4> lower{0, 0, 0, 0};
-      Kokkos::Array<int, 4> upper{0, 0, 0, 0};
+      Kokkos::Array<int64_t, 4> upper{0, 0, 0, 0};
       Kokkos::TeamVectorMDRange md_range(team_handle, lower, upper);
       static_assert(
           std::is_same_v<
@@ -128,11 +133,13 @@ struct TestTeamVectorMDRangeCTAD {
 
     // Rank 6 TeamVectorMDRange
     {
-      Kokkos::TeamVectorMDRange md_range(team_handle, {0, 0, 0, 0, 0, 0},
-                                         {0, 0, 0, 0, 0, 0});
+      int lower[6]     = {0, 0, 0, 0, 0, 0};
+      int64_t upper[6] = {0, 0, 0, 0, 0, 0};
+      Kokkos::TeamVectorMDRange md_range(team_handle, lower, upper);
       static_assert(
-          std::is_same_v<Kokkos::TeamVectorMDRange<Kokkos::Rank<6>, TeamHandle>,
-                         decltype(md_range)>);
+          std::is_same_v<
+              Kokkos::TeamVectorMDRange<Kokkos::Rank<6>, TeamHandle, int64_t>,
+              decltype(md_range)>);
     }
 
     // Rank 7 TeamVectorMDRange
@@ -177,15 +184,16 @@ struct TestThreadVectorMDRangeCTAD {
 
     // Rank 3 ThreadVectorMDRange
     {
-      Kokkos::ThreadVectorMDRange md_range(team_handle, 0, 0, 0);
-      check_types<Kokkos::ThreadVectorMDRange<Kokkos::Rank<3>, TeamHandle>>(
+      Kokkos::ThreadVectorMDRange md_range(team_handle, (int64_t)0, 0, 0);
+      check_types<
+          Kokkos::ThreadVectorMDRange<Kokkos::Rank<3>, TeamHandle, int64_t>>(
           md_range);
     }
 
     // Rank 4 ThreadVectorMDRange
     {
       Kokkos::Array<int64_t, 4> lower{0, 0, 0, 0};
-      Kokkos::Array<int, 4> upper{0, 0, 0, 0};
+      Kokkos::Array<int64_t, 4> upper{0, 0, 0, 0};
       Kokkos::ThreadVectorMDRange md_range(team_handle, lower, upper);
       check_types<
           Kokkos::ThreadVectorMDRange<Kokkos::Rank<4>, TeamHandle, int64_t>>(
@@ -203,9 +211,11 @@ struct TestThreadVectorMDRangeCTAD {
 
     // Rank 6 ThreadVectorMDRange
     {
-      Kokkos::ThreadVectorMDRange md_range(team_handle, {0, 0, 0, 0, 0, 0},
-                                           {0, 0, 0, 0, 0, 0});
-      check_types<Kokkos::ThreadVectorMDRange<Kokkos::Rank<6>, TeamHandle>>(
+      int lower[6]     = {0, 0, 0, 0, 0, 0};
+      int64_t upper[6] = {0, 0, 0, 0, 0, 0};
+      Kokkos::ThreadVectorMDRange md_range(team_handle, lower, upper);
+      check_types<
+          Kokkos::ThreadVectorMDRange<Kokkos::Rank<6>, TeamHandle, int64_t>>(
           md_range);
     }
 
