@@ -279,9 +279,18 @@ struct CheckRangePolicyWithInlineHandle {
     const int num_leagues = M.extent_int(0);
     const int num_threads = M.extent_int(1);
     const int num_vectors = M.extent_int(2);
+    // vector_length > 1 is what makes a nested inline range hang if the
+    // barrier names lanes that are still waiting in the caller.
+    const auto policy = [&] {
+#ifdef KOKKOS_ENABLE_CUDA
+      if constexpr (std::is_same_v<ExecSpace, Kokkos::Cuda>) {
+        return Kokkos::TeamPolicy<ExecSpace>(num_leagues, Kokkos::AUTO(), 32);
+      }
+#endif
+      return Kokkos::TeamPolicy<ExecSpace>(num_leagues, Kokkos::AUTO());
+    }();
     Kokkos::parallel_for(
-        "check_range_policy_with_inline_handle",
-        Kokkos::TeamPolicy<ExecSpace>(num_leagues, Kokkos::AUTO()),
+        "check_range_policy_with_inline_handle", policy,
         KOKKOS_LAMBDA(const team_t& team) {
           auto M_sub = Kokkos::subview(M, team.league_rank(), Kokkos::ALL(),
                                        Kokkos::ALL(), Kokkos::ALL());
