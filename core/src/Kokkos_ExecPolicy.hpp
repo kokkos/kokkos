@@ -980,15 +980,13 @@ struct InlineRangeBoundariesStruct {
   KOKKOS_INLINE_FUNCTION
   constexpr InlineRangeBoundariesStruct(const TeamMemberType& arg_thread,
                                         const index_type& arg_count) noexcept
-      : member(arg_thread), start(static_cast<index_type>(0)), end(arg_count) {}
+      : member(arg_thread), start(0), end(arg_count) {}
 
   KOKKOS_INLINE_FUNCTION
   constexpr InlineRangeBoundariesStruct(const TeamMemberType& arg_thread,
                                         const index_type& arg_begin,
                                         const index_type& arg_end) noexcept
-      : member(arg_thread),
-        start(static_cast<index_type>(arg_begin)),
-        end(arg_end) {}
+      : member(arg_thread), start(arg_begin), end(arg_end) {}
 };
 
 template <class TeamMemberType>
