@@ -180,6 +180,17 @@ KOKKOS_INLINE_FUNCTION void parallel_for(
   }
 }
 
+// Hierarchical Parallelism -> Inline (serial) range implementation
+template <typename iType, class Lambda>
+KOKKOS_INLINE_FUNCTION void parallel_for(
+    const Impl::InlineRangeBoundariesStruct<
+        iType, Impl::NextSiliconTeamMember>& loop_boundaries,
+    const Lambda& lambda) {
+  for (iType j = loop_boundaries.start; j < loop_boundaries.end; ++j) {
+    lambda(j);
+  }
+}
+
 // Hierarchical Parallelism -> Team vector level implementation
 template <typename iType, class Lambda>
 KOKKOS_INLINE_FUNCTION void parallel_for(
