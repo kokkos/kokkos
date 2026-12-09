@@ -690,16 +690,54 @@
 #define KOKKOS_IMPL_EXPORT
 #endif
 
+// CUDA, HIP, and SYCL define KOKKOS_HAS_NATIVE_HALF_TYPE in their setup files
+// but there isn't a correspondong file indicating support for C++23
+// std::float16_t. Hence, do that detection here.
+#if !defined(KOKKOS_HAS_NATIVE_HALF_TYPE) && defined(__STDCPP_FLOAT16_T__)
+#define KOKKOS_HAS_NATIVE_HALF_TYPE
+#define KOKKOS_IMPL_HALF_TYPE_STANDARD_SUPPORT
+#define KOKKOS_HALF_IS_FULL_TYPE_ON_ARCH
+#endif
+
 #ifdef KOKKOS_HAS_NATIVE_HALF_TYPE
 #define KOKKOS_HALF_T_IS_FLOAT false
 #else
 #define KOKKOS_HALF_T_IS_FLOAT true
 #endif
 
+#if !defined(KOKKOS_HAS_NATIVE_BHALF_TYPE) && defined(__STDCPP_BFLOAT16_T__)
+#define KOKKOS_HAS_NATIVE_BHALF_TYPE
+#define KOKKOS_IMPL_BHALF_TYPE_STANDARD_SUPPORT
+#define KOKKOS_BHALF_IS_FULL_TYPE_ON_ARCH
+#endif
+
 #ifdef KOKKOS_HAS_NATIVE_BHALF_TYPE
 #define KOKKOS_BHALF_T_IS_FLOAT false
 #else
 #define KOKKOS_BHALF_T_IS_FLOAT true
+#endif
+
+// check for backends that support SharedSpace and SharedHostPinnedSpace
+#if !defined(KOKKOS_ENABLE_OPENACC)
+#define KOKKOS_HAS_SHARED_SPACE
+#endif
+
+#if !defined(KOKKOS_ENABLE_OPENACC) && !defined(KOKKOS_ENABLE_NEXTSILICON)
+#define KOKKOS_HAS_SHARED_HOST_PINNED_SPACE
+#endif
+
+// Clang 22.1+'s CUDA frontend rejects the __host__-only annotation in
+// cuda/std/string_view from CCCL 3.1.0-3.3.x (fixed in CCCL 3.4.0 by
+// NVIDIA/cccl#7904).
+#if defined(KOKKOS_ENABLE_CUDA)
+#if defined(KOKKOS_COMPILER_CLANG) && __has_include(<cuda/std/__cccl/version.h>)
+#include <cuda/std/__cccl/version.h>
+#endif
+#if !(defined(KOKKOS_COMPILER_CLANG) && (KOKKOS_COMPILER_CLANG >= 2210) && \
+      defined(CCCL_VERSION) && (CCCL_VERSION >= 3001000) &&                \
+      (CCCL_VERSION < 3004000))
+#define KOKKOS_IMPL_ENABLE_CUDATHRUST
+#endif
 #endif
 
 #endif  // #ifndef KOKKOS_MACROS_HPP

@@ -77,7 +77,7 @@ template <typename... P>
 struct ViewCtorProp;
 
 // Forward declare
-template <typename Specialize, typename T>
+template <typename T>
 struct CommonViewAllocProp;
 
 /* Dummy to allow for empty ViewCtorProp object
@@ -87,11 +87,11 @@ struct ViewCtorProp<void> {};
 
 /* Common value_type stored as ViewCtorProp
  */
-template <typename Specialize, typename T>
-struct ViewCtorProp<void, CommonViewAllocProp<Specialize, T>> {
+template <typename T>
+struct ViewCtorProp<void, CommonViewAllocProp<T>> {
   ViewCtorProp() = default;
 
-  using type = CommonViewAllocProp<Specialize, T>;
+  using type = CommonViewAllocProp<T>;
 
   KOKKOS_FUNCTION
   ViewCtorProp(const type &arg) : value(arg) {}
@@ -123,8 +123,11 @@ struct ViewCtorProp<std::enable_if_t<is_view_label<Label>::value>, Label> {
 
   using type = std::string;
 
-  ViewCtorProp(const type &arg) : value(arg) {}
-  ViewCtorProp(type &&arg) : value(std::move(arg)) {}
+  ViewCtorProp(const type &arg) noexcept(
+      std::is_nothrow_copy_constructible_v<type>)
+      : value(arg) {}
+  ViewCtorProp(type &&arg) noexcept(std::is_nothrow_move_constructible_v<type>)
+      : value(std::move(arg)) {}
 
   type value;
 };
@@ -137,7 +140,11 @@ struct ViewCtorProp<std::enable_if_t<Kokkos::is_memory_space<Space>::value ||
 
   using type = Space;
 
-  ViewCtorProp(const type &arg) : value(arg) {}
+  ViewCtorProp(const type &arg) noexcept(
+      std::is_nothrow_copy_constructible_v<type>)
+      : value(arg) {}
+  ViewCtorProp(type &&arg) noexcept(std::is_nothrow_move_constructible_v<type>)
+      : value(std::move(arg)) {}
 
   type value;
 };
@@ -246,7 +253,8 @@ struct ViewCtorProp : public ViewCtorProp<void, P>... {
             typename = std::enable_if_t<std::conjunction_v<
                 std::is_constructible<view_ctor_prop_base<P>, Args &&>...>>>
   // NOLINTEND(modernize-type-traits)
-  ViewCtorProp(Args &&...args)
+  ViewCtorProp(Args &&...args) noexcept(
+      (std::is_nothrow_constructible_v<view_ctor_prop_base<P>, Args &&> && ...))
       : ViewCtorProp<void, P>(std::forward<Args>(args))... {}
 
   // If we use `ViewCtorProp<void, Args>...` here MSVC gets confused
@@ -400,10 +408,6 @@ KOKKOS_FUNCTION const auto &get_property(
     return view_ctor_prop;
   }
 }
-#ifdef KOKKOS_IMPL_INTEL_BOGUS_MISSING_RETURN_STATEMENT_AT_END_OF_NON_VOID_FUNCTION
-#pragma warning(pop)
-#undef KOKKOS_IMPL_INTEL_BOGUS_MISSING_RETURN_STATEMENT_AT_END_OF_NON_VOID_FUNCTION
-#endif
 
 template <typename Tag, typename... P>
 KOKKOS_FUNCTION auto &get_property(ViewCtorProp<P...> &view_ctor_prop) {
@@ -452,6 +456,12 @@ inline constexpr Kokkos::Impl::WithoutInitializing_t WithoutInitializing{};
 
 inline constexpr Kokkos::Impl::AllowPadding_t AllowPadding{};
 
+namespace Impl {
+template <typename... Args>
+using view_alloc_t = Impl::ViewCtorProp<
+    typename Impl::ViewCtorProp<void, std::remove_cvref_t<Args>>::type...>;
+}  // namespace Impl
+
 /** \brief  Create View allocation parameter bundle from argument list.
  *
  *  Valid argument list members are:
@@ -463,10 +473,10 @@ inline constexpr Kokkos::Impl::AllowPadding_t AllowPadding{};
  * alignment
  */
 template <class... Args>
-auto view_alloc(Args &&...args) {
-  using return_type = Impl::ViewCtorProp<
-      typename Impl::ViewCtorProp<void, std::remove_cvref_t<Args>>::type...>;
-
+auto view_alloc(Args &&...args) noexcept(
+    std::is_nothrow_constructible_v<Impl::view_alloc_t<Args...>, Args &&...>)
+    -> Impl::view_alloc_t<Args...> {
+  using return_type = Impl::view_alloc_t<Args...>;
   static_assert(!return_type::has_pointer,
                 "Cannot give pointer-to-memory for view allocation");
 

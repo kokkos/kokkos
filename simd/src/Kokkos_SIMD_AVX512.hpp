@@ -139,6 +139,12 @@ class basic_simd_mask<T, simd_abi::avx512_fixed_size<8>> {
       basic_simd_mask const& lhs, basic_simd_mask const& rhs) noexcept {
     return basic_simd_mask(lhs.m_value != rhs.m_value);
   }
+  KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION friend basic_simd_mask impl_simd_select(
+      basic_simd_mask const& mask, basic_simd_mask const& a,
+      basic_simd_mask const& b) noexcept {
+    return basic_simd_mask(_kor_mask8(_kand_mask8(mask.m_value, a.m_value),
+                                      _kandn_mask8(mask.m_value, b.m_value)));
+  }
 };
 
 template <class T>
@@ -285,6 +291,12 @@ class basic_simd_mask<T, simd_abi::avx512_fixed_size<16>> {
       basic_simd_mask const& lhs, basic_simd_mask const& rhs) noexcept {
     return basic_simd_mask(lhs.m_value != rhs.m_value);
   }
+  KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION friend basic_simd_mask impl_simd_select(
+      basic_simd_mask const& mask, basic_simd_mask const& a,
+      basic_simd_mask const& b) noexcept {
+    return basic_simd_mask(_kor_mask16(_kand_mask16(mask.m_value, a.m_value),
+                                       _kandn_mask16(mask.m_value, b.m_value)));
+  }
 };
 
 template <>
@@ -331,14 +343,22 @@ class basic_simd<double, simd_abi::avx512_fixed_size<8>> {
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
       G&& gen) noexcept
       : m_value(_mm512_setr_pd(
-            gen(std::integral_constant<Impl::simd_size_t, 0>()),
-            gen(std::integral_constant<Impl::simd_size_t, 1>()),
-            gen(std::integral_constant<Impl::simd_size_t, 2>()),
-            gen(std::integral_constant<Impl::simd_size_t, 3>()),
-            gen(std::integral_constant<Impl::simd_size_t, 4>()),
-            gen(std::integral_constant<Impl::simd_size_t, 5>()),
-            gen(std::integral_constant<Impl::simd_size_t, 6>()),
-            gen(std::integral_constant<Impl::simd_size_t, 7>()))) {}
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 0>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 1>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 2>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 3>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 4>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 5>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 6>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 7>())))) {}
   template <typename... Flags>
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
       value_type const* ptr, simd_flags<Flags...> = {}) noexcept {
@@ -427,6 +447,12 @@ class basic_simd<double, simd_abi::avx512_fixed_size<8>> {
       basic_simd const& lhs, basic_simd const& rhs) noexcept {
     return mask_type(_mm512_cmp_pd_mask(static_cast<__m512d>(lhs),
                                         static_cast<__m512d>(rhs), _CMP_LT_OS));
+  }
+  KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION friend basic_simd impl_simd_select(
+      mask_type const& mask, basic_simd const& a,
+      basic_simd const& b) noexcept {
+    return basic_simd(_mm512_mask_blend_pd(static_cast<__mmask8>(mask),
+                                           b.m_value, a.m_value));
   }
 };
 
@@ -682,6 +708,8 @@ KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
   }
 }
 
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+KOKKOS_DEPRECATED_WITH_COMMENT("Use select instead.")
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
 basic_simd<double, simd_abi::avx512_fixed_size<8>> condition(
     basic_simd_mask<double, simd_abi::avx512_fixed_size<8>> const& a,
@@ -691,6 +719,7 @@ basic_simd<double, simd_abi::avx512_fixed_size<8>> condition(
       _mm512_mask_blend_pd(static_cast<__mmask8>(a), static_cast<__m512d>(c),
                            static_cast<__m512d>(b)));
 }
+#endif
 
 template <>
 class basic_simd<float, simd_abi::avx512_fixed_size<8>> {
@@ -735,14 +764,22 @@ class basic_simd<float, simd_abi::avx512_fixed_size<8>> {
   // NOLINTNEXTLINE(bugprone-forwarding-reference-overload)
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd(G&& gen) noexcept
       : m_value(_mm256_setr_ps(
-            gen(std::integral_constant<Impl::simd_size_t, 0>()),
-            gen(std::integral_constant<Impl::simd_size_t, 1>()),
-            gen(std::integral_constant<Impl::simd_size_t, 2>()),
-            gen(std::integral_constant<Impl::simd_size_t, 3>()),
-            gen(std::integral_constant<Impl::simd_size_t, 4>()),
-            gen(std::integral_constant<Impl::simd_size_t, 5>()),
-            gen(std::integral_constant<Impl::simd_size_t, 6>()),
-            gen(std::integral_constant<Impl::simd_size_t, 7>()))) {}
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 0>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 1>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 2>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 3>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 4>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 5>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 6>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 7>())))) {}
   template <typename... Flags>
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
       value_type const* ptr, simd_flags<Flags...> = {}) noexcept {
@@ -821,6 +858,12 @@ class basic_simd<float, simd_abi::avx512_fixed_size<8>> {
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION friend mask_type operator<(
       basic_simd const& lhs, basic_simd const& rhs) noexcept {
     return mask_type(_mm256_cmp_ps_mask(lhs.m_value, rhs.m_value, _CMP_LT_OS));
+  }
+  KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION friend basic_simd impl_simd_select(
+      mask_type const& mask, basic_simd const& a,
+      basic_simd const& b) noexcept {
+    return basic_simd(_mm256_mask_blend_ps(static_cast<__mmask8>(mask),
+                                           b.m_value, a.m_value));
   }
 };
 
@@ -1062,6 +1105,8 @@ KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
   }
 }
 
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+KOKKOS_DEPRECATED_WITH_COMMENT("Use select instead.")
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
 basic_simd<float, simd_abi::avx512_fixed_size<8>> condition(
     basic_simd_mask<float, simd_abi::avx512_fixed_size<8>> const& a,
@@ -1071,6 +1116,7 @@ basic_simd<float, simd_abi::avx512_fixed_size<8>> condition(
       _mm256_mask_blend_ps(static_cast<__mmask8>(a), static_cast<__m256>(c),
                            static_cast<__m256>(b)));
 }
+#endif
 
 template <>
 class basic_simd<float, simd_abi::avx512_fixed_size<16>> {
@@ -1109,22 +1155,38 @@ class basic_simd<float, simd_abi::avx512_fixed_size<16>> {
   // NOLINTNEXTLINE(bugprone-forwarding-reference-overload)
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd(G&& gen) noexcept
       : m_value(_mm512_setr_ps(
-            gen(std::integral_constant<Impl::simd_size_t, 0>()),
-            gen(std::integral_constant<Impl::simd_size_t, 1>()),
-            gen(std::integral_constant<Impl::simd_size_t, 2>()),
-            gen(std::integral_constant<Impl::simd_size_t, 3>()),
-            gen(std::integral_constant<Impl::simd_size_t, 4>()),
-            gen(std::integral_constant<Impl::simd_size_t, 5>()),
-            gen(std::integral_constant<Impl::simd_size_t, 6>()),
-            gen(std::integral_constant<Impl::simd_size_t, 7>()),
-            gen(std::integral_constant<Impl::simd_size_t, 8>()),
-            gen(std::integral_constant<Impl::simd_size_t, 9>()),
-            gen(std::integral_constant<Impl::simd_size_t, 10>()),
-            gen(std::integral_constant<Impl::simd_size_t, 11>()),
-            gen(std::integral_constant<Impl::simd_size_t, 12>()),
-            gen(std::integral_constant<Impl::simd_size_t, 13>()),
-            gen(std::integral_constant<Impl::simd_size_t, 14>()),
-            gen(std::integral_constant<Impl::simd_size_t, 15>()))) {}
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 0>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 1>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 2>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 3>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 4>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 5>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 6>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 7>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 8>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 9>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 10>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 11>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 12>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 13>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 14>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 15>())))) {}
   template <typename... Flags>
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
       value_type const* ptr, simd_flags<Flags...> = {}) noexcept {
@@ -1204,6 +1266,12 @@ class basic_simd<float, simd_abi::avx512_fixed_size<16>> {
       basic_simd const& lhs, basic_simd const& rhs) noexcept {
     return mask_type(_mm512_cmp_ps_mask(lhs.m_value, rhs.m_value, _CMP_LT_OS));
   }
+  KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION friend basic_simd impl_simd_select(
+      mask_type const& mask, basic_simd const& a,
+      basic_simd const& b) noexcept {
+    return basic_simd(_mm512_mask_blend_ps(static_cast<__mmask16>(mask),
+                                           b.m_value, a.m_value));
+  }
 };
 
 }  // namespace Experimental
@@ -1280,7 +1348,7 @@ sqrt(Experimental::basic_simd<
       _mm512_sqrt_ps(static_cast<__m512>(a)));
 }
 
-#ifdef __INTEL_COMPILER
+#ifdef KOKKOS_HAVE_INTEL_SVML
 
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
 Experimental::basic_simd<float, Experimental::simd_abi::avx512_fixed_size<16>>
@@ -1444,6 +1512,8 @@ KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
   }
 }
 
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+KOKKOS_DEPRECATED_WITH_COMMENT("Use select instead.")
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
 basic_simd<float, simd_abi::avx512_fixed_size<16>> condition(
     basic_simd_mask<float, simd_abi::avx512_fixed_size<16>> const& a,
@@ -1453,6 +1523,7 @@ basic_simd<float, simd_abi::avx512_fixed_size<16>> condition(
       _mm512_mask_blend_ps(static_cast<__mmask16>(a), static_cast<__m512>(c),
                            static_cast<__m512>(b)));
 }
+#endif
 
 template <>
 class basic_simd<std::int32_t, simd_abi::avx512_fixed_size<8>> {
@@ -1498,14 +1569,22 @@ class basic_simd<std::int32_t, simd_abi::avx512_fixed_size<8>> {
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
       G&& gen) noexcept
       : m_value(_mm256_setr_epi32(
-            gen(std::integral_constant<Impl::simd_size_t, 0>()),
-            gen(std::integral_constant<Impl::simd_size_t, 1>()),
-            gen(std::integral_constant<Impl::simd_size_t, 2>()),
-            gen(std::integral_constant<Impl::simd_size_t, 3>()),
-            gen(std::integral_constant<Impl::simd_size_t, 4>()),
-            gen(std::integral_constant<Impl::simd_size_t, 5>()),
-            gen(std::integral_constant<Impl::simd_size_t, 6>()),
-            gen(std::integral_constant<Impl::simd_size_t, 7>()))) {}
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 0>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 1>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 2>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 3>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 4>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 5>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 6>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 7>())))) {}
   template <typename... Flags>
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
       value_type const* ptr, simd_flags<Flags...> = {}) noexcept {
@@ -1637,6 +1716,12 @@ class basic_simd<std::int32_t, simd_abi::avx512_fixed_size<8>> {
       basic_simd const& lhs, basic_simd const& rhs) noexcept {
     return mask_type(_mm256_cmplt_epi32_mask(static_cast<__m256i>(lhs),
                                              static_cast<__m256i>(rhs)));
+  }
+  KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION friend basic_simd impl_simd_select(
+      mask_type const& mask, basic_simd const& a,
+      basic_simd const& b) noexcept {
+    return basic_simd(_mm256_mask_blend_epi32(static_cast<__mmask8>(mask),
+                                              b.m_value, a.m_value));
   }
 };
 
@@ -1820,6 +1905,8 @@ KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
   }
 }
 
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+KOKKOS_DEPRECATED_WITH_COMMENT("Use select instead.")
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
 basic_simd<std::int32_t, simd_abi::avx512_fixed_size<8>> condition(
     basic_simd_mask<std::int32_t, simd_abi::avx512_fixed_size<8>> const& a,
@@ -1829,6 +1916,7 @@ basic_simd<std::int32_t, simd_abi::avx512_fixed_size<8>> condition(
       _mm256_mask_blend_epi32(static_cast<__mmask8>(a), static_cast<__m256i>(c),
                               static_cast<__m256i>(b)));
 }
+#endif
 
 template <>
 class basic_simd<std::int32_t, simd_abi::avx512_fixed_size<16>> {
@@ -1868,22 +1956,38 @@ class basic_simd<std::int32_t, simd_abi::avx512_fixed_size<16>> {
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
       G&& gen) noexcept
       : m_value(_mm512_setr_epi32(
-            gen(std::integral_constant<Impl::simd_size_t, 0>()),
-            gen(std::integral_constant<Impl::simd_size_t, 1>()),
-            gen(std::integral_constant<Impl::simd_size_t, 2>()),
-            gen(std::integral_constant<Impl::simd_size_t, 3>()),
-            gen(std::integral_constant<Impl::simd_size_t, 4>()),
-            gen(std::integral_constant<Impl::simd_size_t, 5>()),
-            gen(std::integral_constant<Impl::simd_size_t, 6>()),
-            gen(std::integral_constant<Impl::simd_size_t, 7>()),
-            gen(std::integral_constant<Impl::simd_size_t, 8>()),
-            gen(std::integral_constant<Impl::simd_size_t, 9>()),
-            gen(std::integral_constant<Impl::simd_size_t, 10>()),
-            gen(std::integral_constant<Impl::simd_size_t, 11>()),
-            gen(std::integral_constant<Impl::simd_size_t, 12>()),
-            gen(std::integral_constant<Impl::simd_size_t, 13>()),
-            gen(std::integral_constant<Impl::simd_size_t, 14>()),
-            gen(std::integral_constant<Impl::simd_size_t, 15>()))) {}
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 0>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 1>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 2>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 3>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 4>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 5>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 6>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 7>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 8>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 9>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 10>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 11>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 12>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 13>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 14>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 15>())))) {}
   template <typename... Flags>
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
       value_type const* ptr, simd_flags<Flags...> = {}) noexcept {
@@ -2014,6 +2118,12 @@ class basic_simd<std::int32_t, simd_abi::avx512_fixed_size<16>> {
       basic_simd const& lhs, basic_simd const& rhs) noexcept {
     return mask_type(_mm512_cmplt_epi32_mask(static_cast<__m512i>(lhs),
                                              static_cast<__m512i>(rhs)));
+  }
+  KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION friend basic_simd impl_simd_select(
+      mask_type const& mask, basic_simd const& a,
+      basic_simd const& b) noexcept {
+    return basic_simd(_mm512_mask_blend_epi32(static_cast<__mmask16>(mask),
+                                              b.m_value, a.m_value));
   }
 };
 
@@ -2196,6 +2306,8 @@ KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
   }
 }
 
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+KOKKOS_DEPRECATED_WITH_COMMENT("Use select instead.")
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
 basic_simd<std::int32_t, simd_abi::avx512_fixed_size<16>> condition(
     basic_simd_mask<std::int32_t, simd_abi::avx512_fixed_size<16>> const& a,
@@ -2206,6 +2318,7 @@ basic_simd<std::int32_t, simd_abi::avx512_fixed_size<16>> condition(
                               static_cast<__m512i>(c),
                               static_cast<__m512i>(b)));
 }
+#endif
 
 template <>
 class basic_simd<std::uint32_t, simd_abi::avx512_fixed_size<8>> {
@@ -2252,14 +2365,22 @@ class basic_simd<std::uint32_t, simd_abi::avx512_fixed_size<8>> {
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
       G&& gen) noexcept
       : m_value(_mm256_setr_epi32(
-            gen(std::integral_constant<Impl::simd_size_t, 0>()),
-            gen(std::integral_constant<Impl::simd_size_t, 1>()),
-            gen(std::integral_constant<Impl::simd_size_t, 2>()),
-            gen(std::integral_constant<Impl::simd_size_t, 3>()),
-            gen(std::integral_constant<Impl::simd_size_t, 4>()),
-            gen(std::integral_constant<Impl::simd_size_t, 5>()),
-            gen(std::integral_constant<Impl::simd_size_t, 6>()),
-            gen(std::integral_constant<Impl::simd_size_t, 7>()))) {}
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 0>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 1>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 2>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 3>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 4>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 5>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 6>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 7>())))) {}
   template <typename... Flags>
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
       value_type const* ptr, simd_flags<Flags...> = {}) noexcept {
@@ -2307,6 +2428,10 @@ class basic_simd<std::uint32_t, simd_abi::avx512_fixed_size<8>> {
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd operator~() const noexcept {
     return basic_simd(
         _mm256_andnot_si256(m_value, basic_simd(~value_type(0)).m_value));
+  }
+
+  KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd operator-() const noexcept {
+    return basic_simd(_mm256_sub_epi32(_mm256_setzero_si256(), m_value));
   }
 
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION friend basic_simd operator+(
@@ -2387,6 +2512,12 @@ class basic_simd<std::uint32_t, simd_abi::avx512_fixed_size<8>> {
       basic_simd const& lhs, basic_simd const& rhs) noexcept {
     return mask_type(_mm256_cmplt_epu32_mask(static_cast<__m256i>(lhs),
                                              static_cast<__m256i>(rhs)));
+  }
+  KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION friend basic_simd impl_simd_select(
+      mask_type const& mask, basic_simd const& a,
+      basic_simd const& b) noexcept {
+    return basic_simd(_mm256_mask_blend_epi32(static_cast<__mmask8>(mask),
+                                              b.m_value, a.m_value));
   }
 };
 
@@ -2567,6 +2698,8 @@ KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
   }
 }
 
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+KOKKOS_DEPRECATED_WITH_COMMENT("Use select instead.")
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
 basic_simd<std::uint32_t, simd_abi::avx512_fixed_size<8>> condition(
     basic_simd_mask<std::uint32_t, simd_abi::avx512_fixed_size<8>> const& a,
@@ -2576,6 +2709,7 @@ basic_simd<std::uint32_t, simd_abi::avx512_fixed_size<8>> condition(
       _mm256_mask_blend_epi32(static_cast<__mmask8>(a), static_cast<__m256i>(c),
                               static_cast<__m256i>(b)));
 }
+#endif
 
 template <>
 class basic_simd<std::uint32_t, simd_abi::avx512_fixed_size<16>> {
@@ -2616,22 +2750,38 @@ class basic_simd<std::uint32_t, simd_abi::avx512_fixed_size<16>> {
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
       G&& gen) noexcept
       : m_value(_mm512_setr_epi32(
-            gen(std::integral_constant<Impl::simd_size_t, 0>()),
-            gen(std::integral_constant<Impl::simd_size_t, 1>()),
-            gen(std::integral_constant<Impl::simd_size_t, 2>()),
-            gen(std::integral_constant<Impl::simd_size_t, 3>()),
-            gen(std::integral_constant<Impl::simd_size_t, 4>()),
-            gen(std::integral_constant<Impl::simd_size_t, 5>()),
-            gen(std::integral_constant<Impl::simd_size_t, 6>()),
-            gen(std::integral_constant<Impl::simd_size_t, 7>()),
-            gen(std::integral_constant<Impl::simd_size_t, 8>()),
-            gen(std::integral_constant<Impl::simd_size_t, 9>()),
-            gen(std::integral_constant<Impl::simd_size_t, 10>()),
-            gen(std::integral_constant<Impl::simd_size_t, 11>()),
-            gen(std::integral_constant<Impl::simd_size_t, 12>()),
-            gen(std::integral_constant<Impl::simd_size_t, 13>()),
-            gen(std::integral_constant<Impl::simd_size_t, 14>()),
-            gen(std::integral_constant<Impl::simd_size_t, 15>()))) {}
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 0>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 1>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 2>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 3>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 4>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 5>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 6>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 7>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 8>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 9>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 10>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 11>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 12>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 13>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 14>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 15>())))) {}
   template <typename... Flags>
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
       value_type const* ptr, simd_flags<Flags...> = {}) noexcept {
@@ -2678,6 +2828,10 @@ class basic_simd<std::uint32_t, simd_abi::avx512_fixed_size<16>> {
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd operator~() const noexcept {
     return basic_simd(
         _mm512_andnot_epi32(m_value, basic_simd(~value_type(0)).m_value));
+  }
+
+  KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd operator-() const noexcept {
+    return basic_simd(_mm512_sub_epi32(_mm512_setzero_si512(), m_value));
   }
 
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION friend basic_simd operator+(
@@ -2758,6 +2912,12 @@ class basic_simd<std::uint32_t, simd_abi::avx512_fixed_size<16>> {
       basic_simd const& lhs, basic_simd const& rhs) noexcept {
     return mask_type(_mm512_cmplt_epu32_mask(static_cast<__m512i>(lhs),
                                              static_cast<__m512i>(rhs)));
+  }
+  KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION friend basic_simd impl_simd_select(
+      mask_type const& mask, basic_simd const& a,
+      basic_simd const& b) noexcept {
+    return basic_simd(_mm512_mask_blend_epi32(static_cast<__mmask16>(mask),
+                                              b.m_value, a.m_value));
   }
 };
 
@@ -2939,6 +3099,8 @@ KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
   }
 }
 
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+KOKKOS_DEPRECATED_WITH_COMMENT("Use select instead.")
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd<
     std::uint32_t, simd_abi::avx512_fixed_size<16>>
 condition(
@@ -2950,6 +3112,7 @@ condition(
                               static_cast<__m512i>(c),
                               static_cast<__m512i>(b)));
 }
+#endif
 
 template <>
 class basic_simd<std::int64_t, simd_abi::avx512_fixed_size<8>> {
@@ -2995,14 +3158,22 @@ class basic_simd<std::int64_t, simd_abi::avx512_fixed_size<8>> {
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
       G&& gen) noexcept
       : m_value(_mm512_setr_epi64(
-            gen(std::integral_constant<Impl::simd_size_t, 0>()),
-            gen(std::integral_constant<Impl::simd_size_t, 1>()),
-            gen(std::integral_constant<Impl::simd_size_t, 2>()),
-            gen(std::integral_constant<Impl::simd_size_t, 3>()),
-            gen(std::integral_constant<Impl::simd_size_t, 4>()),
-            gen(std::integral_constant<Impl::simd_size_t, 5>()),
-            gen(std::integral_constant<Impl::simd_size_t, 6>()),
-            gen(std::integral_constant<Impl::simd_size_t, 7>()))) {}
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 0>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 1>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 2>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 3>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 4>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 5>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 6>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 7>())))) {}
   template <typename... Flags>
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
       value_type const* ptr, simd_flags<Flags...> = {}) noexcept {
@@ -3127,6 +3298,12 @@ class basic_simd<std::int64_t, simd_abi::avx512_fixed_size<8>> {
       basic_simd const& lhs, basic_simd const& rhs) noexcept {
     return mask_type(_mm512_cmplt_epi64_mask(static_cast<__m512i>(lhs),
                                              static_cast<__m512i>(rhs)));
+  }
+  KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION friend basic_simd impl_simd_select(
+      mask_type const& mask, basic_simd const& a,
+      basic_simd const& b) noexcept {
+    return basic_simd(_mm512_mask_blend_epi64(static_cast<__mmask8>(mask),
+                                              b.m_value, a.m_value));
   }
 };
 
@@ -3310,6 +3487,8 @@ KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
   }
 }
 
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+KOKKOS_DEPRECATED_WITH_COMMENT("Use select instead.")
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
 basic_simd<std::int64_t, simd_abi::avx512_fixed_size<8>> condition(
     basic_simd_mask<std::int64_t, simd_abi::avx512_fixed_size<8>> const& a,
@@ -3319,6 +3498,7 @@ basic_simd<std::int64_t, simd_abi::avx512_fixed_size<8>> condition(
       _mm512_mask_blend_epi64(static_cast<__mmask8>(a), static_cast<__m512i>(c),
                               static_cast<__m512i>(b)));
 }
+#endif
 
 template <>
 class basic_simd<std::uint64_t, simd_abi::avx512_fixed_size<8>> {
@@ -3368,14 +3548,22 @@ class basic_simd<std::uint64_t, simd_abi::avx512_fixed_size<8>> {
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
       G&& gen) noexcept
       : m_value(_mm512_setr_epi64(
-            gen(std::integral_constant<Impl::simd_size_t, 0>()),
-            gen(std::integral_constant<Impl::simd_size_t, 1>()),
-            gen(std::integral_constant<Impl::simd_size_t, 2>()),
-            gen(std::integral_constant<Impl::simd_size_t, 3>()),
-            gen(std::integral_constant<Impl::simd_size_t, 4>()),
-            gen(std::integral_constant<Impl::simd_size_t, 5>()),
-            gen(std::integral_constant<Impl::simd_size_t, 6>()),
-            gen(std::integral_constant<Impl::simd_size_t, 7>()))) {}
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 0>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 1>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 2>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 3>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 4>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 5>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 6>())),
+            static_cast<value_type>(
+                gen(std::integral_constant<Impl::simd_size_t, 7>())))) {}
   template <typename... Flags>
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION constexpr explicit basic_simd(
       value_type const* ptr, simd_flags<Flags...> = {}) noexcept {
@@ -3413,6 +3601,10 @@ class basic_simd<std::uint64_t, simd_abi::avx512_fixed_size<8>> {
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd operator~() const noexcept {
     return basic_simd(
         _mm512_andnot_epi64(m_value, basic_simd(~value_type(0)).m_value));
+  }
+
+  KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd operator-() const noexcept {
+    return basic_simd(_mm512_sub_epi64(_mm512_setzero_si512(), m_value));
   }
 
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION friend basic_simd operator+(
@@ -3493,6 +3685,12 @@ class basic_simd<std::uint64_t, simd_abi::avx512_fixed_size<8>> {
       basic_simd const& lhs, basic_simd const& rhs) noexcept {
     return mask_type(_mm512_cmplt_epu64_mask(static_cast<__m512i>(lhs),
                                              static_cast<__m512i>(rhs)));
+  }
+  KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION friend basic_simd impl_simd_select(
+      mask_type const& mask, basic_simd const& a,
+      basic_simd const& b) noexcept {
+    return basic_simd(_mm512_mask_blend_epi64(static_cast<__mmask8>(mask),
+                                              b.m_value, a.m_value));
   }
 };
 
@@ -3673,6 +3871,8 @@ KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
   }
 }
 
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+KOKKOS_DEPRECATED_WITH_COMMENT("Use select instead.")
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
 basic_simd<std::uint64_t, simd_abi::avx512_fixed_size<8>> condition(
     basic_simd_mask<std::uint64_t, simd_abi::avx512_fixed_size<8>> const& a,
@@ -3682,6 +3882,7 @@ basic_simd<std::uint64_t, simd_abi::avx512_fixed_size<8>> condition(
       _mm512_mask_blend_epi64(static_cast<__mmask8>(a), static_cast<__m512i>(c),
                               static_cast<__m512i>(b)));
 }
+#endif
 
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
 basic_simd<double, simd_abi::avx512_fixed_size<8>>::basic_simd(
@@ -3896,10 +4097,9 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM_WITH_MASK(
     double, simd_abi::avx512_fixed_size<8>, {
-      using value_type = typename V::value_type;
-      __m256i idx      = static_cast<__m256i>(
+      __m256i idx = static_cast<__m256i>(
           basic_simd<std::int32_t, simd_abi::avx512_fixed_size<8>>{indices});
-      return V(_mm512_mask_i32gather_pd(_mm512_set1_pd(value_type{}),
+      return V(_mm512_mask_i32gather_pd(_mm512_setzero_pd(),
                                         static_cast<__mmask8>(mask), idx,
                                         Impl::Ranges::data(in), 8));
     })
@@ -3946,12 +4146,11 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM_WITH_MASK(
     float, simd_abi::avx512_fixed_size<8>, {
-      using value_type = typename V::value_type;
-      __m256i idx      = static_cast<__m256i>(
+      __m256i idx = static_cast<__m256i>(
           basic_simd<std::int32_t, simd_abi::avx512_fixed_size<8>>{indices});
       __m256 on = _mm256_castsi256_ps(_mm256_set1_epi32(-1));
       __m256 m  = _mm256_maskz_mov_ps(static_cast<__mmask8>(mask), on);
-      return V(_mm256_mask_i32gather_ps(_mm256_set1_ps(value_type{}),
+      return V(_mm256_mask_i32gather_ps(_mm256_setzero_ps(),
                                         Impl::Ranges::data(in), idx, m, 4));
     })
 
@@ -3997,10 +4196,9 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM_WITH_MASK(
     float, simd_abi::avx512_fixed_size<16>, {
-      using value_type = typename V::value_type;
-      __m512i idx      = static_cast<__m512i>(
+      __m512i idx = static_cast<__m512i>(
           basic_simd<std::int32_t, simd_abi::avx512_fixed_size<16>>{indices});
-      return V(_mm512_mask_i32gather_ps(_mm512_set1_ps(value_type{}),
+      return V(_mm512_mask_i32gather_ps(_mm512_setzero_ps(),
                                         static_cast<__mmask16>(mask), idx,
                                         Impl::Ranges::data(in), 4));
     })
@@ -4047,10 +4245,9 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM_WITH_MASK(
     std::int32_t, simd_abi::avx512_fixed_size<8>, {
-      using value_type = typename V::value_type;
-      __m256i idx      = static_cast<__m256i>(
+      __m256i idx = static_cast<__m256i>(
           basic_simd<std::int32_t, simd_abi::avx512_fixed_size<8>>{indices});
-      return V(_mm256_mmask_i32gather_epi32(_mm256_set1_epi32(value_type{}),
+      return V(_mm256_mmask_i32gather_epi32(_mm256_setzero_si256(),
                                             static_cast<__mmask8>(mask), idx,
                                             Impl::Ranges::data(in), 4));
     })
@@ -4097,10 +4294,9 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM_WITH_MASK(
     std::int32_t, simd_abi::avx512_fixed_size<16>, {
-      using value_type = typename V::value_type;
-      __m512i idx      = static_cast<__m512i>(
+      __m512i idx = static_cast<__m512i>(
           basic_simd<std::int32_t, simd_abi::avx512_fixed_size<16>>{indices});
-      return V(_mm512_mask_i32gather_epi32(_mm512_set1_epi32(value_type{}),
+      return V(_mm512_mask_i32gather_epi32(_mm512_setzero_si512(),
                                            static_cast<__mmask16>(mask), idx,
                                            Impl::Ranges::data(in), 4));
     })
@@ -4148,10 +4344,9 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM_WITH_MASK(
     std::uint32_t, simd_abi::avx512_fixed_size<8>, {
-      using value_type = typename V::value_type;
-      __m256i idx      = static_cast<__m256i>(
+      __m256i idx = static_cast<__m256i>(
           basic_simd<std::int32_t, simd_abi::avx512_fixed_size<8>>{indices});
-      return V(_mm256_mmask_i32gather_epi32(_mm256_set1_epi32(value_type{}),
+      return V(_mm256_mmask_i32gather_epi32(_mm256_setzero_si256(),
                                             static_cast<__mmask8>(mask), idx,
                                             Impl::Ranges::data(in), 4));
     })
@@ -4198,10 +4393,9 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM_WITH_MASK(
     std::uint32_t, simd_abi::avx512_fixed_size<16>, {
-      using value_type = typename V::value_type;
-      __m512i idx      = static_cast<__m512i>(
+      __m512i idx = static_cast<__m512i>(
           basic_simd<std::int32_t, simd_abi::avx512_fixed_size<16>>{indices});
-      return V(_mm512_mask_i32gather_epi32(_mm512_set1_epi32(value_type{}),
+      return V(_mm512_mask_i32gather_epi32(_mm512_setzero_si512(),
                                            static_cast<__mmask16>(mask), idx,
                                            Impl::Ranges::data(in), 4));
     })
@@ -4248,10 +4442,9 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM_WITH_MASK(
     std::int64_t, simd_abi::avx512_fixed_size<8>, {
-      using value_type = typename V::value_type;
-      __m256i idx      = static_cast<__m256i>(
+      __m256i idx = static_cast<__m256i>(
           basic_simd<std::int32_t, simd_abi::avx512_fixed_size<8>>{indices});
-      return V(_mm512_mask_i32gather_epi64(_mm512_set1_epi64(value_type{}),
+      return V(_mm512_mask_i32gather_epi64(_mm512_setzero_si512(),
                                            static_cast<__mmask8>(mask), idx,
                                            Impl::Ranges::data(in), 8));
     })
@@ -4298,10 +4491,9 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM_WITH_MASK(
     std::uint64_t, simd_abi::avx512_fixed_size<8>, {
-      using value_type = typename V::value_type;
-      __m256i idx      = static_cast<__m256i>(
+      __m256i idx = static_cast<__m256i>(
           basic_simd<std::int32_t, simd_abi::avx512_fixed_size<8>>{indices});
-      return V(_mm512_mask_i32gather_epi64(_mm512_set1_epi64(value_type{}),
+      return V(_mm512_mask_i32gather_epi64(_mm512_setzero_si512(),
                                            static_cast<__mmask8>(mask), idx,
                                            Impl::Ranges::data(in), 8));
     })
@@ -4339,6 +4531,122 @@ KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_PARTIAL_SCATTER_TO_WITH_MASK(
     std::uint64_t, simd_abi::avx512_fixed_size<8>,
     { unchecked_scatter_to<V>(v, out, mask, indices, flag); })
 
+// reduce min/max
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION std::int32_t reduce_max(
+    basic_simd<std::int32_t, simd_abi::avx512_fixed_size<8>> const&
+        v) noexcept {
+  return _mm512_mask_reduce_max_epi32(
+      _cvtu32_mask16((1u << 8) - 1),
+      _mm512_castsi256_si512(static_cast<__m256i>(v)));
+}
+
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION std::int32_t reduce_min(
+    basic_simd<std::int32_t, simd_abi::avx512_fixed_size<8>> const&
+        v) noexcept {
+  return _mm512_mask_reduce_min_epi32(
+      _cvtu32_mask16((1u << 8) - 1),
+      _mm512_castsi256_si512(static_cast<__m256i>(v)));
+}
+
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION std::int32_t reduce_max(
+    basic_simd<std::int32_t, simd_abi::avx512_fixed_size<16>> const&
+        v) noexcept {
+  return _mm512_reduce_max_epi32(static_cast<__m512i>(v));
+}
+
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION std::int32_t reduce_min(
+    basic_simd<std::int32_t, simd_abi::avx512_fixed_size<16>> const&
+        v) noexcept {
+  return _mm512_reduce_min_epi32(static_cast<__m512i>(v));
+}
+
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION std::uint32_t reduce_max(
+    basic_simd<std::uint32_t, simd_abi::avx512_fixed_size<8>> const&
+        v) noexcept {
+  return _mm512_mask_reduce_max_epu32(
+      _cvtu32_mask16((1u << 8) - 1),
+      _mm512_castsi256_si512(static_cast<__m256i>(v)));
+}
+
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION std::uint32_t reduce_min(
+    basic_simd<std::uint32_t, simd_abi::avx512_fixed_size<8>> const&
+        v) noexcept {
+  return _mm512_mask_reduce_min_epu32(
+      _cvtu32_mask16((1u << 8) - 1),
+      _mm512_castsi256_si512(static_cast<__m256i>(v)));
+}
+
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION std::uint32_t reduce_max(
+    basic_simd<std::uint32_t, simd_abi::avx512_fixed_size<16>> const&
+        v) noexcept {
+  return _mm512_reduce_max_epu32(static_cast<__m512i>(v));
+}
+
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION std::uint32_t reduce_min(
+    basic_simd<std::uint32_t, simd_abi::avx512_fixed_size<16>> const&
+        v) noexcept {
+  return _mm512_reduce_min_epu32(static_cast<__m512i>(v));
+}
+
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION std::int64_t reduce_max(
+    basic_simd<std::int64_t, simd_abi::avx512_fixed_size<8>> const&
+        v) noexcept {
+  return _mm512_reduce_max_epi64(static_cast<__m512i>(v));
+}
+
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION std::int64_t reduce_min(
+    basic_simd<std::int64_t, simd_abi::avx512_fixed_size<8>> const&
+        v) noexcept {
+  return _mm512_reduce_min_epi64(static_cast<__m512i>(v));
+}
+
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION std::uint64_t reduce_max(
+    basic_simd<std::uint64_t, simd_abi::avx512_fixed_size<8>> const&
+        v) noexcept {
+  return _mm512_reduce_max_epu64(static_cast<__m512i>(v));
+}
+
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION std::uint64_t reduce_min(
+    basic_simd<std::uint64_t, simd_abi::avx512_fixed_size<8>> const&
+        v) noexcept {
+  return _mm512_reduce_min_epu64(static_cast<__m512i>(v));
+}
+
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION double reduce_max(
+    basic_simd<double, simd_abi::avx512_fixed_size<8>> const& v) noexcept {
+  return _mm512_reduce_max_pd(static_cast<__m512d>(v));
+}
+
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION double reduce_min(
+    basic_simd<double, simd_abi::avx512_fixed_size<8>> const& v) noexcept {
+  return _mm512_reduce_min_pd(static_cast<__m512d>(v));
+}
+
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION float reduce_max(
+    basic_simd<float, simd_abi::avx512_fixed_size<8>> const& v) noexcept {
+  return _mm512_mask_reduce_max_ps(
+      _cvtu32_mask16((1u << 8) - 1),
+      _mm512_castps256_ps512(static_cast<__m256>(v)));
+}
+
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION float reduce_min(
+    basic_simd<float, simd_abi::avx512_fixed_size<8>> const& v) noexcept {
+  return _mm512_mask_reduce_min_ps(
+      _cvtu32_mask16((1u << 8) - 1),
+      _mm512_castps256_ps512(static_cast<__m256>(v)));
+}
+
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION float reduce_max(
+    basic_simd<float, simd_abi::avx512_fixed_size<16>> const& v) noexcept {
+  return _mm512_reduce_max_ps(static_cast<__m512>(v));
+}
+
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION float reduce_min(
+    basic_simd<float, simd_abi::avx512_fixed_size<16>> const& v) noexcept {
+  return _mm512_reduce_min_ps(static_cast<__m512>(v));
+}
+
+// masked reduce min/max
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION std::int32_t reduce_max(
     basic_simd<std::int32_t, simd_abi::avx512_fixed_size<8>> const& v,
     basic_simd_mask<std::int32_t, simd_abi::avx512_fixed_size<8>> const&
@@ -4523,6 +4831,66 @@ KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION float reduce_min(
                                    static_cast<__m512>(v));
 }
 
+// reduce add
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION std::int32_t reduce(
+    basic_simd<std::int32_t, simd_abi::avx512_fixed_size<8>> const& v,
+    std::plus<> = {}) noexcept {
+  return _mm512_reduce_add_epi32(
+      _mm512_zextsi256_si512(static_cast<__m256i>(v)));
+}
+
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION std::int32_t reduce(
+    basic_simd<std::int32_t, simd_abi::avx512_fixed_size<16>> const& v,
+    std::plus<> = {}) noexcept {
+  return _mm512_reduce_add_epi32(static_cast<__m512i>(v));
+}
+
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION std::uint32_t reduce(
+    basic_simd<std::uint32_t, simd_abi::avx512_fixed_size<8>> const& v,
+    std::plus<> = {}) noexcept {
+  return static_cast<std::uint32_t>(
+      _mm512_reduce_add_epi32(_mm512_zextsi256_si512(static_cast<__m256i>(v))));
+}
+
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION std::uint32_t reduce(
+    basic_simd<std::uint32_t, simd_abi::avx512_fixed_size<16>> const& v,
+    std::plus<> = {}) noexcept {
+  return static_cast<std::uint32_t>(
+      _mm512_reduce_add_epi32(static_cast<__m512i>(v)));
+}
+
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION std::int64_t reduce(
+    basic_simd<std::int64_t, simd_abi::avx512_fixed_size<8>> const& v,
+    std::plus<> = {}) noexcept {
+  return _mm512_reduce_add_epi64(static_cast<__m512i>(v));
+}
+
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION std::uint64_t reduce(
+    basic_simd<std::uint64_t, simd_abi::avx512_fixed_size<8>> const& v,
+    std::plus<> = {}) noexcept {
+  return static_cast<std::uint64_t>(
+      _mm512_reduce_add_epi64(static_cast<__m512i>(v)));
+}
+
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION double reduce(
+    basic_simd<double, simd_abi::avx512_fixed_size<8>> const& v,
+    std::plus<> = {}) noexcept {
+  return _mm512_reduce_add_pd(static_cast<__m512d>(v));
+}
+
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION float reduce(
+    basic_simd<float, simd_abi::avx512_fixed_size<8>> const& v,
+    std::plus<> = {}) noexcept {
+  return _mm512_reduce_add_ps(_mm512_zextps256_ps512(static_cast<__m256>(v)));
+}
+
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION float reduce(
+    basic_simd<float, simd_abi::avx512_fixed_size<16>> const& v,
+    std::plus<> = {}) noexcept {
+  return _mm512_reduce_add_ps(static_cast<__m512>(v));
+}
+
+// masked reduce add
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION std::int32_t reduce(
     basic_simd<std::int32_t, simd_abi::avx512_fixed_size<8>> const& v,
     basic_simd_mask<std::int32_t, simd_abi::avx512_fixed_size<8>> const& m,

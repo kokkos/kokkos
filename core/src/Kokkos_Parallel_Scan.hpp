@@ -24,6 +24,62 @@ static_assert(false,
 #include <string>
 
 namespace Kokkos {
+namespace Impl {
+
+template <bool HasLabel, Kokkos::ExecutionPolicy ExecutionPolicy,
+          class FunctorType>
+inline void parallel_scan_dispatch(
+    const OptionalLabelRef<HasLabel> optional_label,
+    const ExecutionPolicy& policy, const FunctorType& functor) {
+  uint64_t kpID = 0;
+  /** Request a tuned policy from the tools subsystem */
+  const auto& response = Kokkos::Tools::Impl::begin_parallel_scan(
+      policy, functor, optional_label, kpID);
+  const auto& inner_policy = response.policy;
+
+  auto closure = construct_with_shared_allocation_tracking_disabled<
+      ParallelScan<FunctorType, ExecutionPolicy>>(functor, inner_policy);
+
+  closure.execute();
+
+  Kokkos::Tools::Impl::end_parallel_scan(inner_policy, functor, optional_label,
+                                         kpID);
+}
+
+template <bool HasLabel, Kokkos::ExecutionPolicy ExecutionPolicy,
+          class FunctorType, class ReturnType>
+inline void parallel_scan_dispatch(
+    const OptionalLabelRef<HasLabel> optional_label,
+    const ExecutionPolicy& policy, const FunctorType& functor,
+    ReturnType& return_value) {
+  uint64_t kpID                = 0;
+  ExecutionPolicy inner_policy = policy;
+  Kokkos::Tools::Impl::begin_parallel_scan(inner_policy, functor,
+                                           optional_label, kpID);
+
+  if constexpr (Kokkos::is_view<ReturnType>::value) {
+    auto closure = construct_with_shared_allocation_tracking_disabled<
+        ParallelScanWithTotal<FunctorType, ExecutionPolicy,
+                              typename ReturnType::value_type>>(
+        functor, inner_policy, return_value);
+    closure.execute();
+  } else {
+    Kokkos::View<ReturnType, Kokkos::HostSpace> view(&return_value);
+    auto closure = construct_with_shared_allocation_tracking_disabled<
+        ParallelScanWithTotal<FunctorType, ExecutionPolicy, ReturnType>>(
+        functor, inner_policy, view);
+    closure.execute();
+  }
+
+  Kokkos::Tools::Impl::end_parallel_scan(inner_policy, functor, optional_label,
+                                         kpID);
+
+  if (!Kokkos::is_view<ReturnType>::value)
+    policy.space().fence(
+        "Kokkos::parallel_scan: fence due to result being a value, not a view");
+}
+}  // namespace Impl
+
 /// \fn parallel_scan
 /// \tparam ExecutionPolicy The execution policy type.
 /// \tparam FunctorType     The scan functor type.
@@ -190,139 +246,112 @@ namespace Kokkos {
 /// \endcode
 ///
 template <Kokkos::ExecutionPolicy ExecutionPolicy, class FunctorType>
+  requires Kokkos::ExecutionSpace<typename ExecutionPolicy::execution_type>
 inline void parallel_scan(const std::string& str, const ExecutionPolicy& policy,
                           const FunctorType& functor) {
-  /** Enforce correct use **/
   Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
       "parallel_scan", policy, str.c_str());
-
-  uint64_t kpID = 0;
-  /** Request a tuned policy from the tools subsystem */
-  const auto& response =
-      Kokkos::Tools::Impl::begin_parallel_scan(policy, functor, str, kpID);
-  const auto& inner_policy = response.policy;
-
-  auto closure =
-      Kokkos::Impl::construct_with_shared_allocation_tracking_disabled<
-          Impl::ParallelScan<FunctorType, ExecutionPolicy>>(functor,
-                                                            inner_policy);
-
-  closure.execute();
-
-  Kokkos::Tools::Impl::end_parallel_scan(inner_policy, functor, str, kpID);
+  Impl::parallel_scan_dispatch(Impl::WithLabel{str}, policy, functor);
 }
 
 template <Kokkos::ExecutionPolicy ExecutionPolicy, class FunctorType>
-inline void parallel_scan(const ExecutionPolicy& policy,
-                          const FunctorType& functor) {
-  /** Enforce correct use **/
+  requires Kokkos::ExecutionSpace<typename ExecutionPolicy::execution_type>
+KOKKOS_INLINE_FUNCTION void parallel_scan(const ExecutionPolicy& policy,
+                                          const FunctorType& functor) {
+  KOKKOS_IF_ON_DEVICE(
+      Kokkos::abort("Kokkos::parallel_scan(ExecutionPolicy, functor) cannot be "
+                    "called from device.\n");)
+
+  // Work around nvcc complaint about calling __host__ function from __host__
+  // __device__ function. Assert above that we are not actually calling on
+  // device.
+  KOKKOS_IMPL_DISABLE_CALLING_HOST_FROM_DEVICE_WARNINGS_PUSH()
   Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check("parallel_scan",
                                                               policy);
-
-  ::Kokkos::parallel_scan("", policy, functor);
+  Impl::parallel_scan_dispatch(Impl::NoLabel{}, policy, functor);
+  KOKKOS_IMPL_DISABLE_CALLING_HOST_FROM_DEVICE_WARNINGS_POP()
 }
 
 template <class FunctorType>
 inline void parallel_scan(const std::string& str, const size_t work_count,
                           const FunctorType& functor) {
-  /** Enforce correct use **/
   Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
       "parallel_scan", work_count, str.c_str());
-
   using execution_space =
-      typename Kokkos::Impl::FunctorPolicyExecutionSpace<FunctorType,
-                                                         void>::execution_space;
-
-  using policy = Kokkos::RangePolicy<execution_space>;
-
-  policy execution_policy(0, work_count);
-  parallel_scan(str, execution_policy, functor);
+      typename Impl::FunctorPolicyExecutionSpace<FunctorType,
+                                                 void>::execution_space;
+  RangePolicy<execution_space> policy(0, work_count);
+  Impl::parallel_scan_dispatch(Impl::WithLabel{str}, policy, functor);
 }
 
 template <class FunctorType>
 inline void parallel_scan(const size_t work_count, const FunctorType& functor) {
-  /** Enforce correct use **/
   Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check("parallel_scan",
                                                               work_count);
-
-  ::Kokkos::parallel_scan("", work_count, functor);
+  using execution_space =
+      typename Impl::FunctorPolicyExecutionSpace<FunctorType,
+                                                 void>::execution_space;
+  RangePolicy<execution_space> policy(0, work_count);
+  Impl::parallel_scan_dispatch(Impl::NoLabel{}, policy, functor);
 }
 
 template <Kokkos::ExecutionPolicy ExecutionPolicy, class FunctorType,
           class ReturnType>
+  requires Kokkos::ExecutionSpace<typename ExecutionPolicy::execution_type>
 inline void parallel_scan(const std::string& str, const ExecutionPolicy& policy,
                           const FunctorType& functor,
                           ReturnType& return_value) {
-  /** Enforce correct use **/
   Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
       "parallel_scan", policy, str.c_str());
-
-  uint64_t kpID                = 0;
-  ExecutionPolicy inner_policy = policy;
-  Kokkos::Tools::Impl::begin_parallel_scan(inner_policy, functor, str, kpID);
-
-  if constexpr (Kokkos::is_view<ReturnType>::value) {
-    auto closure =
-        Kokkos::Impl::construct_with_shared_allocation_tracking_disabled<
-            Impl::ParallelScanWithTotal<FunctorType, ExecutionPolicy,
-                                        typename ReturnType::value_type>>(
-            functor, inner_policy, return_value);
-    closure.execute();
-  } else {
-    Kokkos::View<ReturnType, Kokkos::HostSpace> view(&return_value);
-    auto closure =
-        Kokkos::Impl::construct_with_shared_allocation_tracking_disabled<
-            Impl::ParallelScanWithTotal<FunctorType, ExecutionPolicy,
-                                        ReturnType>>(functor, inner_policy,
-                                                     view);
-    closure.execute();
-  }
-
-  Kokkos::Tools::Impl::end_parallel_scan(inner_policy, functor, str, kpID);
-
-  if (!Kokkos::is_view<ReturnType>::value)
-    policy.space().fence(
-        "Kokkos::parallel_scan: fence due to result being a value, not a view");
+  Impl::parallel_scan_dispatch(Impl::WithLabel{str}, policy, functor,
+                               return_value);
 }
 
 template <Kokkos::ExecutionPolicy ExecutionPolicy, class FunctorType,
           class ReturnType>
-inline void parallel_scan(const ExecutionPolicy& policy,
-                          const FunctorType& functor,
-                          ReturnType& return_value) {
-  /** Enforce correct use **/
+  requires Kokkos::ExecutionSpace<typename ExecutionPolicy::execution_type>
+KOKKOS_INLINE_FUNCTION void parallel_scan(const ExecutionPolicy& policy,
+                                          const FunctorType& functor,
+                                          ReturnType& return_value) {
+  KOKKOS_IF_ON_DEVICE(
+      Kokkos::abort(
+          "Kokkos::parallel_scan(ExecutionPolicy, functor, return) cannot be "
+          "called from device.\n");)
+
+  // Work around nvcc complaint about calling __host__ function from __host__
+  // __device__ function. Assert above that we are not actually calling on
+  // device.
+  KOKKOS_IMPL_DISABLE_CALLING_HOST_FROM_DEVICE_WARNINGS_PUSH()
   Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check("parallel_scan",
                                                               policy);
-
-  ::Kokkos::parallel_scan("", policy, functor, return_value);
+  Impl::parallel_scan_dispatch(Impl::NoLabel{}, policy, functor, return_value);
+  KOKKOS_IMPL_DISABLE_CALLING_HOST_FROM_DEVICE_WARNINGS_POP()
 }
 
 template <class FunctorType, class ReturnType>
 inline void parallel_scan(const std::string& str, const size_t work_count,
                           const FunctorType& functor,
                           ReturnType& return_value) {
-  /** Enforce correct use **/
   Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check(
       "parallel_scan", work_count, str.c_str());
-
   using execution_space =
-      typename Kokkos::Impl::FunctorPolicyExecutionSpace<FunctorType,
-                                                         void>::execution_space;
-
-  using policy = Kokkos::RangePolicy<execution_space>;
-
-  policy execution_policy(0, work_count);
-  parallel_scan(str, execution_policy, functor, return_value);
+      typename Impl::FunctorPolicyExecutionSpace<FunctorType,
+                                                 void>::execution_space;
+  RangePolicy<execution_space> policy(0, work_count);
+  Impl::parallel_scan_dispatch(Impl::WithLabel{str}, policy, functor,
+                               return_value);
 }
 
 template <class FunctorType, class ReturnType>
 inline void parallel_scan(const size_t work_count, const FunctorType& functor,
                           ReturnType& return_value) {
-  /** Enforce correct use **/
   Impl::CheckUsage<Impl::UsageRequires::insideExecEnv>::check("parallel_scan",
                                                               work_count);
-
-  ::Kokkos::parallel_scan("", work_count, functor, return_value);
+  using execution_space =
+      typename Impl::FunctorPolicyExecutionSpace<FunctorType,
+                                                 void>::execution_space;
+  RangePolicy<execution_space> policy(0, work_count);
+  Impl::parallel_scan_dispatch(Impl::NoLabel{}, policy, functor, return_value);
 }
 }  // namespace Kokkos
 #endif

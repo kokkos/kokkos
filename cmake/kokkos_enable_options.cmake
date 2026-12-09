@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# SPDX-FileCopyrightText: Copyright Contributors to the Kokkos project
+
 ########################## NOTES ###############################################
 #  List the options for configuring kokkos using CMake method of doing it.
 
@@ -78,6 +81,11 @@ if((Kokkos_ENABLE_COMPILE_AS_CMAKE_LANGUAGE OR Kokkos_ENABLE_MULTIPLE_CMAKE_LANG
     message(FATAL_ERROR "Building Kokkos with CUDA as language and c++20 requires CMake version 3.25.2 or higher.")
   endif()
 endif()
+if((Kokkos_ENABLE_COMPILE_AS_CMAKE_LANGUAGE OR Kokkos_ENABLE_MULTIPLE_CMAKE_LANGUAGES) AND Kokkos_ENABLE_SYCL)
+  if(CMAKE_VERSION VERSION_LESS "4.5")
+    message(FATAL_ERROR "Building Kokkos with SYCL as a CMake language requires CMake version 4.5 or higher.")
+  endif()
+endif()
 kokkos_enable_option(
   HIP_MULTIPLE_KERNEL_INSTANTIATIONS OFF
   "Whether multiple kernels are instantiated at compile time - improve performance but increase compile time"
@@ -108,11 +116,6 @@ kokkos_enable_option(
   IMPL_REF_COUNT_BRANCH_UNLIKELY ON "Whether to use the C++20 `[[unlikely]]` attribute in the view reference counting"
 )
 mark_as_advanced(Kokkos_ENABLE_IMPL_REF_COUNT_BRANCH_UNLIKELY)
-kokkos_enable_option(
-  IMPL_VIEW_OF_VIEWS_DESTRUCTOR_PRECONDITION_VIOLATION_WORKAROUND OFF
-  "Whether to enable a workaround for invalid use of View of Views that causes program hang on destruction."
-)
-mark_as_advanced(Kokkos_ENABLE_IMPL_VIEW_OF_VIEWS_DESTRUCTOR_PRECONDITION_VIOLATION_WORKAROUND)
 
 kokkos_enable_option(EXPERIMENTAL_CXX20_MODULES OFF "Whether to export C++20 modules for Kokkos")
 if(Kokkos_ENABLE_EXPERIMENTAL_CXX20_MODULES)
@@ -195,11 +198,6 @@ check_device_specific_options(
 )
 check_device_specific_options(DEVICE HPX OPTIONS IMPL_HPX_ASYNC_DISPATCH)
 check_device_specific_options(DEVICE OPENACC OPTIONS OPENACC_FORCE_HOST_AS_DEVICE)
-
-# Needed due to change from deprecated name to new header define name
-if(KOKKOS_ENABLE_AGGRESSIVE_VECTORIZATION)
-  set(KOKKOS_OPT_RANGE_AGGRESSIVE_VECTORIZATION ON)
-endif()
 
 # Force consistency of KOKKOS_ENABLE_CUDA_RELOCATABLE_DEVICE_CODE
 # and CMAKE_CUDA_SEPARABLE_COMPILATION when we are compiling

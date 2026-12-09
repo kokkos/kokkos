@@ -39,18 +39,35 @@ class Kokkos::Impl::ParallelFor<FunctorType, Kokkos::TeamPolicy<Properties...>,
       const auto& functor_wrapper,
       const sycl::local_accessor<char, 1>& team_scratch_memory_L0,
       const size_t (&scratch_size)[2], const int shmem_begin,
-      const sycl::global_ptr<char> global_scratch_ptr) {
+      const sycl::global_ptr<char> global_scratch_ptr,
+      const sycl::global_ptr<int32_t> scratch_locks,
+      const size_t num_scratch_locks) {
     return [=](sycl::nd_item<2> item) {
+#ifdef KOKKOS_ENABLE_IMPL_SYCL_OUT_OF_ORDER_QUEUES
+      (void)scratch_locks;
+      (void)num_scratch_locks;
+      size_t threadid = item.get_group(1);
+#else
+      size_t threadid = 0;
+      if (scratch_size[1] > 0)
+        threadid =
+            sycl_get_scratch_index(item, scratch_locks, num_scratch_locks);
+#endif
+
       const member_type team_member(
           team_scratch_memory_L0.get_multi_ptr<sycl::access::decorated::yes>(),
           shmem_begin, scratch_size[0],
-          global_scratch_ptr + item.get_group(1) * scratch_size[1],
-          scratch_size[1], item, item.get_group_linear_id(),
-          item.get_group_range(1));
+          global_scratch_ptr + threadid * scratch_size[1], scratch_size[1],
+          item, item.get_group_linear_id(), item.get_group_range(1));
       if constexpr (std::is_void_v<work_tag>)
         functor_wrapper.get_functor()(team_member);
       else
         functor_wrapper.get_functor()(work_tag(), team_member);
+
+#ifndef KOKKOS_ENABLE_IMPL_SYCL_OUT_OF_ORDER_QUEUES
+      if (scratch_size[1] > 0)
+        sycl_release_scratch_index(item, scratch_locks, threadid);
+#endif
     };
   }
 
@@ -78,26 +95,23 @@ class Kokkos::Impl::ParallelFor<FunctorType, Kokkos::TeamPolicy<Properties...>,
       const auto shmem_begin       = m_shmem_begin;
       const size_t scratch_size[2] = {m_scratch_size[0], m_scratch_size[1]};
 
-      auto lambda =
-          create_team_for_lambda(functor_wrapper, team_scratch_memory_L0,
-                                 scratch_size, shmem_begin, global_scratch_ptr);
+      auto lambda = create_team_for_lambda(
+          functor_wrapper, team_scratch_memory_L0, scratch_size, shmem_begin,
+          global_scratch_ptr,
+          space.impl_internal_space_instance()->m_scratch_locks,
+          space.impl_internal_space_instance()->m_num_scratch_locks);
 
-      static sycl::kernel kernel = [&] {
-        sycl::kernel_id functor_kernel_id =
-            sycl::get_kernel_id<decltype(lambda)>();
-        auto kernel_bundle =
-            sycl::get_kernel_bundle<sycl::bundle_state::executable>(
-                q.get_context(), std::vector{functor_kernel_id});
-        return kernel_bundle.get_kernel(functor_kernel_id);
-      }();
+      // Ensure the same kernel bundle is used both for launching and for
+      // querying TeamPolicy::team_size_max/recommended.
+      const Impl::SYCLKernelBundleAndKernel bundle_and_kernel =
+          Impl::sycl_get_kernel_bundle_and_kernel<decltype(lambda)>(q);
+      const sycl::kernel& kernel = bundle_and_kernel.kernel;
       auto max_sg_size =
           kernel
               .get_info<sycl::info::kernel_device_specific::max_sub_group_size>(
                   q.get_device());
       auto final_vector_size = std::min<int>(m_vector_size, max_sg_size);
-      // FIXME_SYCL For some reason, explicitly enforcing the kernel bundle to
-      // be used gives a runtime error.
-      // cgh.use_kernel_bundle(kernel_bundle);
+      cgh.use_kernel_bundle(bundle_and_kernel.bundle);
 
 #ifndef KOKKOS_IMPL_SYCL_USE_IN_ORDER_QUEUES
       cgh.depends_on(memcpy_event);
@@ -134,18 +148,22 @@ class Kokkos::Impl::ParallelFor<FunctorType, Kokkos::TeamPolicy<Properties...>,
 
     auto& instance = *m_policy.space().impl_internal_space_instance();
 
-    // Only let one instance at a time resize the instance's scratch memory
-    // allocations.
-    std::scoped_lock<std::mutex> team_scratch_lock(
-        instance.m_team_scratch_mutex);
-
     // Functor's reduce memory, team scan memory, and team shared memory depend
     // upon team size.
     int scratch_pool_id = instance.acquire_team_scratch_space();
     const sycl::global_ptr<char> global_scratch_ptr =
         static_cast<sycl::global_ptr<char>>(instance.resize_team_scratch_space(
             scratch_pool_id,
-            static_cast<ptrdiff_t>(m_scratch_size[1]) * m_league_size));
+#ifdef KOKKOS_ENABLE_IMPL_SYCL_OUT_OF_ORDER_QUEUES
+            static_cast<ptrdiff_t>(m_scratch_size[1]) * m_league_size
+#else
+            m_scratch_size[1] *
+                std::min<ptrdiff_t>(
+                    instance.m_num_scratch_locks /
+                        static_cast<size_t>(m_team_size * m_vector_size),
+                    m_league_size)
+#endif
+            ));
 
     Kokkos::Impl::SYCLInternal::IndirectKernelMem& indirectKernelMem =
         instance.get_indirect_kernel_mem();
@@ -156,7 +174,7 @@ class Kokkos::Impl::ParallelFor<FunctorType, Kokkos::TeamPolicy<Properties...>,
     sycl::event event = sycl_direct_launch(global_scratch_ptr, functor_wrapper,
                                            functor_wrapper.get_copy_event());
     functor_wrapper.register_event(event);
-    instance.register_team_scratch_event(scratch_pool_id, event);
+    instance.release_team_scratch_space(scratch_pool_id);
   }
 
   ParallelFor(FunctorType const& arg_functor, Policy const& arg_policy)

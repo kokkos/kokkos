@@ -7,12 +7,17 @@
 #include <Kokkos_Macros.hpp>
 #include <Kokkos_Core_fwd.hpp>
 #include <impl/Kokkos_Error.hpp>  // Impl::throw_runtime_exception
+#include <Kokkos_Atomic.hpp>
 
 #include <cstdint>
 #include <string>
+#include <type_traits>
 
 namespace Kokkos {
 namespace Impl {
+
+template <class DstMemorySpace, class SrcMemorySpace>
+struct MemorySpaceAccess;
 
 template <class MemorySpace = void, class DestroyFunctor = void>
 class SharedAllocationRecord;
@@ -175,8 +180,7 @@ class SharedAllocationRecord<void, void> {
   /* User's memory begins at the end of the header */
   size_t size() const { return m_alloc_size - sizeof(SharedAllocationHeader); }
 
-  /* Cannot be 'constexpr' because 'm_count' is volatile */
-  int use_count() const { return *static_cast<const volatile int*>(&m_count); }
+  int use_count() const { return Kokkos::atomic_load(&m_count); }
 
   /* Increment use count */
   static void increment(SharedAllocationRecord*);
@@ -429,23 +433,11 @@ SharedAllocationRecord<void, void>
     HostInaccessibleSharedAllocationRecordCommon<MemorySpace>::s_root_record;
 #endif
 
-#define KOKKOS_IMPL_SHARED_ALLOCATION_SPECIALIZATION(MEMORY_SPACE)        \
-  template <>                                                             \
-  class Kokkos::Impl::SharedAllocationRecord<MEMORY_SPACE, void>          \
-      : public Kokkos::Impl::SharedAllocationRecordCommon<MEMORY_SPACE> { \
-    using SharedAllocationRecordCommon<                                   \
-        MEMORY_SPACE>::SharedAllocationRecordCommon;                      \
-  }
-
-#define KOKKOS_IMPL_HOST_INACCESSIBLE_SHARED_ALLOCATION_SPECIALIZATION(    \
-    MEMORY_SPACE)                                                          \
-  template <>                                                              \
-  class Kokkos::Impl::SharedAllocationRecord<MEMORY_SPACE, void>           \
-      : public Kokkos::Impl::HostInaccessibleSharedAllocationRecordCommon< \
-            MEMORY_SPACE> {                                                \
-    using HostInaccessibleSharedAllocationRecordCommon<                    \
-        MEMORY_SPACE>::HostInaccessibleSharedAllocationRecordCommon;       \
-  }
+template <class MemorySpace>
+using SharedAllocationRecordBase = std::conditional_t<
+    Kokkos::Impl::MemorySpaceAccess<Kokkos::HostSpace, MemorySpace>::accessible,
+    SharedAllocationRecordCommon<MemorySpace>,
+    HostInaccessibleSharedAllocationRecordCommon<MemorySpace>>;
 
 #define KOKKOS_IMPL_SHARED_ALLOCATION_RECORD_EXPLICIT_INSTANTIATION( \
     MEMORY_SPACE)                                                    \
@@ -540,7 +532,12 @@ class SharedAllocationRecord
 
 template <class MemorySpace>
 class SharedAllocationRecord<MemorySpace, void>
-    : public SharedAllocationRecord<void, void> {};
+    : public SharedAllocationRecordBase<MemorySpace> {
+  using base_type = SharedAllocationRecordBase<MemorySpace>;
+
+ public:
+  using base_type::base_type;
+};
 
 union SharedAllocationTracker {
  private:
@@ -657,11 +654,12 @@ union SharedAllocationTracker {
   }
 
   KOKKOS_FORCEINLINE_FUNCTION
+  // NOLINTNEXTLINE(bugprone-exception-escape)
   SharedAllocationTracker& operator=(SharedAllocationTracker&& rhs) {
     if (&rhs == this) return *this;
-    auto swap_tmp     = m_record_bits;
-    m_record_bits     = rhs.m_record_bits;
-    rhs.m_record_bits = swap_tmp;
+    KOKKOS_IMPL_SHARED_ALLOCATION_TRACKER_DECREMENT
+    this->m_record_bits = rhs.m_record_bits;
+    rhs.m_record_bits   = DO_NOT_DEREF_FLAG;
     return *this;
   }
 

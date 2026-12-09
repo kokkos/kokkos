@@ -25,14 +25,6 @@ import kokkos.core_impl;
 #define KOKKOS_IMPL_BASE_FRIEND_FN_DERIVED_ACCESS_RESTRICTION_FIXED
 #endif
 
-// FIXME Temporary flag to identify which simd types have not yet been modified
-// to be device constructible. To be removed when the rest of simd types are
-// device constructible
-#if defined(KOKKOS_ARCH_AVX512XEON) || defined(KOKKOS_ARCH_ARM_SVE) || \
-    defined(KOKKOS_ARCH_ARM_NEON) || defined(KOKKOS_ENABLE_OPENACC)
-#define KOKKOS_IMPL_SIMD_DEVICE_COMPAT_TRANSITION
-#endif
-
 #ifdef KOKKOS_IMPL_SIMD_DEVICE_COMPAT_TRANSITION
 #define KOKKOS_IMPL_SIMD_FUNCTION_EXECSPACE_SPECIFIER \
   KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
@@ -394,6 +386,20 @@ template <class T, class Abi>
 KOKKOS_IMPL_SIMD_FUNCTION_EXECSPACE_SPECIFIER T
 reduce_max(const basic_simd<T, Abi>& x) noexcept {
   return reduce_max(x, typename basic_simd<T, Abi>::mask_type(true));
+}
+
+template <typename T, typename U>
+KOKKOS_FORCEINLINE_FUNCTION constexpr auto select(bool c, T const& a,
+                                                  U const& b)
+    -> std::remove_cvref_t<decltype(c ? a : b)> {
+  return c ? a : b;
+}
+
+template <typename T, typename Abi, typename U, typename V>
+KOKKOS_FORCEINLINE_FUNCTION constexpr auto select(
+    basic_simd_mask<T, Abi> const& c, U const& a, V const& b) noexcept
+    -> decltype(impl_simd_select(c, a, b)) {
+  return impl_simd_select(c, a, b);
 }
 
 }  // namespace Experimental
