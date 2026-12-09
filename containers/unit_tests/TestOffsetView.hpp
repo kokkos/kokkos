@@ -61,6 +61,32 @@ void test_offsetview_construction_deprecated() {
     ASSERT_EQ(ov.end(i), deprecated.end(i));
     ASSERT_EQ(ov.extent(i), deprecated.extent(i));
   }
+
+  {
+    using offset_view_2d_type =
+        Kokkos::Experimental::OffsetView<Scalar**, Device>;
+    using range_type = std::pair<int64_t, int64_t>;
+
+    const Kokkos::Array<int64_t, 2> begins2D = {-1, 2};
+    const Kokkos::Array<int64_t, 2> ends2D   = {4, 7};
+    offset_view_2d_type expected("expected", begins2D, ends2D);
+
+    offset_view_2d_type from_label("from_label", range_type{-1, 3},
+                                   range_type{2, 6});
+    offset_view_2d_type from_prop(Kokkos::view_alloc("from_prop"),
+                                  range_type{-1, 3}, range_type{2, 6});
+
+    ASSERT_EQ("from_label", from_label.label());
+    ASSERT_EQ("from_prop", from_prop.label());
+    for (unsigned int i = 0; i < expected.rank(); ++i) {
+      ASSERT_EQ(expected.begin(i), from_label.begin(i));
+      ASSERT_EQ(expected.end(i), from_label.end(i));
+      ASSERT_EQ(expected.extent(i), from_label.extent(i));
+      ASSERT_EQ(expected.begin(i), from_prop.begin(i));
+      ASSERT_EQ(expected.end(i), from_prop.end(i));
+      ASSERT_EQ(expected.extent(i), from_prop.extent(i));
+    }
+  }
 }
 KOKKOS_IMPL_DISABLE_DEPRECATED_WARNINGS_POP()
 #endif

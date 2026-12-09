@@ -713,13 +713,7 @@ class OffsetView : public View<DataType, Properties...> {
                                          range5, range6, range7},
                                         std::string(arg_label).c_str()),
             deprecated_ranges_to_ends({range0, range1, range2, range3, range4,
-                                       range5, range6, range7})) {
-    static_assert(
-        base_t::rank() != 2,
-        "OffsetView: pair constructors are ambiguous for rank-2 views — "
-        "{a,b},{c,d} could mean two 1D ranges or one 2D begins+ends array. "
-        "Use begins/ends range constructors instead.");
-  }
+                                       range5, range6, range7})) {}
 
   template <class... P>
   KOKKOS_DEPRECATED_WITH_COMMENT(
@@ -742,13 +736,7 @@ class OffsetView : public View<DataType, Properties...> {
                                          range5, range6, range7},
                                         label_from_view_ctor_prop(arg_prop)),
             deprecated_ranges_to_ends({range0, range1, range2, range3, range4,
-                                       range5, range6, range7})) {
-    static_assert(
-        base_t::rank() != 2,
-        "OffsetView: pair constructors are ambiguous for rank-2 views — "
-        "{a,b},{c,d} could mean two 1D ranges or one 2D begins+ends array. "
-        "Use begins/ends range constructors instead.");
-  }
+                                       range5, range6, range7})) {}
 #endif
 
   template <class... P>
