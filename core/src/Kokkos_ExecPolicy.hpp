@@ -79,7 +79,9 @@ struct InlineHandleType {
   static_assert(Kokkos::Experimental::ThreadHandle<ThreadHandle>,
                 "InlineHandle requires a Kokkos::Experimental::ThreadHandle.");
 
-  ThreadHandle const& thread;
+  // By value. ThreadHandle only refers to the team member, so this copy
+  // stays valid when the argument is a temporary.
+  ThreadHandle thread;
   using thread_handle   = ThreadHandle;
   using member_type     = typename ThreadHandle::member_type;
   using execution_space = typename ThreadHandle::execution_space;
