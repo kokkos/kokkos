@@ -10,7 +10,6 @@ SPDX-License-Identifier: (BSD-3-Clause)
 
 #include <algorithm>  // min, max
 #include <desul/atomics/Common.hpp>
-#include <cstring>  // memcpy
 #include <type_traits>
 
 namespace desul {
