@@ -9,7 +9,6 @@
 #include <Kokkos_InitializeFinalize.hpp>
 #include <impl/Kokkos_Utilities.hpp>
 
-#include <string>
 #include <type_traits>
 
 // FIXME: Obtain file and line number information via std::source_location
@@ -28,14 +27,21 @@ class TeamPolicy;
 
 namespace Impl {
 
+[[noreturn]] void report_usage_error(const char* func_name,
+                                     const char* policy_name,
+                                     const char* label);
+[[noreturn]] void report_exec_space_ctor_error(const char* name);
+
+[[noreturn]] void report_exec_space_dtor_error(const char* name);
+
 template <typename T>
-const char* fetch_policy_name(const T&) {
-  if ((std::is_same_v<T, std::size_t>) ||
-      (Kokkos::Impl::is_specialization_of_v<T, Kokkos::RangePolicy>))
+constexpr const char* fetch_policy_name() {
+  if constexpr ((std::is_same_v<T, std::size_t>) ||
+                is_specialization_of_v<T, RangePolicy>)
     return "RangePolicy";
-  else if (Kokkos::Impl::is_specialization_of_v<T, Kokkos::MDRangePolicy>)
+  else if constexpr (is_specialization_of_v<T, MDRangePolicy>)
     return "MDRangePolicy";
-  else if (Kokkos::Impl::is_specialization_of_v<T, Kokkos::TeamPolicy>)
+  else if constexpr (is_specialization_of_v<T, TeamPolicy>)
     return "TeamPolicy";
   else
     return "Probably nested execution policy";
@@ -55,15 +61,10 @@ struct UsageRequires {
 template <>
 struct CheckUsage<UsageRequires::isInitialized> {
   template <typename T>
-  static void check(const char* func_name, const T& exec_policy,
+  static void check(const char* func_name, const T&,
                     const char* meta_data = "no-label") {
-    if (!Kokkos::is_initialized()) {
-      std::string str("Kokkos ERROR: attempting to call ");
-      str += std::string(func_name) + "() " +
-             "**before** Kokkos::initialize() was called." + " Concerns " +
-             meta_data + " with exec policy " + fetch_policy_name(exec_policy) +
-             ".";
-      Kokkos::abort(str.c_str());
+    if (!Kokkos::is_initialized()) [[unlikely]] {
+      report_usage_error(func_name, fetch_policy_name<T>(), meta_data);
     }
   }
 };
@@ -71,15 +72,10 @@ struct CheckUsage<UsageRequires::isInitialized> {
 template <>
 struct CheckUsage<UsageRequires::isNotFinalized> {
   template <typename T>
-  static void check(const char* func_name, const T& exec_policy,
+  static void check(const char* func_name, const T&,
                     const char* meta_data = "no-label") {
-    if (Kokkos::is_finalized()) {
-      std::string str("Kokkos ERROR: attempting to call ");
-      str += std::string(func_name) + "() " +
-             "**after** Kokkos::finalize() was called." + " Concerns " +
-             meta_data + " with exec policy " + fetch_policy_name(exec_policy) +
-             ".";
-      Kokkos::abort(str.c_str());
+    if (Kokkos::is_finalized()) [[unlikely]] {
+      report_usage_error(func_name, fetch_policy_name<T>(), meta_data);
     }
   }
 };
@@ -101,33 +97,17 @@ struct CheckUsage<UsageRequires::insideExecEnv> {
 // NOLINTBEGIN(bugprone-exception-escape)
 inline void check_execution_space_constructor_precondition(
     char const* name) noexcept {
-  if (Kokkos::is_finalized()) {
-    std::string err("Kokkos ERROR: ");
-    err += std::string(name) +
-           " execution space is being constructed"
-           " after finalize() has been called";
-    Kokkos::abort(err.c_str());
-  }
-  if (!Kokkos::is_initialized()) {
-    std::string err("Kokkos ERROR: ");
-    err += std::string(name) +
-           " execution space is being constructed"
-           " before initialize() has been called";
-    Kokkos::abort(err.c_str());
+  if (!Kokkos::is_initialized()) [[unlikely]] {
+    report_exec_space_ctor_error(name);
   }
 }
 
 inline void check_execution_space_destructor_precondition(
     char const* name) noexcept {
-  if (Kokkos::is_finalized()) {
-    std::string err("Kokkos ERROR: ");
-    err += std::string(name) +
-           " execution space is being destructed"
-           " after finalize() has been called";
-    Kokkos::abort(err.c_str());
+  if (Kokkos::is_finalized()) [[unlikely]] {
+    report_exec_space_dtor_error(name);
   }
 }
-// NOLINTEND(bugprone-exception-escape)
 
 }  // namespace Impl
 }  // namespace Kokkos
