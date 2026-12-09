@@ -4,7 +4,6 @@
 #ifndef KOKKOS_CHECK_USAGE_HPP
 #define KOKKOS_CHECK_USAGE_HPP
 
-#include <Kokkos_Abort.hpp>
 #include <Kokkos_Macros.hpp>
 #include <Kokkos_InitializeFinalize.hpp>
 #include <impl/Kokkos_Utilities.hpp>
@@ -27,12 +26,11 @@ class TeamPolicy;
 
 namespace Impl {
 
+[[noreturn]] void report_exec_space_ctor_error(const char* name);
+[[noreturn]] void report_exec_space_dtor_error(const char* name);
 [[noreturn]] void report_usage_error(const char* func_name,
                                      const char* policy_name,
                                      const char* label);
-[[noreturn]] void report_exec_space_ctor_error(const char* name);
-
-[[noreturn]] void report_exec_space_dtor_error(const char* name);
 
 template <typename T>
 constexpr const char* fetch_policy_name() {
@@ -94,7 +92,6 @@ struct CheckUsage<UsageRequires::insideExecEnv> {
   }
 };
 
-// NOLINTBEGIN(bugprone-exception-escape)
 inline void check_execution_space_constructor_precondition(
     char const* name) noexcept {
   if (!Kokkos::is_initialized()) [[unlikely]] {
