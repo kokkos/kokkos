@@ -62,6 +62,11 @@ void test_offsetview_construction_deprecated() {
     ASSERT_EQ(ov.extent(i), deprecated.extent(i));
   }
 
+  ASSERT_DEATH((offset_view_type("deprecated", {begins3D[0], ends3D[0] - 1},
+                                 {begins3D[1], ends3D[1] - 1},
+                                 {begins3D[2], ends3D[2] - 1}, {10, 12})),
+               "");
+
   {
     using offset_view_2d_type =
         Kokkos::Experimental::OffsetView<Scalar**, Device>;

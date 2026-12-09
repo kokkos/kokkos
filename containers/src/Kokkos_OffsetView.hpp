@@ -666,17 +666,26 @@ class OffsetView : public View<DataType, Properties...> {
 
   static begins_type deprecated_ranges_to_begins(
       const deprecated_ranges_type& ranges, const char* label) {
-    Impl::OffsetViewErrorMessage msg;
-    msg << "label=(\"" << label << "\")\n";
-    bool has_valid_begin{true};
-    for (size_t i = base_t::rank(); i < ranges.size(); ++i) {
-      if (ranges[i].first == invalid_index()) continue;
-      msg << "OffsetView of rank " << base_t::rank()
-          << " requires invalid index in dimension " << i << "\n"
-          << "The acutal given index is " << ranges[i].first << "]\n";
-      has_valid_begin = false;
+    const auto first_extra_range = std::find_if(
+        ranges.begin() + base_t::rank(), ranges.end(),
+        [](const auto& range) { return range.first != invalid_index(); });
+
+    if (first_extra_range != ranges.end()) {
+      Impl::OffsetViewErrorMessage msg;
+      msg << "OffsetView with "
+          << "label=(\"" << label << "\") "
+          << "and rank=(" << base_t::rank() << ")\n";
+      for (auto it = first_extra_range; it != ranges.end(); ++it) {
+        if (it->first != invalid_index()) {
+          msg << "Dimension " << it - ranges.begin() << " "
+              << "was initialized with index begin=(" << it->first << ") "
+              << "but has to be set to 'OffsetView::invalid_index()' "
+              << "in all dimensions larger than or equal to rank ("
+              << base_t::rank() << ")!\n";
+        }
+      }
+      Kokkos::abort(msg.c_str());
     }
-    if (not has_valid_begin) Kokkos::abort(msg.c_str());
     begins_type begins{};
     for (size_t i = 0; i < base_t::rank(); ++i) begins[i] = ranges[i].first;
     return begins;
