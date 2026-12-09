@@ -32,9 +32,9 @@ workflow:
   artifacts:
     when: always
     paths:
-      - build/result_${CI_JOB_STAGE}.xml
+      - build/result_${CI_JOB_NAME_SLUG}.xml
     reports:
-      junit: build/result_${CI_JOB_STAGE}.xml
+      junit: build/result_${CI_JOB_NAME_SLUG}.xml
 
 NVIDIA-HOPPER-OPENACC:
   extends: .common-setup
@@ -57,7 +57,7 @@ NVIDIA-HOPPER-OPENACC:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_STAGE}.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_NAME_SLUG}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
@@ -85,7 +85,7 @@ NVIDIA-RTX5080:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_STAGE}.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_NAME_SLUG}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
@@ -123,7 +123,7 @@ NVIDIA-GH200:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_STAGE}.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_NAME_SLUG}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
@@ -151,7 +151,7 @@ NVIDIA-P100:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_STAGE}.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_NAME_SLUG}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
@@ -188,7 +188,7 @@ INTEL-DATA-CENTER-MAX-1100:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_STAGE}.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_NAME_SLUG}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
@@ -232,7 +232,7 @@ INTEL-B70:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_STAGE}.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_NAME_SLUG}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
@@ -266,7 +266,7 @@ INTEL-DATA-CENTER-MAX-1100-OUT-OF-ORDER:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_STAGE}.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_NAME_SLUG}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
@@ -301,7 +301,7 @@ AMD-MI300A:
       -D CDASH_MODEL=${CDASH_MODEL}
       -D GITHUB_PR_ID="${GITHUB_PR_ID}"
       -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-      -D OUTPUT_JUNIT_FILE=result_${CI_JOB_STAGE}.xml
+      -D OUTPUT_JUNIT_FILE=result_${CI_JOB_NAME_SLUG}.xml
       -S scripts/CTestRun.cmake
       -D CTEST_SITE="gitlab.spack.io"
       -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
@@ -344,7 +344,7 @@ NVIDIA-GRACE-GRACE:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_STAGE}.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_NAME_SLUG}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
@@ -375,7 +375,7 @@ NVIDIA-DGX-SPARK:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_STAGE}.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_NAME_SLUG}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
