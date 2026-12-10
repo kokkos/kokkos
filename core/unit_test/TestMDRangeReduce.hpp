@@ -67,26 +67,27 @@ TEST(TEST_CATEGORY, mdrange_parallel_reduce_primitive_types) {
   }
 }
 
-template <typename index_t>
+// Tag types used as the ReducerTag template parameter in the tests below
+template <typename IndexType>
 struct MinLocTag {
-  using array_type   = Kokkos::Array<index_t, 3>;
+  using array_type   = Kokkos::Array<IndexType, 3>;
   using reducer_type = Kokkos::MinLoc<float, array_type>;
 };
 
-template <typename index_t>
+template <typename IndexType>
 struct MaxLocTag {
-  using array_type   = Kokkos::Array<index_t, 3>;
+  using array_type   = Kokkos::Array<IndexType, 3>;
   using reducer_type = Kokkos::MaxLoc<float, array_type>;
 };
 
-template <typename index_t>
+template <typename IndexType>
 struct MinMaxLocTag {
-  using array_type   = Kokkos::Array<index_t, 3>;
+  using array_type   = Kokkos::Array<IndexType, 3>;
   using reducer_type = Kokkos::MinMaxLoc<float, array_type>;
 };
 
 template <typename ReducerTag>
-void test_loc_reducer_array_rank3() {
+void test_loc_reducer_mdrange_3d() {
   using array_type   = typename ReducerTag::array_type;
   using index_type   = typename array_type::value_type;
   using reducer_type = typename ReducerTag::reducer_type;
@@ -169,21 +170,22 @@ void test_loc_reducer_array_rank3() {
 }
 
 template <typename IndexType>
-void test_loc_array_index_reducers() {
-  test_loc_reducer_array_rank3<MinLocTag<IndexType>>();
-  test_loc_reducer_array_rank3<MaxLocTag<IndexType>>();
-  test_loc_reducer_array_rank3<MinMaxLocTag<IndexType>>();
+void test_all_loc_reducers_mdrange_3d() {
+  test_loc_reducer_mdrange_3d<MinLocTag<IndexType>>();
+  test_loc_reducer_mdrange_3d<MaxLocTag<IndexType>>();
+  test_loc_reducer_mdrange_3d<MinMaxLocTag<IndexType>>();
 }
 
-TEST(TEST_CATEGORY, min_max_loc_reduction_3d) {
+TEST(TEST_CATEGORY, min_max_loc_reducers_mdrange_3d) {
   // FIXME_OPENACC: MinLoc/MaxLoc/MinMaxLoc MDRange reductions not implemented
 #if !defined(KOKKOS_ENABLE_OPENACC)
-  test_loc_array_index_reducers<int32_t>();
-  test_loc_array_index_reducers<int64_t>();
-  test_loc_array_index_reducers<uint32_t>();
-  test_loc_array_index_reducers<uint64_t>();
+  test_all_loc_reducers_mdrange_3d<int32_t>();
+  test_all_loc_reducers_mdrange_3d<int64_t>();
+  test_all_loc_reducers_mdrange_3d<uint32_t>();
+  test_all_loc_reducers_mdrange_3d<uint64_t>();
 #else
-  GTEST_SKIP() << "MinLoc/MaxLoc reductions not yet implemented for OpenACC";
+  GTEST_SKIP() << "MinLoc/MaxLoc/MinMaxLoc MDRange reductions not yet "
+                  "implemented for OpenACC";
 #endif
 }
 
