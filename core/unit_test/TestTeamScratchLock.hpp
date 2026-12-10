@@ -30,6 +30,10 @@ int run(const int rep, const int team_size) {
                                  Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
 
   ExecSpace exec;
+
+  if (policy_t{exec, 1, 1}.team_size_max(KOKKOS_LAMBDA(const member_t&){},
+                                         Kokkos::ParallelForTag{}) < team_size)
+    return 0;
   const int num_words = 256;
 
   const int league_size = std::max<int>(
@@ -82,18 +86,10 @@ TEST(TEST_CATEGORY, team_scratch_lock_handoff) {
   // number of GPU dies, so that consecutive owners of a slot run on different
   // dies (no shared cache) and a missing release/acquire becomes visible.
   // Repeat to give a racy implementation more chances to fail.
-
-  using policy_t     = Kokkos::TeamPolicy<TEST_EXECSPACE>;
-  using member_t     = typename policy_t::member_type;
-  auto team_size_max = policy_t{TEST_EXECSPACE{}, 1, 1}.team_size_max(
-      KOKKOS_LAMBDA(const member_t&){}, Kokkos::ParallelForTag{});
-
-  for (int team_size : {1, 3, 5, 7, 11}) {
-    if (team_size > team_size_max) continue;
+  for (int team_size : {1, 3, 5, 7, 11})
     for (int rep = 0; rep < 3; ++rep)
       EXPECT_EQ(0, run<TEST_EXECSPACE>(rep, team_size))
           << "team_size " << team_size << " repetition " << rep;
-  }
 }
 
 }  // namespace
