@@ -26,16 +26,15 @@ class TeamPolicy;
 
 namespace Impl {
 
-[[noreturn]] void report_exec_space_ctor_error(const char* name);
-[[noreturn]] void report_exec_space_dtor_error(const char* name);
-[[noreturn]] void report_usage_error(const char* func_name,
-                                     const char* policy_name,
-                                     const char* label);
+void report_exec_space_ctor_error(const char* name);
+void report_exec_space_dtor_error(const char* name);
+void report_usage_error(const char* func_name, const char* policy_name,
+                        const char* label);
 
 template <typename T>
 constexpr const char* fetch_policy_name() {
   if constexpr ((std::is_same_v<T, std::size_t>) ||
-                is_specialization_of_v<T, RangePolicy>)
+                (is_specialization_of_v<T, RangePolicy>))
     return "RangePolicy";
   else if constexpr (is_specialization_of_v<T, MDRangePolicy>)
     return "MDRangePolicy";
@@ -92,6 +91,7 @@ struct CheckUsage<UsageRequires::insideExecEnv> {
   }
 };
 
+// NOLINTBEGIN(bugprone-exception-escape)
 inline void check_execution_space_constructor_precondition(
     char const* name) noexcept {
   if (!Kokkos::is_initialized()) [[unlikely]] {
@@ -105,6 +105,7 @@ inline void check_execution_space_destructor_precondition(
     report_exec_space_dtor_error(name);
   }
 }
+// NOLINTEND(bugprone-exception-escape)
 
 }  // namespace Impl
 }  // namespace Kokkos
