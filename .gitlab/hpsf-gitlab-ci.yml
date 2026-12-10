@@ -29,6 +29,12 @@ workflow:
     - ulimit -c 0
   after_script:
     - sed -n "s/[0-9]*:[ ]\[[ ]*OK \] \([^ ]*\) (\([0-9]*\) ms)/\2 \1/p" test_results.txt | sort -nr | head
+  artifacts:
+    when: always
+    paths:
+      - build/result_${CI_JOB_NAME_SLUG}.xml
+    reports:
+      junit: build/result_${CI_JOB_NAME_SLUG}.xml
 
 NVIDIA-HOPPER-OPENACC:
   extends: .common-setup
@@ -51,19 +57,12 @@ NVIDIA-HOPPER-OPENACC:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_hopper_openacc.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_NAME_SLUG}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
         -D CTEST_NOTES_FILES=/builds/kokkos/kokkos/build/CMakeCache.txt
       | tee test_results.txt
-  artifacts:
-    when: always
-    paths:
-      - build/result_hopper_openacc.xml
-    reports:
-      junit: build/result_hopper_openacc.xml
-
 
 NVIDIA-RTX5080:
   extends: .common-setup
@@ -86,18 +85,12 @@ NVIDIA-RTX5080:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_rtx5080.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_NAME_SLUG}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
         -D CTEST_NOTES_FILES=/builds/kokkos/kokkos/build/CMakeCache.txt
       | tee test_results.txt
-  artifacts:
-    when: always
-    paths:
-      - build/result_rtx5080.xml
-    reports:
-      junit: build/result_rtx5080.xml
 
 NVIDIA-GH200:
   extends: .common-setup
@@ -130,18 +123,12 @@ NVIDIA-GH200:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_gh200.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_NAME_SLUG}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
         -D CTEST_NOTES_FILES=/builds/kokkos/kokkos/build/CMakeCache.txt
       | tee test_results.txt
-  artifacts:
-    when: always
-    paths:
-      - build/result_gh200.xml
-    reports:
-      junit: build/result_gh200.xml
 
 NVIDIA-P100:
   extends: .common-setup
@@ -164,18 +151,12 @@ NVIDIA-P100:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_p100.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_NAME_SLUG}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
         -D CTEST_NOTES_FILES=/builds/kokkos/kokkos/build/CMakeCache.txt
       | tee test_results.txt
-  artifacts:
-    when: always
-    paths:
-      - build/result_p100.xml
-    reports:
-      junit: build/result_p100.xml
 
 INTEL-DATA-CENTER-MAX-1100:
   extends: .common-setup
@@ -207,18 +188,12 @@ INTEL-DATA-CENTER-MAX-1100:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_pvc1100.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_NAME_SLUG}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
         -D CTEST_NOTES_FILES=/builds/kokkos/kokkos/build/CMakeCache.txt
       | tee test_results.txt
-  artifacts:
-    when: always
-    paths:
-      - build/result_pvc1100.xml
-    reports:
-      junit: build/result_pvc1100.xml
 
 INTEL-B70:
   extends: .common-setup
@@ -257,18 +232,12 @@ INTEL-B70:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_b70.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_NAME_SLUG}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
         -D CTEST_NOTES_FILES=/builds/kokkos/kokkos/build/CMakeCache.txt
       | tee test_results.txt
-  artifacts:
-    when: always
-    paths:
-      - build/result_b70.xml
-    reports:
-      junit: build/result_b70.xml
 
 INTEL-DATA-CENTER-MAX-1100-OUT-OF-ORDER:
   extends: .common-setup
@@ -297,18 +266,12 @@ INTEL-DATA-CENTER-MAX-1100-OUT-OF-ORDER:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_pvc1100_out_of_order.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_NAME_SLUG}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
         -D CTEST_NOTES_FILES=/builds/kokkos/kokkos/build/CMakeCache.txt
       | tee test_results.txt
-  artifacts:
-    when: always
-    paths:
-      - build/result_pvc1100_out_of_order.xml
-    reports:
-      junit: build/result_pvc1100_out_of_order.xml
 
 AMD-MI300A:
   extends: .common-setup
@@ -338,7 +301,7 @@ AMD-MI300A:
       -D CDASH_MODEL=${CDASH_MODEL}
       -D GITHUB_PR_ID="${GITHUB_PR_ID}"
       -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-      -D OUTPUT_JUNIT_FILE=result_mi300a.xml
+      -D OUTPUT_JUNIT_FILE=result_${CI_JOB_NAME_SLUG}.xml
       -S scripts/CTestRun.cmake
       -D CTEST_SITE="gitlab.spack.io"
       -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
@@ -350,12 +313,6 @@ AMD-MI300A:
       cmake --build build && cd ..
     - ./ClangBuildAnalyzer/build/ClangBuildAnalyzer --all build analyze_results.bin
     - ./ClangBuildAnalyzer/build/ClangBuildAnalyzer --analyze analyze_results.bin
-  artifacts:
-    when: always
-    paths:
-      - build/result_mi300a.xml
-    reports:
-      junit: build/result_mi300a.xml
 
 NVIDIA-GRACE-GRACE:
   extends: .common-setup
@@ -387,7 +344,7 @@ NVIDIA-GRACE-GRACE:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_grace_grace.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_NAME_SLUG}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
@@ -395,12 +352,6 @@ NVIDIA-GRACE-GRACE:
       | tee test_results.txt
   after_script:
     - sed -n "s/[0-9]*:[ ]\[[ ]*OK \] \([^ ]*\) (\([0-9]*\) ms)/\2 \1/p" test_results.txt | sort -nr | head
-  artifacts:
-    when: always
-    paths:
-      - build/result_grace_grace.xml
-    reports:
-      junit: build/result_grace_grace.xml
 
 NVIDIA-DGX-SPARK:
   extends: .common-setup
@@ -424,15 +375,9 @@ NVIDIA-DGX-SPARK:
         -D CDASH_MODEL=${CDASH_MODEL}
         -D GITHUB_PR_ID="${GITHUB_PR_ID}"
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_dgx_spark.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_NAME_SLUG}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab.spack.io"
         -D CTEST_BUILD_NAME="${CTEST_BUILD_NAME}"
         -D CTEST_NOTES_FILES=/builds/kokkos/kokkos/build/CMakeCache.txt
       | tee test_results.txt
-  artifacts:
-    when: always
-    paths:
-      - build/result_dgx_spark.xml
-    reports:
-      junit: build/result_dgx_spark.xml

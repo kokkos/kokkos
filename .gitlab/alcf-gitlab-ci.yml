@@ -4,9 +4,17 @@ include:
     file:
       - '/runners.yml'
 
+.common-setup:
+  artifacts:
+    when: always
+    paths:
+      - build/result_${CI_JOB_NAME_SLUG}.xml
+    reports:
+      junit: build/result_${CI_JOB_NAME_SLUG}.xml
+
 Polaris:
   stage: test
-  extends: .polaris-shell-runner
+  extends: [.polaris-shell-runner, .common-setup]
   script:
     - module use /soft/modulefiles
     - module load PrgEnv-gnu
@@ -27,7 +35,7 @@ Polaris:
     - ctest -VV
         -D CDASH_MODEL=Nightly
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_a100.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_NAME_SLUG}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab-ci.alcf.anl.gov"
         -D CTEST_BUILD_NAME="Polaris-A100"
@@ -40,16 +48,10 @@ Polaris:
     - git commit -m "Polaris performance run"
     - git status
     - git push https://"$GH_BENCHMARK_PAT"@github.com/kokkos/kokkos-benchmark-results.git
-  artifacts:
-    when: always
-    paths:
-      - build/result_a100.xml
-    reports:
-      junit: build/result_a100.xml
 
 Aurora:
   stage: test
-  extends: .aurora-batch-runner
+  extends: [.aurora-batch-runner, .common-setup]
   variables:
     ANL_AURORA_SCHEDULER_PARAMETERS: "-q debug -A kokkos_math -l select=1,walltime=60:00,filesystems=flare"
   script:
@@ -71,7 +73,7 @@ Aurora:
     - ctest -VV
         -D CDASH_MODEL=Nightly
         -D CMAKE_OPTIONS="${ENV_CMAKE_OPTIONS}"
-        -D OUTPUT_JUNIT_FILE=result_pvc1550.xml
+        -D OUTPUT_JUNIT_FILE=result_${CI_JOB_NAME_SLUG}.xml
         -S scripts/CTestRun.cmake
         -D CTEST_SITE="gitlab-ci.alcf.anl.gov"
         -D CTEST_BUILD_NAME="INTEL-DATA-CENTER-MAX-1550"
@@ -84,9 +86,3 @@ Aurora:
     - git commit -m "Aurora performance run"
     - git status
     - git push https://"$GH_BENCHMARK_PAT"@github.com/kokkos/kokkos-benchmark-results.git
-  artifacts:
-    when: always
-    paths:
-      - build/result_pvc1550.xml
-    reports:
-      junit: build/result_pvc1550.xml
