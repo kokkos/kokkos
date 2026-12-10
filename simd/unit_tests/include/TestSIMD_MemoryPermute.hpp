@@ -19,7 +19,8 @@ template <typename T>
 using simd_index_type =
     std::conditional_t<(sizeof(T) == 8), std::int64_t, std::int32_t>;
 
-template <typename Abi, typename DataType, typename Flag>
+template <bool TestUnchecked = true, typename Abi, typename DataType,
+          typename Flag>
 inline void host_test_scatter_to(
     Kokkos::Experimental::basic_simd<DataType, Abi> init,
     Kokkos::Experimental::basic_simd_mask<simd_index_type<DataType>, Abi> mask,
@@ -49,30 +50,24 @@ inline void host_test_scatter_to(
     }
   };
 
-  bool test_unchecked = true;
-  bool test_unmasked  = true;
+  bool test_unmasked = true;
   for (size_type i = 0; i < size; ++i) {
-    if (mask[i] &&
-        !Kokkos::Experimental::Impl::is_index_in_range(indices[i], size))
-      test_unchecked = false;
     if (!mask[i]) test_unmasked = false;
   }
 
-  if (test_unchecked) {
+  if constexpr (TestUnchecked) {
     std::fill(std::begin(arr), std::end(arr), untouched);
     Kokkos::Experimental::unchecked_scatter_to(init, arr, mask, indices, flag);
     check_scattered();
+    if (test_unmasked) {
+      std::fill(std::begin(arr), std::end(arr), untouched);
+      Kokkos::Experimental::unchecked_scatter_to(init, arr, indices, flag);
+      check_scattered();
+    }
   }
-  if (test_unchecked && test_unmasked) {
-    std::fill(std::begin(arr), std::end(arr), untouched);
-    Kokkos::Experimental::unchecked_scatter_to(init, arr, indices, flag);
-    check_scattered();
-  }
-  {
-    std::fill(std::begin(arr), std::end(arr), untouched);
-    Kokkos::Experimental::partial_scatter_to(init, arr, mask, indices, flag);
-    check_scattered();
-  }
+  std::fill(std::begin(arr), std::end(arr), untouched);
+  Kokkos::Experimental::partial_scatter_to(init, arr, mask, indices, flag);
+  check_scattered();
   if (test_unmasked) {
     std::fill(std::begin(arr), std::end(arr), untouched);
     Kokkos::Experimental::partial_scatter_to(init, arr, indices, flag);
@@ -80,7 +75,8 @@ inline void host_test_scatter_to(
   }
 }
 
-template <typename Abi, typename DataType, typename Flag>
+template <bool TestUnchecked = true, typename Abi, typename DataType,
+          typename Flag>
 inline void host_test_gather_from(
     Kokkos::Experimental::basic_simd<DataType, Abi> init,
     Kokkos::Experimental::basic_simd_mask<simd_index_type<DataType>, Abi> mask,
@@ -107,17 +103,13 @@ inline void host_test_gather_from(
     }
   };
 
-  bool test_unchecked = true;
-  bool test_unmasked  = true;
+  bool test_unmasked = true;
   for (size_type i = 0; i < size; ++i) {
-    if (mask[i] &&
-        !Kokkos::Experimental::Impl::is_index_in_range(indices[i], size))
-      test_unchecked = false;
     if (!mask[i]) test_unmasked = false;
   }
 
   simd_type result;
-  if (test_unchecked) {
+  if constexpr (TestUnchecked) {
     if constexpr (is_host_fixed_native) {
       result =
           Kokkos::Experimental::unchecked_gather_from(arr, mask, indices, flag);
@@ -126,26 +118,25 @@ inline void host_test_gather_from(
           arr, mask, indices, flag);
     }
     check_gathered(result);
-  }
-  if (test_unchecked && test_unmasked) {
-    if constexpr (is_host_fixed_native) {
-      result = Kokkos::Experimental::unchecked_gather_from(arr, indices, flag);
-    } else {
-      result = Kokkos::Experimental::unchecked_gather_from<simd_type>(
-          arr, indices, flag);
+    if (test_unmasked) {
+      if constexpr (is_host_fixed_native) {
+        result =
+            Kokkos::Experimental::unchecked_gather_from(arr, indices, flag);
+      } else {
+        result = Kokkos::Experimental::unchecked_gather_from<simd_type>(
+            arr, indices, flag);
+      }
+      check_gathered(result);
     }
-    check_gathered(result);
   }
-  {
-    if constexpr (is_host_fixed_native) {
-      result =
-          Kokkos::Experimental::partial_gather_from(arr, mask, indices, flag);
-    } else {
-      result = Kokkos::Experimental::partial_gather_from<simd_type>(
-          arr, mask, indices, flag);
-    }
-    check_gathered(result);
+  if constexpr (is_host_fixed_native) {
+    result =
+        Kokkos::Experimental::partial_gather_from(arr, mask, indices, flag);
+  } else {
+    result = Kokkos::Experimental::partial_gather_from<simd_type>(
+        arr, mask, indices, flag);
   }
+  check_gathered(result);
   if (test_unmasked) {
     if constexpr (is_host_fixed_native) {
       result = Kokkos::Experimental::partial_gather_from(arr, indices, flag);
@@ -185,19 +176,19 @@ inline void host_check_gather_scatter() {
 
     auto check_all_cases = [&](auto flag) {
       host_test_gather_from(init, all, reverse, flag);
-      host_test_gather_from(init, all, past_end, flag);
-      host_test_gather_from(init, all, before_begin, flag);
-      host_test_gather_from(init, all, mixed, flag);
+      host_test_gather_from<false>(init, all, past_end, flag);
+      host_test_gather_from<false>(init, all, before_begin, flag);
+      host_test_gather_from<false>(init, all, mixed, flag);
       host_test_gather_from(init, even, reverse, flag);
-      host_test_gather_from(init, none, past_end, flag);
+      host_test_gather_from<false>(init, none, past_end, flag);
       host_test_gather_from(init, even, mixed, flag);
 
       host_test_scatter_to(init, all, reverse, flag);
-      host_test_scatter_to(init, all, past_end, flag);
-      host_test_scatter_to(init, all, before_begin, flag);
-      host_test_scatter_to(init, all, mixed, flag);
+      host_test_scatter_to<false>(init, all, past_end, flag);
+      host_test_scatter_to<false>(init, all, before_begin, flag);
+      host_test_scatter_to<false>(init, all, mixed, flag);
       host_test_scatter_to(init, even, reverse, flag);
-      host_test_scatter_to(init, none, past_end, flag);
+      host_test_scatter_to<false>(init, none, past_end, flag);
       host_test_scatter_to(init, even, mixed, flag);
     };
 
@@ -219,7 +210,8 @@ inline void host_check_memory_permute_all_abis(
   (host_check_memory_permute_all_types<Abis>(DataTypes()), ...);
 }
 
-template <typename Abi, typename DataType, typename Flag>
+template <bool TestUnchecked = true, typename Abi, typename DataType,
+          typename Flag>
 KOKKOS_INLINE_FUNCTION void device_test_scatter_to(
     Kokkos::Experimental::basic_simd<DataType, Abi> init,
     Kokkos::Experimental::basic_simd_mask<simd_index_type<DataType>, Abi> mask,
@@ -250,24 +242,20 @@ KOKKOS_INLINE_FUNCTION void device_test_scatter_to(
     for (size_type i = 0; i < size; ++i) checker.equality(e[i], a[i]);
   };
 
-  bool test_unchecked = true;
-  bool test_unmasked  = true;
+  bool test_unmasked = true;
   for (size_type i = 0; i < size; ++i) {
-    if (mask[i] &&
-        !Kokkos::Experimental::Impl::is_index_in_range(indices[i], size))
-      test_unchecked = false;
     if (!mask[i]) test_unmasked = false;
   }
 
-  if (test_unchecked) {
+  if constexpr (TestUnchecked) {
     reset_array(arr);
     Kokkos::Experimental::unchecked_scatter_to(init, arr, mask, indices, flag);
     check_scattered(arr, expected);
-  }
-  if (test_unchecked && test_unmasked) {
-    reset_array(arr);
-    Kokkos::Experimental::unchecked_scatter_to(init, arr, indices, flag);
-    check_scattered(arr, expected);
+    if (test_unmasked) {
+      reset_array(arr);
+      Kokkos::Experimental::unchecked_scatter_to(init, arr, indices, flag);
+      check_scattered(arr, expected);
+    }
   }
   {
     reset_array(arr);
@@ -281,7 +269,8 @@ KOKKOS_INLINE_FUNCTION void device_test_scatter_to(
   }
 }
 
-template <typename Abi, typename DataType, typename Flag>
+template <bool TestUnchecked = true, typename Abi, typename DataType,
+          typename Flag>
 KOKKOS_INLINE_FUNCTION void device_test_gather_from(
     Kokkos::Experimental::basic_simd<DataType, Abi> init,
     Kokkos::Experimental::basic_simd_mask<simd_index_type<DataType>, Abi> mask,
@@ -308,17 +297,13 @@ KOKKOS_INLINE_FUNCTION void device_test_gather_from(
     }
   };
 
-  bool test_unchecked = true;
-  bool test_unmasked  = true;
+  bool test_unmasked = true;
   for (size_type i = 0; i < size; ++i) {
-    if (mask[i] &&
-        !Kokkos::Experimental::Impl::is_index_in_range(indices[i], size))
-      test_unchecked = false;
     if (!mask[i]) test_unmasked = false;
   }
 
   simd_type result;
-  if (test_unchecked) {
+  if constexpr (TestUnchecked) {
     if constexpr (is_host_fixed_native) {
       result =
           Kokkos::Experimental::unchecked_gather_from(arr, mask, indices, flag);
@@ -327,15 +312,16 @@ KOKKOS_INLINE_FUNCTION void device_test_gather_from(
           arr, mask, indices, flag);
     }
     check_gathered(arr, result);
-  }
-  if (test_unchecked && test_unmasked) {
-    if constexpr (is_host_fixed_native) {
-      result = Kokkos::Experimental::unchecked_gather_from(arr, indices, flag);
-    } else {
-      result = Kokkos::Experimental::unchecked_gather_from<simd_type>(
-          arr, indices, flag);
+    if (test_unmasked) {
+      if constexpr (is_host_fixed_native) {
+        result =
+            Kokkos::Experimental::unchecked_gather_from(arr, indices, flag);
+      } else {
+        result = Kokkos::Experimental::unchecked_gather_from<simd_type>(
+            arr, indices, flag);
+      }
+      check_gathered(arr, result);
     }
-    check_gathered(arr, result);
   }
   {
     if constexpr (is_host_fixed_native) {
@@ -386,19 +372,19 @@ KOKKOS_INLINE_FUNCTION void device_check_memory_permute() {
 
     auto check_all_cases = [&](auto flag) {
       device_test_gather_from(init, all, reverse, flag);
-      device_test_gather_from(init, all, past_end, flag);
-      device_test_gather_from(init, all, before_begin, flag);
-      device_test_gather_from(init, all, mixed, flag);
+      device_test_gather_from<false>(init, all, past_end, flag);
+      device_test_gather_from<false>(init, all, before_begin, flag);
+      device_test_gather_from<false>(init, all, mixed, flag);
       device_test_gather_from(init, even, reverse, flag);
-      device_test_gather_from(init, none, past_end, flag);
+      device_test_gather_from<false>(init, none, past_end, flag);
       device_test_gather_from(init, even, mixed, flag);
 
       device_test_scatter_to(init, all, reverse, flag);
-      device_test_scatter_to(init, all, past_end, flag);
-      device_test_scatter_to(init, all, before_begin, flag);
-      device_test_scatter_to(init, all, mixed, flag);
+      device_test_scatter_to<false>(init, all, past_end, flag);
+      device_test_scatter_to<false>(init, all, before_begin, flag);
+      device_test_scatter_to<false>(init, all, mixed, flag);
       device_test_scatter_to(init, even, reverse, flag);
-      device_test_scatter_to(init, none, past_end, flag);
+      device_test_scatter_to<false>(init, none, past_end, flag);
       device_test_scatter_to(init, even, mixed, flag);
     };
 

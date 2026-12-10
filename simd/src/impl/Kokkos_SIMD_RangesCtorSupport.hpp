@@ -24,7 +24,6 @@ namespace Kokkos::Experimental::Impl::Ranges {
 using std::ranges::contiguous_range;
 using std::ranges::data;
 using std::ranges::range_value_t;
-using std::ranges::size;
 using std::ranges::sized_range;
 }  // namespace Kokkos::Experimental::Impl::Ranges
 #else
@@ -72,11 +71,6 @@ concept sized_range = Impl::range<R> && []() {
   return requires(R& r) { size(r); };
 }();
 
-inline constexpr auto size = []<sized_range R>(R&& r) {
-  using std::size;
-  return size(r);
-};
-
 template <class R>
 concept contiguous_range =
     Impl::range<R> && requires(R& r, Impl::iterator_t<R>& it) {
@@ -106,5 +100,19 @@ using range_value_t = typename std::iterator_traits<
 
 }  // namespace Kokkos::Experimental::Impl::Ranges
 #endif
+
+namespace Kokkos::Experimental::Impl::Ranges {
+
+template <typename R>
+KOKKOS_FORCEINLINE_FUNCTION constexpr auto size(R&& r) {
+  using range_type = std::remove_cvref_t<R>;
+  if constexpr (std::is_bounded_array_v<range_type>) {
+    return std::extent_v<range_type>;
+  } else {
+    return r.size();
+  }
+}
+
+}  // namespace Kokkos::Experimental::Impl::Ranges
 
 #endif
