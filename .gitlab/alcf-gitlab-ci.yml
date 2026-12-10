@@ -47,7 +47,7 @@ Polaris:
     - git add Polaris/*
     - git commit -m "Polaris performance run"
     - git status
-    - git push https://"$GH_BENCHMARK_PAT"@github.com/kokkos/kokkos-benchmark-results.git
+    - git push https://x-access-token:${GH_BENCHMARK_PAT}@github.com/kokkos/kokkos-benchmark-results.git
 
 Aurora:
   stage: test
@@ -85,4 +85,4 @@ Aurora:
     - git add Aurora/*
     - git commit -m "Aurora performance run"
     - git status
-    - git push https://"$GH_BENCHMARK_PAT"@github.com/kokkos/kokkos-benchmark-results.git
+    - git push https://x-access-token:${GH_BENCHMARK_PAT}@github.com/kokkos/kokkos-benchmark-results.git
