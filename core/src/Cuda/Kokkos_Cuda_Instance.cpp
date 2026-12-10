@@ -260,6 +260,7 @@ int CudaInternal::verify_is_initialized(const char *const label) const {
 }
 uint32_t CudaInternal::impl_get_instance_id() const { return m_instance_id; }
 void CudaInternal::fence(const std::string &name) const {
+  set_cuda_device();
   Impl::cuda_stream_synchronize(m_stream, this, name);
 }
 void CudaInternal::fence() const {
