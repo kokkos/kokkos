@@ -465,12 +465,8 @@ __device__ inline void cuda_release_scratch_index(int32_t* scratch_locks,
   __syncthreads();
   if (threadIdx.x == 0 && threadIdx.y == 0) {
     // release: publish this block's scratch writes before freeing the lock
-    // FIXME Use desul::atomic_thread_fence(desul::MemoryOrderRelease{},
-    // desul::MemoryScopeDevice()); once it respects the memory order
-    cuda::atomic_thread_fence(cuda::memory_order_release,
-                              cuda::thread_scope_device);
     desul::atomic_store(&scratch_locks[threadid], int32_t(0),
-                        desul::MemoryOrderRelaxed(),
+                        desul::MemoryOrderRelease(),
                         desul::MemoryScopeDevice());
   }
 }

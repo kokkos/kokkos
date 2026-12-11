@@ -1055,10 +1055,8 @@ inline void sycl_release_scratch_index(sycl::nd_item<2> item,
   sycl::group_barrier(item.get_group());
   if (item.get_local_linear_id() == 0) {
     // release: publish this block's scratch writes before freeing the lock
-    desul::atomic_thread_fence(desul::MemoryOrderRelease{},
-                               desul::MemoryScopeDevice());
     desul::atomic_store(&scratch_locks[threadid], int32_t(0),
-                        desul::MemoryOrderRelaxed(),
+                        desul::MemoryOrderRelease(),
                         desul::MemoryScopeDevice());
   }
 }
