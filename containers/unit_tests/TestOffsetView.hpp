@@ -62,11 +62,6 @@ void test_offsetview_construction_deprecated() {
     ASSERT_EQ(ov.extent(i), deprecated.extent(i));
   }
 
-  ASSERT_DEATH((offset_view_type("deprecated", {begins3D[0], ends3D[0] - 1},
-                                 {begins3D[1], ends3D[1] - 1},
-                                 {begins3D[2], ends3D[2] - 1}, {10, 12})),
-               "");
-
   {
     using offset_view_2d_type =
         Kokkos::Experimental::OffsetView<Scalar**, Device>;
@@ -92,6 +87,32 @@ void test_offsetview_construction_deprecated() {
       ASSERT_EQ(expected.extent(i), from_prop.extent(i));
     }
   }
+}
+
+template <typename Scalar, typename Device>
+void test_offsetview_construction_deprecated_death() {
+  using offset_view_type = Kokkos::Experimental::OffsetView<Scalar***, Device>;
+
+  // Regular expression syntax on Windows is a pain. `.` does not match `\n`.
+  // Feel free to make it work if you have time to spare.
+#ifdef _WIN32
+#define SKIP_REGEX_ON_WINDOWS(REGEX) ""
+#else
+#define SKIP_REGEX_ON_WINDOWS(REGEX) REGEX
+#endif
+
+  // Ranges given for dimensions >= rank must be invalid_range()
+  ASSERT_DEATH(
+      (offset_view_type("deprecated", {-1, 3}, {-2, 2}, {-4, 4}, {10, 12})),
+      SKIP_REGEX_ON_WINDOWS(
+          "Kokkos::Experimental::OffsetView ERROR: OffsetView with "
+          "label=\\(\"deprecated\"\\) and rank=\\(3\\)"
+          ".*"
+          "Dimension 3 was initialized with index begin=\\(10\\) but has to "
+          "be set to 'OffsetView::invalid_index\\(\\)' in all dimensions "
+          "larger than or equal to rank \\(3\\)!"));
+
+#undef SKIP_REGEX_ON_WINDOWS
 }
 KOKKOS_IMPL_DISABLE_DEPRECATED_WARNINGS_POP()
 #endif
@@ -959,6 +980,10 @@ void test_offset_view_equality_operator() {
 #ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
 TEST(TEST_CATEGORY, offsetview_construction_deprecated) {
   test_offsetview_construction_deprecated<int, TEST_EXECSPACE>();
+}
+
+TEST(TEST_CATEGORY_DEATH, offsetview_construction_deprecated) {
+  test_offsetview_construction_deprecated_death<int, TEST_EXECSPACE>();
 }
 #endif
 
