@@ -82,11 +82,8 @@ array_reduction_identity(Integral value, std::index_sequence<Is...>) {
 template <std::size_t N, typename Integral>
   requires(std::integral<Integral> && N > 0)
 struct reduction_identity<Kokkos::Array<Integral, N>> {
-  KOKKOS_FUNCTION constexpr static Kokkos::Array<Integral, N> max() noexcept {
-    constexpr Integral value = Kokkos::reduction_identity<Integral>::max();
-    return Impl::array_reduction_identity<Integral>(
-        value, std::make_index_sequence<N>{});
-  }
+  // Used as the location sentinel by the built-in reducers MinLoc, MaxLoc and
+  // MinMaxLoc
   KOKKOS_FUNCTION constexpr static Kokkos::Array<Integral, N> min() noexcept {
     constexpr Integral value = Kokkos::reduction_identity<Integral>::min();
     return Impl::array_reduction_identity<Integral>(
