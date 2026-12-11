@@ -492,11 +492,7 @@ endif()
 
 if(KOKKOS_ARCH_A64FX)
   set(KOKKOS_ARCH_ARM_NEON ON)
-  # Enabling SVE changes the default host simd ABI from NEON to SVE.
-  # Keep the previous behavior as long as the deprecated code is available.
-  if(NOT KOKKOS_ENABLE_DEPRECATED_CODE_5)
-    set(KOKKOS_ARCH_ARM_SVE ON)
-  endif()
+  set(KOKKOS_ARCH_ARM_SVE ON)
   compiler_specific_flags(
     COMPILER_ID
     KOKKOS_CXX_HOST_COMPILER_ID
@@ -509,9 +505,10 @@ if(KOKKOS_ARCH_A64FX)
     MSVC
     NO-VALUE-SPECIFIED
     NVHPC
-    NO-VALUE-SPECIFIED
+    -tp=a64fx
     DEFAULT
     -march=armv8.2-a+sve
+    -msve-vector-bits=512
   )
 endif()
 
