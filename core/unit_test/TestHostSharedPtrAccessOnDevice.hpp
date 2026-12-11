@@ -241,6 +241,10 @@ void host_shared_ptr_test_reference_counting() {
 TEST(TEST_CATEGORY, host_shared_ptr_tracking) {
   host_shared_ptr_test_reference_counting<typename TEST_EXECSPACE::memory_space,
                                           Kokkos::HostSpace>();
+  // FIXME_OPENACC We don't yet have a shared memory space for
+  // OpenACC.  All of the tests below are exercising shared memory
+  // spaces.  If we add a shared memory space for OpenACC, we should
+  // add a test for that here.
 #ifdef KOKKOS_ENABLE_CUDA
   if (std::is_same_v<TEST_EXECSPACE, Kokkos::Cuda>)
     host_shared_ptr_test_reference_counting<Kokkos::CudaUVMSpace,

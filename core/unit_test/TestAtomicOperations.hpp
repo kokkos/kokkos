@@ -491,12 +491,6 @@ bool AtomicOperationsTestIntegralType(int old_val_in, int update_in, int test) {
     case 9: return atomic_op_test<XorAtomicTest, T, ExecSpace>(old_val, update);
     case 10:
       return atomic_op_test<NandAtomicTest, T, ExecSpace>(old_val, update);
-#if defined(KOKKOS_ENABLE_OPENACC) && defined(KOKKOS_COMPILER_NVHPC)
-    // FIXME_NVHPC: atomic-fetch-shift operation fails due to NVHPC OpenACC
-    // compiler bugs, which are reported to NVIDIA.
-    case 11: return true;
-    case 12: return true;
-#else
     case 11:
       return (std::make_signed_t<T>(update_in) >= 0 &&
               std::make_signed_t<T>(old_val) >= 0)
@@ -507,7 +501,6 @@ bool AtomicOperationsTestIntegralType(int old_val_in, int update_in, int test) {
       return update_in >= 0 ? atomic_op_test<RShiftAtomicTest, T, ExecSpace>(
                                   old_val, update)
                             : true;
-#endif
     case 13:
       return atomic_op_test<IncAtomicTest, T, ExecSpace>(old_val, update);
     case 14:
@@ -546,7 +539,9 @@ bool AtomicOperationsTestNonIntegralType(int old_val_in, int update_in,
     case 1: return atomic_op_test<SubAtomicTest, T, ExecSpace>(old_val, update);
     case 2: return atomic_op_test<MaxAtomicTest, T, ExecSpace>(old_val, update);
     case 3: return atomic_op_test<MinAtomicTest, T, ExecSpace>(old_val, update);
-    case 4: return atomic_op_test<MulAtomicTest, T, ExecSpace>(old_val, update);
+    case 4:
+      return atomic_op_test<MulAtomicTest, T, ExecSpace>(old_val, update);
+      // FIXME_OPENACC FIXME_NVHPC Do we actually need this?
 #if defined(KOKKOS_ENABLE_OPENACC) && defined(KOKKOS_COMPILER_NVHPC)
     // NVHPC may use different internal precisions for the device and host
     // atomic operations. Therefore, relative errors are used to compare the
