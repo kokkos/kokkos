@@ -82,6 +82,7 @@ std::enable_if_t<!device_atomic_always_lock_free<T>, T> device_atomic_compare_ex
     T* const dest, T compare, T value, MemoryOrder, MemoryScope scope) {
   // This is a way to avoid deadlock in a subgroup
   T return_val;
+#ifdef SYCL_EXT_ONEAPI_FREE_FUNCTION_QUERIES
   int done = 0;
 #if defined(__INTEL_LLVM_COMPILER) && __INTEL_LLVM_COMPILER >= 20250000
   auto sg = sycl::ext::oneapi::this_work_item::get_sub_group();
@@ -109,6 +110,9 @@ std::enable_if_t<!device_atomic_always_lock_free<T>, T> device_atomic_compare_ex
     }
     done_active = group_ballot(sg, done);
   }
+#else
+  assert(false);
+#endif
   return return_val;
 }
 
@@ -117,6 +121,7 @@ std::enable_if_t<!device_atomic_always_lock_free<T>, T> device_atomic_exchange(
     T* const dest, T value, MemoryOrder, MemoryScope scope) {
   // This is a way to avoid deadlock in a subgroup
   T return_val;
+#ifdef SYCL_EXT_ONEAPI_FREE_FUNCTION_QUERIES
   int done = 0;
 #if defined(__INTEL_LLVM_COMPILER) && __INTEL_LLVM_COMPILER >= 20250000
   auto sg = sycl::ext::oneapi::this_work_item::get_sub_group();
@@ -142,6 +147,9 @@ std::enable_if_t<!device_atomic_always_lock_free<T>, T> device_atomic_exchange(
     }
     done_active = group_ballot(sg, done);
   }
+#else
+  assert(false);
+#endif
   return return_val;
 }
 

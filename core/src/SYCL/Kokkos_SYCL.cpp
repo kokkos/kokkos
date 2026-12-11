@@ -62,7 +62,7 @@ void SYCL::impl_finalize() {
   // The global_unique_token_locks array is static and should only be
   // deallocated once by the default instance
   Impl::sycl_global_unique_token_locks(true);
-#ifdef KOKKOS_IMPL_SYCL_DEVICE_GLOBAL_SUPPORTED
+#ifdef KOKKOS_IMPL_SYCL_LOCK_TABLE_ATOMICS_SUPPORTED
   desul::Impl::finalize_lock_arrays();
   desul::Impl::finalize_lock_arrays_sycl(
       Impl::SYCLInternal::default_instance->m_queue);
@@ -78,10 +78,10 @@ void SYCL::print_configuration(std::ostream& os, bool verbose) const {
 #else
   os << "macro  KOKKOS_ENABLE_ONEDPL : undefined\n";
 #endif
-#ifdef KOKKOS_IMPL_SYCL_DEVICE_GLOBAL_SUPPORTED
-  os << "macro  KOKKOS_IMPL_SYCL_DEVICE_GLOBAL_SUPPORTED : defined\n";
+#ifdef KOKKOS_IMPL_SYCL_LOCK_TABLE_ATOMICS_SUPPORTED
+  os << "macro  KOKKOS_IMPL_SYCL_LOCK_TABLE_ATOMICS_SUPPORTED : defined\n";
 #else
-  os << "macro  KOKKOS_IMPL_SYCL_DEVICE_GLOBAL_SUPPORTED : undefined\n";
+  os << "macro  KOKKOS_IMPL_SYCL_LOCK_TABLE_ATOMICS_SUPPORTED : undefined\n";
 #endif
 #ifdef KOKKOS_ENABLE_SYCL_RELOCATABLE_DEVICE_CODE
   os << "macro  KOKKOS_ENABLE_SYCL_RELOCATABLE_DEVICE_CODE : defined\n";
@@ -92,6 +92,11 @@ void SYCL::print_configuration(std::ostream& os, bool verbose) const {
   os << "macro  SYCL_EXT_ONEAPI_DEVICE_GLOBAL : defined\n";
 #else
   os << "macro  SYCL_EXT_ONEAPI_DEVICE_GLOBAL : undefined\n";
+#endif
+#ifdef SYCL_EXT_ONEAPI_FREE_FUNCTION_QUERIES
+  os << "macro  SYCL_EXT_ONEAPI_FREE_FUNCTION_QUERIES : defined\n";
+#else
+  os << "macro  SYCL_EXT_ONEAPI_FREE_FUNCTION_QUERIES : undefined\n";
 #endif
 #ifdef KOKKOS_IMPL_SYCL_USE_IN_ORDER_QUEUES
   os << "macro  KOKKOS_IMPL_SYCL_USE_IN_ORDER_QUEUES : defined\n";
@@ -200,7 +205,7 @@ void SYCL::impl_initialize(InitializationSettings const& settings) {
   Impl::SYCLInternal::default_instance =
       Impl::HostSharedPtr(new Impl::SYCLInternal(sycl_devices[id]));
   Impl::SYCLInternal::m_syclDev = id;
-#ifdef KOKKOS_IMPL_SYCL_DEVICE_GLOBAL_SUPPORTED
+#ifdef KOKKOS_IMPL_SYCL_LOCK_TABLE_ATOMICS_SUPPORTED
   // Init the array for used for arbitrarily sized atomics
   desul::Impl::init_lock_arrays();
   desul::Impl::init_lock_arrays_sycl(

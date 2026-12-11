@@ -785,6 +785,7 @@ struct Random_UniqueIndex<Kokkos::Device<Kokkos::SYCL, MemorySpace>> {
       View<int**, Kokkos::Device<Kokkos::SYCL, MemorySpace>>;
   KOKKOS_FUNCTION
   static uint64_t get_state_idx(const locks_view_type& locks_) {
+#ifdef SYCL_EXT_ONEAPI_FREE_FUNCTION_QUERIES
 #if defined(KOKKOS_COMPILER_INTEL_LLVM) && \
     KOKKOS_COMPILER_INTEL_LLVM >= 20250000
     auto item = sycl::ext::oneapi::this_work_item::get_nd_item<3>();
@@ -816,6 +817,12 @@ struct Random_UniqueIndex<Kokkos::Device<Kokkos::SYCL, MemorySpace>> {
       }
     }
     return i;
+#else
+    Kokkos::abort(
+        "Kokkos::Random_UniqueIndex requires the oneAPI free function query "
+        "extension with SYCL!");
+    return 0;
+#endif
   }
 };
 #endif
