@@ -21,6 +21,12 @@ import kokkos.core_impl;
 #include <Kokkos_View.hpp>
 #include <impl/Kokkos_StringManipulation.hpp>
 
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+// Only used for std::find_if in deprecated_ranges_to_begins
+// If an algorithm is used in a non deprecated section move
+// algorithm to out of the deprecated macro scope.
+#include <algorithm>
+#endif
 #include <array>
 #include <span>
 #include <type_traits>
