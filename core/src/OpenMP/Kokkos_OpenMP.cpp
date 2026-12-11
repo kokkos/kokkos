@@ -97,7 +97,7 @@ void OpenMP::impl_initialize(InitializationSettings const &settings) {
 
 // setup thread local
 #pragma omp parallel num_threads(Impl::OpenMPInternal::hardware_max_threads)
-    { Impl::SharedAllocationRecord<void, void>::tracking_enable(); }
+    { Impl::SharedAllocationRecord::tracking_enable(); }
   }
 
   // Create the default instance.
