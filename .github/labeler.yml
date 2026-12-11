@@ -110,6 +110,15 @@
           - "**/perf_tests/**"
           - "**/performance_tests/**"
 
+"pre_commit":
+  - changed-files:
+      - any-glob-to-any-file:
+          - .clang-format
+          - .clang-tidy
+          - .clang-tidy-extra
+          - .cmake-format.py
+          - .pre-commit-config.yaml
+
 "TPL":
   - changed-files:
       - any-glob-to-any-file: tpls/**
