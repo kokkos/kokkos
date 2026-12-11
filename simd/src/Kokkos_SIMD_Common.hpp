@@ -18,6 +18,7 @@ import kokkos.core_impl;
 #include <functional>
 #include <utility>
 #include <type_traits>
+#include <span>
 
 #if ((defined(KOKKOS_COMPILER_GNU) && KOKKOS_COMPILER_GNU >= 1300) ||      \
      (defined(KOKKOS_COMPILER_CLANG) && KOKKOS_COMPILER_CLANG >= 1600)) && \
@@ -151,6 +152,19 @@ concept SimdVecType =
 
 template <typename V>
 concept SimdIntegral = SimdVecType<V> && std::integral<typename V::value_type>;
+
+template <typename SimdType, typename R>
+KOKKOS_INLINE_FUNCTION constexpr void check_static_range_size(R&& r) {
+  if constexpr (requires { std::span{r}; }) {
+    using span_type = decltype(std::span{r});
+
+    if constexpr (span_type::extent != std::dynamic_extent) {
+      static_assert(span_type::extent >= SimdType::size(),
+                    "The extent of the destination range must be larger than "
+                    "the SIMD width");
+    }
+  }
+}
 
 }  // namespace Impl
 
