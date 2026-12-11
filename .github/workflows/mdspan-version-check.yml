@@ -13,14 +13,18 @@ jobs:
   mdspan-version-check:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v7.0.1
-    - run: echo "ref=$(cat tpls/mdspan-hash.txt)" >> $GITHUB_ENV
-    - uses: actions/checkout@v7.0.1
+    - name: Get Kokkos PR
+      uses: actions/checkout@v7.0.1
+    - name: Extract mdspan hash
+      run: echo "ref=$(cat tpls/mdspan-hash.txt)" >> $GITHUB_ENV
+    - name: Get upstream mdspan @ stored hash
+      uses: actions/checkout@v7.0.1
       with:
         repository: kokkos/mdspan
         ref: ${{ env.ref }}
         path: kokkos-mdspan
-    - run: |
+    - name: Check if diff for all files we ship
+      run: |
         diff --unified=3 --recursive \
           --exclude=.clang-format \
           --exclude=.clang-tidy \
