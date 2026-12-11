@@ -10,6 +10,7 @@ import kokkos.core;
 #include <Kokkos_Core.hpp>
 #endif
 #include <Kokkos_Assert.hpp>
+#include <cstdint>
 #include <sstream>
 #include <iostream>
 
@@ -163,6 +164,59 @@ TEST(TEST_CATEGORY, view_stride_method) {
   // factorial(8) = 40320
   test_stride<double[1][2][3][4][5][6][7][8]>();
   test_stride<double********>(1, 2, 3, 4, 5, 6, 7, 8);
+}
+
+template <class IndexType, class ViewType>
+void test_narrow_index_offset(const ViewType& v) {
+  static_assert(ViewType::rank() == 2 || ViewType::rank() == 3);
+  if constexpr (ViewType::rank() == 2) {
+    for (int i = 0; i < static_cast<int>(v.extent(0)); ++i)
+      for (int j = 0; j < static_cast<int>(v.extent(1)); ++j)
+        ASSERT_EQ(&v(static_cast<IndexType>(i), static_cast<IndexType>(j)),
+                  &v(i, j));
+  } else {
+    for (int i = 0; i < static_cast<int>(v.extent(0)); ++i)
+      for (int j = 0; j < static_cast<int>(v.extent(1)); ++j)
+        for (int k = 0; k < static_cast<int>(v.extent(2)); ++k)
+          ASSERT_EQ(&v(static_cast<IndexType>(i), static_cast<IndexType>(j),
+                       static_cast<IndexType>(k)),
+                    &v(i, j, k));
+  }
+}
+
+template <class IndexType, class DataType, class Layout, class... Extents>
+void test_narrow_index_offset_layout(Extents... extents) {
+  Kokkos::View<DataType, Layout, Kokkos::HostSpace> v("v", extents...);
+  test_narrow_index_offset<IndexType>(v);
+  Kokkos::View<DataType, Kokkos::LayoutStride, Kokkos::HostSpace> s = v;
+  test_narrow_index_offset<IndexType>(s);
+}
+
+// Offsets and strides must not be computed in an index type narrower than int.
+// The extents keep every index representable in IndexType while the largest
+// stride and offset are not.
+TEST(TEST_CATEGORY, view_narrow_index_offset) {
+  using Kokkos::LayoutLeft;
+  using Kokkos::LayoutRight;
+  test_narrow_index_offset_layout<std::uint8_t, char**, LayoutLeft>(256, 2);
+  test_narrow_index_offset_layout<std::uint8_t, char**, LayoutRight>(2, 256);
+  test_narrow_index_offset_layout<std::uint8_t, char***, LayoutLeft>(20, 20, 2);
+  test_narrow_index_offset_layout<std::uint8_t, char***, LayoutRight>(2, 20,
+                                                                      20);
+  test_narrow_index_offset_layout<std::uint16_t, char**, LayoutLeft>(65536, 2);
+  test_narrow_index_offset_layout<std::uint16_t, char**, LayoutRight>(2, 65536);
+  test_narrow_index_offset_layout<std::uint16_t, char***, LayoutLeft>(300, 300,
+                                                                      2);
+  test_narrow_index_offset_layout<std::uint16_t, char***, LayoutRight>(2, 300,
+                                                                       300);
+
+  Kokkos::View<char* [3], LayoutLeft, Kokkos::HostSpace> w("w", 70000);
+  auto row = Kokkos::subview(w, 5, Kokkos::ALL);
+  ASSERT_EQ(row.stride(0), 70000u);
+  for (int i = 0; i < 3; ++i) {
+    EXPECT_EQ(&row(static_cast<std::uint8_t>(i)), &row(i));
+    EXPECT_EQ(&row(static_cast<std::uint16_t>(i)), &row(i));
+  }
 }
 
 template <typename V>
