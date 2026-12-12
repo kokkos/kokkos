@@ -113,6 +113,10 @@ function(KOKKOS_ADD_EXECUTABLE ROOT_NAME)
   #All executables must link to all the kokkos targets
   #This is just private linkage because exe is final
   target_link_libraries(${EXE_NAME} PRIVATE Kokkos::kokkos)
+
+  if(CMAKE_UNITY_BUILD)
+    set_target_properties(${EXE_NAME} PROPERTIES UNITY_BUILD_UNIQUE_ID "KOKKOS_UNITY_ID")
+  endif()
 endfunction()
 
 function(KOKKOS_ADD_EXECUTABLE_AND_TEST ROOT_NAME)

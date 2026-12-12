@@ -9,11 +9,14 @@ import kokkos.core;
 #endif
 #include <gtest/gtest.h>
 
+#include "KokkosTest_UnityId.hpp"
+
 /// @Kokkos_Feature_Level_Required:16
 // Incremental test for parallel_scan.
 // perform scan on a 1D view of double's and check for correctness.
 
 namespace Test {
+namespace KOKKOS_UNITY_ID {
 
 using value_type = double;
 const int N      = 10;
@@ -142,4 +145,5 @@ TEST(TEST_CATEGORY, IncrTest_16_parallelscan) {
   test_total.parallel_scan<GenericExclusiveScanFunctor<TEST_EXECSPACE>>();
 }
 
+}  // namespace KOKKOS_UNITY_ID
 }  // namespace Test

@@ -375,7 +375,7 @@ struct long_wrapper {
 
 namespace Kokkos {
 template <>
-struct reduction_identity<Test::long_wrapper>
+struct reduction_identity<::Test::long_wrapper>
     : public reduction_identity<long> {};
 }  // namespace Kokkos
 

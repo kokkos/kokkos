@@ -11,6 +11,10 @@ import kokkos.core_impl;
 
 #include <gtest/gtest.h>
 
+#include "KokkosTest_UnityId.hpp"
+
+namespace KOKKOS_UNITY_ID {
+
 namespace Foo {
 
 // ElementType which is actually just a tag type
@@ -419,3 +423,5 @@ TEST(TEST_CATEGORY, view_customization_required_span_size) {
   test_required_span_size_layout<Kokkos::LayoutLeft>();
   test_required_span_size_layout<Kokkos::LayoutRight>();
 }
+
+}  // namespace KOKKOS_UNITY_ID

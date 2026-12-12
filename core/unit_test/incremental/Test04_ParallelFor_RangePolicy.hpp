@@ -10,12 +10,15 @@ import kokkos.core_impl;
 #endif
 #include <gtest/gtest.h>
 
+#include "KokkosTest_UnityId.hpp"
+
 /// @Kokkos_Feature_Level_Required:4
 // parallel-for unit test.
 // In this test, different elements of an array are updated by different
 // threads.
 
 namespace Test {
+namespace KOKKOS_UNITY_ID {
 
 using value_type = double;
 int num_elements = 10;
@@ -135,4 +138,5 @@ TEST(TEST_CATEGORY, IncrTest_04_RangePolicy_parallelFor) {
   test.range_policy();
 }
 
+}  // namespace KOKKOS_UNITY_ID
 }  // namespace Test

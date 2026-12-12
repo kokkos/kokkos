@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // SPDX-FileCopyrightText: Copyright Contributors to the Kokkos project
 
+#ifndef KOKKOS_TEST_MDRANGE_HPP
+#define KOKKOS_TEST_MDRANGE_HPP
+
 #include <cstdio>
 #include <sstream>
 #include <type_traits>
@@ -4207,3 +4210,5 @@ struct TestMDRange_ReduceScalar {
 }  // namespace
 
 }  // namespace Test
+
+#endif

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // SPDX-FileCopyrightText: Copyright Contributors to the Kokkos project
 
+#ifndef KOKKOS_TEST_REDUCERS_HPP
+#define KOKKOS_TEST_REDUCERS_HPP
+
 #include <sstream>
 #include <iostream>
 #include <limits>
@@ -1718,3 +1721,5 @@ struct TestReducers {
 };
 
 }  // namespace Test
+
+#endif  // KOKKOS_TEST_REDUCERS_HPP

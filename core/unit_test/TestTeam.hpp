@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // SPDX-FileCopyrightText: Copyright Contributors to the Kokkos project
 
+#ifndef KOKKOS_TEST_TEAM_HPP
+#define KOKKOS_TEST_TEAM_HPP
+
 #include <cstdio>
 #include <sstream>
 #include <iostream>
@@ -322,7 +325,7 @@ class TestReduceTeam {
 
     {
       using functor_type =
-          Test::ReduceTeamFunctor<ScalarType, execution_space, ScheduleType>;
+          ::Test::ReduceTeamFunctor<ScalarType, execution_space, ScheduleType>;
       using value_type = typename functor_type::value_type;
       using result_type =
           Kokkos::View<value_type, Kokkos::HostSpace, Kokkos::MemoryUnmanaged>;
@@ -362,8 +365,8 @@ class TestReduceTeam {
 
     {
       using functor_type =
-          Test::ArrayReduceTeamFunctor<ScalarType, execution_space,
-                                       ScheduleType>;
+          ::Test::ArrayReduceTeamFunctor<ScalarType, execution_space,
+                                         ScheduleType>;
       using result_type = Kokkos::View<ScalarType *, Kokkos::HostSpace,
                                        Kokkos::MemoryUnmanaged>;
 
@@ -404,8 +407,8 @@ class TestReduceTeam {
 
     {
       using functor_type =
-          Test::LargeArrayReduceTeamFunctor<ScalarType, execution_space,
-                                            ScheduleType>;
+          ::Test::LargeArrayReduceTeamFunctor<ScalarType, execution_space,
+                                              ScheduleType>;
       using result_type = Kokkos::View<ScalarType *, Kokkos::HostSpace,
                                        Kokkos::MemoryUnmanaged>;
 
@@ -530,7 +533,7 @@ class TestScanTeam {
   using execution_space = DeviceType;
   using value_type      = int64_t;
   using policy_type     = Kokkos::TeamPolicy<ScheduleType, execution_space>;
-  using functor_type    = Test::ScanTeamFunctor<DeviceType, ScheduleType>;
+  using functor_type    = ::Test::ScanTeamFunctor<DeviceType, ScheduleType>;
 
   TestScanTeam(const size_t nteam) { run_test(nteam); }
 
@@ -649,7 +652,7 @@ struct TestSharedTeam {
   TestSharedTeam() { run(); }
 
   void run() {
-    using Functor = Test::SharedTeamFunctor<ExecSpace, ScheduleType>;
+    using Functor = ::Test::SharedTeamFunctor<ExecSpace, ScheduleType>;
     using result_type =
         Kokkos::View<typename Functor::value_type, Kokkos::HostSpace,
                      Kokkos::MemoryUnmanaged>;
@@ -679,7 +682,7 @@ struct TestLambdaSharedTeam {
   TestLambdaSharedTeam() { run(); }
 
   void run() {
-    using Functor     = Test::SharedTeamFunctor<ExecSpace, ScheduleType>;
+    using Functor     = ::Test::SharedTeamFunctor<ExecSpace, ScheduleType>;
     using result_type = Kokkos::View<typename Functor::value_type, MemorySpace,
                                      Kokkos::MemoryUnmanaged>;
 
@@ -833,7 +836,7 @@ struct TestScratchTeam {
   TestScratchTeam() { run(); }
 
   void run() {
-    using Functor = Test::ScratchTeamFunctor<ExecSpace, ScheduleType>;
+    using Functor = ::Test::ScratchTeamFunctor<ExecSpace, ScheduleType>;
     using result_type =
         Kokkos::View<typename Functor::value_type, Kokkos::HostSpace,
                      Kokkos::MemoryUnmanaged>;
@@ -1251,11 +1254,12 @@ struct TestMultiLevelScratchTeam {
   TestMultiLevelScratchTeam() { run(); }
 
   void run() {
-    Test::test_team_mulit_level_scratch_test_lambda<ExecSpace, ScheduleType>();
-    Test::ClassNoShmemSizeFunction<ExecSpace, ScheduleType> c1;
+    ::Test::test_team_mulit_level_scratch_test_lambda<ExecSpace,
+                                                      ScheduleType>();
+    ::Test::ClassNoShmemSizeFunction<ExecSpace, ScheduleType> c1;
     c1.run();
 
-    Test::ClassWithShmemSizeFunction<ExecSpace, ScheduleType> c2;
+    ::Test::ClassWithShmemSizeFunction<ExecSpace, ScheduleType> c2;
     c2.run();
   }
 };
@@ -1932,3 +1936,5 @@ class TestTeamNestedReducerFunctor {
 }  // namespace Test
 
 /*--------------------------------------------------------------------------*/
+
+#endif  // KOKKOS_TEST_TEAM_HPP

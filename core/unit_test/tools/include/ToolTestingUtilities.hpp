@@ -24,6 +24,9 @@
  * Current examples are in TestEventCorrectness.hpp
  */
 
+#ifndef KOKKOS_TOOL_TESTING_UTILITIES_HPP
+#define KOKKOS_TOOL_TESTING_UTILITIES_HPP
+
 #include <Kokkos_Macros.hpp>
 #ifdef KOKKOS_ENABLE_EXPERIMENTAL_CXX20_MODULES
 import kokkos.core;
@@ -1359,3 +1362,5 @@ static bool validate_existence(const Lambda& lam, const Matcher matcher) {
 }  // namespace Tools
 }  // namespace Test
 }  // namespace Kokkos
+
+#endif  // KOKKOS_TOOL_TESTING_UTILITIES_HPP

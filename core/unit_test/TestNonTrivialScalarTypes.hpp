@@ -207,29 +207,29 @@ struct point_t {
 
 namespace Kokkos {
 template <>
-struct reduction_identity<Test::my_complex> {
+struct reduction_identity<::Test::my_complex> {
   using t_red_ident = reduction_identity<double>;
-  KOKKOS_FORCEINLINE_FUNCTION static Test::my_complex sum() {
-    return Test::my_complex(t_red_ident::sum());
+  KOKKOS_FORCEINLINE_FUNCTION static ::Test::my_complex sum() {
+    return ::Test::my_complex(t_red_ident::sum());
   }
-  KOKKOS_FORCEINLINE_FUNCTION static Test::my_complex prod() {
-    return Test::my_complex(t_red_ident::prod());
+  KOKKOS_FORCEINLINE_FUNCTION static ::Test::my_complex prod() {
+    return ::Test::my_complex(t_red_ident::prod());
   }
 };
 
 template <class scalar_t, int N>
-struct reduction_identity<Test::array_reduce<scalar_t, N>> {
+struct reduction_identity<::Test::array_reduce<scalar_t, N>> {
   using t_red_ident = reduction_identity<scalar_t>;
-  KOKKOS_FORCEINLINE_FUNCTION static Test::array_reduce<scalar_t, N> sum() {
-    return Test::array_reduce<scalar_t, N>(t_red_ident::sum());
+  KOKKOS_FORCEINLINE_FUNCTION static ::Test::array_reduce<scalar_t, N> sum() {
+    return ::Test::array_reduce<scalar_t, N>(t_red_ident::sum());
   }
-  KOKKOS_FORCEINLINE_FUNCTION static Test::array_reduce<scalar_t, N> prod() {
-    return Test::array_reduce<scalar_t, N>(t_red_ident::prod());
+  KOKKOS_FORCEINLINE_FUNCTION static ::Test::array_reduce<scalar_t, N> prod() {
+    return ::Test::array_reduce<scalar_t, N>(t_red_ident::prod());
   }
 };
 
 template <>
-struct reduction_identity<Test::point_t> {
+struct reduction_identity<::Test::point_t> {
   KOKKOS_FORCEINLINE_FUNCTION constexpr static uint8_t sum() noexcept {
     return 0;
   }
