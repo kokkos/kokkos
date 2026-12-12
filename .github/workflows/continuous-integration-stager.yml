@@ -2,8 +2,6 @@ name: staged-continuous-integration
 
 on:
   push:
-    branches:
-      - develop
   pull_request:
 
 concurrency:
@@ -36,8 +34,6 @@ jobs:
               - '!**/*.md'
 
   smoketest:
-    needs: files-changed
-    if: needs.files-changed.outputs.src == 'true'
     uses: ./.github/workflows/continuous-integration-smoketest.yml
 
   # primary testing
