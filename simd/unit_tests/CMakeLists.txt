@@ -56,6 +56,9 @@ if(NOT (Kokkos_ENABLE_CUDA AND WIN32) AND NOT (Kokkos_ENABLE_OPENACC AND KOKKOS_
         CONTENT
         "#define ${SIMD_TEST_ABI_DEFINE}\n#define KOKKOS_SIMD_TEST_SUITE simd_${GROUP}\n#include <TestSIMD_${HEADER}.hpp>\n"
       )
+      # The same headers are included once per ABI group with different macro
+      # definitions, so these sources must not be merged into a unity file.
+      set_source_files_properties(${SIMD_TEST_SOURCE} PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
       list(APPEND SIMD_TEST_SOURCES ${SIMD_TEST_SOURCE})
     endforeach()
   endforeach()
