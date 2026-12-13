@@ -47,11 +47,13 @@ static void GemvDefault(benchmark::State& state) {
   impl<P, L>(state);
 }
 
+#if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP)
 template <int BS, typename L>
 static void Gemv(benchmark::State& state) {
   using P = Kokkos::RangePolicy<Kokkos::LaunchBounds<BS, 1>>;
   impl<P, L>(state);
 }
+#endif
 
 #define COMMON_ARGS()                 \
   ArgNames({"M", "N"})                \

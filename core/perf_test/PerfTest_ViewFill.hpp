@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // SPDX-FileCopyrightText: Copyright Contributors to the Kokkos project
 
+#ifndef KOKKOS_PERFTEST_VIEWFILL_HPP
+#define KOKKOS_PERFTEST_VIEWFILL_HPP
+
 #include "Benchmark_Context.hpp"
 
 #include <cmath>
 #include <stdexcept>
 
-namespace Test {
+namespace TestViewFill {
 
 static constexpr int N = 10;
 
@@ -25,7 +28,7 @@ void fill_view(ViewType& a, typename ViewType::const_value_type& val,
 template <
     class Layout,
     class MemorySpace = typename Kokkos::DefaultExecutionSpace::memory_space>
-static void ViewFill_Rank1(benchmark::State& state) {
+void ViewFill_Rank1(benchmark::State& state) {
   const int N1 = state.range(0);
   const int N2 = N1 * N1;
   const int N4 = N2 * N2;
@@ -36,7 +39,7 @@ static void ViewFill_Rank1(benchmark::State& state) {
 }
 
 template <class Layout>
-static void ViewFill_Rank2(benchmark::State& state) {
+void ViewFill_Rank2(benchmark::State& state) {
   const int N1 = state.range(0);
   const int N2 = N1 * N1;
   const int N4 = N2 * N2;
@@ -46,7 +49,7 @@ static void ViewFill_Rank2(benchmark::State& state) {
 }
 
 template <class Layout>
-static void ViewFill_Rank3(benchmark::State& state) {
+void ViewFill_Rank3(benchmark::State& state) {
   const int N1 = state.range(0);
   const int N2 = N1 * N1;
   const int N3 = N2 * N1;
@@ -56,7 +59,7 @@ static void ViewFill_Rank3(benchmark::State& state) {
 }
 
 template <class Layout>
-static void ViewFill_Rank4(benchmark::State& state) {
+void ViewFill_Rank4(benchmark::State& state) {
   const int N1 = state.range(0);
   const int N2 = N1 * N1;
 
@@ -65,7 +68,7 @@ static void ViewFill_Rank4(benchmark::State& state) {
 }
 
 template <class Layout>
-static void ViewFill_Rank5(benchmark::State& state) {
+void ViewFill_Rank5(benchmark::State& state) {
   const int N1 = state.range(0);
   const int N2 = N1 * N1;
 
@@ -74,7 +77,7 @@ static void ViewFill_Rank5(benchmark::State& state) {
 }
 
 template <class Layout>
-static void ViewFill_Rank6(benchmark::State& state) {
+void ViewFill_Rank6(benchmark::State& state) {
   const int N1 = state.range(0);
   const int N2 = N1 * N1;
 
@@ -83,7 +86,7 @@ static void ViewFill_Rank6(benchmark::State& state) {
 }
 
 template <class Layout>
-static void ViewFill_Rank7(benchmark::State& state) {
+void ViewFill_Rank7(benchmark::State& state) {
   const int N1 = state.range(0);
   const int N2 = N1 * N1;
 
@@ -92,7 +95,7 @@ static void ViewFill_Rank7(benchmark::State& state) {
 }
 
 template <class Layout>
-static void ViewFill_Rank8(benchmark::State& state) {
+void ViewFill_Rank8(benchmark::State& state) {
   const int N1 = state.range(0);
 
   Kokkos::View<double********, Layout> a("A8", N1, N1, N1, N1, N1, N1, N1, N1);
@@ -100,7 +103,7 @@ static void ViewFill_Rank8(benchmark::State& state) {
 }
 
 template <class Layout>
-static void ViewFill_Raw(benchmark::State& state) {
+void ViewFill_Raw(benchmark::State& state) {
   const int N8 = std::pow(state.range(0), 8);
 
   Kokkos::View<double*, Layout> a("A1", N8);
@@ -136,4 +139,6 @@ static void ViewFill_Raw(benchmark::State& state) {
   }
 }
 
-}  // namespace Test
+}  // namespace TestViewFill
+
+#endif  // KOKKOS_PERFTEST_VIEWFILL_HPP

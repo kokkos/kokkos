@@ -12,7 +12,7 @@ import kokkos.core;
 
 #include <cmath>
 
-namespace Test {
+namespace TestViewAllocate {
 
 static constexpr int N = 10;
 
@@ -189,4 +189,4 @@ BENCHMARK(ViewAllocate_Rank8<Kokkos::LayoutRight>)
     ->Arg(N)
     ->UseManualTime();
 
-}  // namespace Test
+}  // namespace TestViewAllocate

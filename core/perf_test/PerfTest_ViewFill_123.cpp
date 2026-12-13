@@ -3,7 +3,7 @@
 
 #include "PerfTest_ViewFill.hpp"
 
-namespace Test {
+namespace TestViewFill {
 
 BENCHMARK(ViewFill_Rank1<Kokkos::LayoutLeft>)
     ->ArgName("N")
@@ -51,4 +51,4 @@ BENCHMARK(ViewFill_Rank3<Kokkos::LayoutRight>)
 
 BENCHMARK(ViewFill_Rank1Strided)->ArgName("N")->Arg(N)->UseManualTime();
 
-}  // namespace Test
+}  // namespace TestViewFill

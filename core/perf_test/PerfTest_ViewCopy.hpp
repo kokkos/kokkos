@@ -4,6 +4,9 @@
 #ifndef KOKKOS_CORE_PERFTEST_BENCHMARK_VIEW_COPY_HPP
 #define KOKKOS_CORE_PERFTEST_BENCHMARK_VIEW_COPY_HPP
 
+#ifndef KOKKOS_PERFTEST_VIEWCOPY_HPP
+#define KOKKOS_PERFTEST_VIEWCOPY_HPP
+
 #include <Kokkos_Macros.hpp>
 #ifdef KOKKOS_ENABLE_EXPERIMENTAL_CXX20_MODULES
 import kokkos.core;
@@ -35,7 +38,7 @@ template <
     class LayoutA, class LayoutB,
     class MemorySpaceA = typename Kokkos::DefaultExecutionSpace::memory_space,
     class MemorySpaceB = typename Kokkos::DefaultExecutionSpace::memory_space>
-static void ViewDeepCopy_Rank1(benchmark::State& state) {
+void ViewDeepCopy_Rank1(benchmark::State& state) {
   const int N8 = std::pow(state.range(0), 8);
 
   Kokkos::View<double*, LayoutA, MemorySpaceA> a("A1", N8);
@@ -45,7 +48,7 @@ static void ViewDeepCopy_Rank1(benchmark::State& state) {
 }
 
 template <class LayoutA, class LayoutB>
-static void ViewDeepCopy_Rank2(benchmark::State& state) {
+void ViewDeepCopy_Rank2(benchmark::State& state) {
   const int N1 = state.range(0);
   const int N2 = N1 * N1;
   const int N4 = N2 * N2;
@@ -57,7 +60,7 @@ static void ViewDeepCopy_Rank2(benchmark::State& state) {
 }
 
 template <class LayoutA, class LayoutB>
-static void ViewDeepCopy_Rank3(benchmark::State& state) {
+void ViewDeepCopy_Rank3(benchmark::State& state) {
   const int N1 = state.range(0);
   const int N2 = N1 * N1;
   const int N3 = N2 * N1;
@@ -69,7 +72,7 @@ static void ViewDeepCopy_Rank3(benchmark::State& state) {
 }
 
 template <class LayoutA, class LayoutB>
-static void ViewDeepCopy_Rank4(benchmark::State& state) {
+void ViewDeepCopy_Rank4(benchmark::State& state) {
   const int N1 = state.range(0);
   const int N2 = N1 * N1;
 
@@ -80,7 +83,7 @@ static void ViewDeepCopy_Rank4(benchmark::State& state) {
 }
 
 template <class LayoutA, class LayoutB>
-static void ViewDeepCopy_Rank5(benchmark::State& state) {
+void ViewDeepCopy_Rank5(benchmark::State& state) {
   const int N1 = state.range(0);
   const int N2 = N1 * N1;
 
@@ -91,7 +94,7 @@ static void ViewDeepCopy_Rank5(benchmark::State& state) {
 }
 
 template <class LayoutA, class LayoutB>
-static void ViewDeepCopy_Rank6(benchmark::State& state) {
+void ViewDeepCopy_Rank6(benchmark::State& state) {
   const int N1 = state.range(0);
   const int N2 = N1 * N1;
 
@@ -102,7 +105,7 @@ static void ViewDeepCopy_Rank6(benchmark::State& state) {
 }
 
 template <class LayoutA, class LayoutB>
-static void ViewDeepCopy_Rank7(benchmark::State& state) {
+void ViewDeepCopy_Rank7(benchmark::State& state) {
   const int N1 = state.range(0);
   const int N2 = N1 * N1;
 
@@ -113,7 +116,7 @@ static void ViewDeepCopy_Rank7(benchmark::State& state) {
 }
 
 template <class LayoutA, class LayoutB>
-static void ViewDeepCopy_Rank8(benchmark::State& state) {
+void ViewDeepCopy_Rank8(benchmark::State& state) {
   const int N1 = state.range(0);
 
   Kokkos::View<double********, LayoutA> a("A8", N1, N1, N1, N1, N1, N1, N1, N1);
@@ -123,7 +126,7 @@ static void ViewDeepCopy_Rank8(benchmark::State& state) {
 }
 
 template <class LayoutA, class LayoutB>
-static void ViewDeepCopy_Raw(benchmark::State& state) {
+void ViewDeepCopy_Raw(benchmark::State& state) {
   const int N8 = std::pow(state.range(0), 8);
 
   Kokkos::View<double*, LayoutA> a("A1", N8);
@@ -142,7 +145,7 @@ static void ViewDeepCopy_Raw(benchmark::State& state) {
 }
 
 template <typename DstMemorySpace, typename SrcMemorySpace>
-static void ViewDeepCopy_Rank1Strided(benchmark::State& state) {
+void ViewDeepCopy_Rank1Strided(benchmark::State& state) {
   const size_t N8 = std::pow(state.range(0), 8);
 
   // This benchmark allocates more data in order to measure a deep_copy
@@ -167,3 +170,5 @@ static void ViewDeepCopy_Rank1Strided(benchmark::State& state) {
 }  // namespace Test
 
 #endif
+
+#endif  // KOKKOS_PERFTEST_VIEWCOPY_HPP
