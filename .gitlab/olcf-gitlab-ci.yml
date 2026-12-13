@@ -31,7 +31,7 @@ hipcc:
     - git add Frontier/*
     - git commit -m "Frontier performance run"
     - git status
-    - git push https://"$GH_BENCHMARK_PAT"@github.com/kokkos/kokkos-benchmark-results.git
+    - git push https://x-access-token:${GH_BENCHMARK_PAT}@github.com/kokkos/kokkos-benchmark-results.git
 
 amdclang:
   stage: test
