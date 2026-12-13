@@ -13,7 +13,6 @@ permissions: read-all
 jobs:
   # pre-stage
   pre-commit-check:
-    if: ${{ github.repository == 'kokkos/kokkos' || github.event_name == 'pull_request' }}
     uses: ./.github/workflows/pre-commit.yml
 
   files-changed:
