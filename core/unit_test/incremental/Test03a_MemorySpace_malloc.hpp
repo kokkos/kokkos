@@ -9,12 +9,15 @@ import kokkos.core;
 #endif
 #include <gtest/gtest.h>
 
+#include "KokkosTest_UnityId.hpp"
+
 /// @Kokkos_Feature_Level_Required:3
 // Unit Test for Kokkos malloc.
 // Allocate memory to a pointer and check if the allocation has not returned a
 // null pointer.
 
 namespace Test {
+namespace KOKKOS_UNITY_ID {
 
 using value_type       = double;
 const int num_elements = 10;
@@ -41,4 +44,5 @@ TEST(TEST_CATEGORY, IncrTest_03a_memspace_malloc) {
   test.test_malloc();
 }
 
+}  // namespace KOKKOS_UNITY_ID
 }  // namespace Test

@@ -13,7 +13,10 @@ import kokkos.core;
 #endif
 #include <gtest/gtest.h>
 
+#include "KokkosTest_UnityId.hpp"
+
 namespace Test {
+namespace KOKKOS_UNITY_ID {
 using value_type = double;
 const int N      = 10;
 const int M      = 10;
@@ -148,4 +151,5 @@ TEST(TEST_CATEGORY, incr_14_MDrangeReduce) {
 #endif
 }
 
+}  // namespace KOKKOS_UNITY_ID
 }  // namespace Test

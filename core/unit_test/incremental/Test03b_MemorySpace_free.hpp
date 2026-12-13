@@ -15,7 +15,10 @@ import kokkos.core;
 #endif
 #include <gtest/gtest.h>
 
+#include "KokkosTest_UnityId.hpp"
+
 namespace Test {
+namespace KOKKOS_UNITY_ID {
 
 using value_type = double;
 
@@ -44,4 +47,5 @@ TEST(TEST_CATEGORY, IncrTest_03b_memspace_free) {
   test.test_free();
 }
 
+}  // namespace KOKKOS_UNITY_ID
 }  // namespace Test

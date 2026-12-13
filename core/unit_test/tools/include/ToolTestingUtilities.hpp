@@ -1264,7 +1264,8 @@ static void listen_tool_events(Configs... confs) {
  * matchers success, false otherwise
  */
 template <class Lambda, class... Matchers>
-static bool validate_event_set(const Lambda& lam, Matchers&&... matchers) {
+[[maybe_unused]] static bool validate_event_set(const Lambda& lam,
+                                                Matchers&&... matchers) {
   // First, erase events from previous invocations
   found_events.clear();
   // Invoke the lambda (this will populate found_events, via tooling)
@@ -1289,7 +1290,7 @@ static bool validate_event_set(const Lambda& lam, Matchers&&... matchers) {
  * @return auto
  */
 template <class Lambda>
-static auto get_event_set(const Lambda& lam) {
+[[maybe_unused]] static auto get_event_set(const Lambda& lam) {
   found_events.clear();
   lam();
   // return compare_event_vectors(expected, found_events);
@@ -1317,7 +1318,8 @@ MatchDiagnostic check_presence_of(const EventBasePtr& event, const Matcher& m,
 }
 
 template <class Lambda, class... Matchers>
-static bool validate_absence(const Lambda& lam, const Matchers... matchers) {
+[[maybe_unused]] static bool validate_absence(const Lambda& lam,
+                                              const Matchers... matchers) {
   // First, erase events from previous invocations
   found_events.clear();
   // Invoke the lambda (this will populate found_events, via tooling)
@@ -1342,7 +1344,8 @@ static bool validate_absence(const Lambda& lam, const Matchers... matchers) {
 }
 
 template <class Lambda, class Matcher>
-static bool validate_existence(const Lambda& lam, const Matcher matcher) {
+[[maybe_unused]] static bool validate_existence(const Lambda& lam,
+                                                const Matcher matcher) {
   // First, erase events from previous invocations
   found_events.clear();
   // Invoke the lambda (this will populate found_events, via tooling)

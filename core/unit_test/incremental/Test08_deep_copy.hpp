@@ -16,7 +16,7 @@ import kokkos.core;
 // elements as a product of iterator indexes and a constant inside a
 // parallel_for lambda. At the end, we check for correctness.
 
-namespace Test05 {
+namespace Test08 {
 
 using value_type = double;
 const int N      = 10;
@@ -140,14 +140,14 @@ struct TestMDRangePolicy {
   }
 };
 
-}  // namespace Test05
+}  // namespace Test08
 
 namespace Test {
 
 // 2D MDRangePolicy
 TEST(TEST_CATEGORY, IncrTest_08_deep_copy_2D) {
   {
-    Test05::TestMDRangePolicy<TEST_EXECSPACE> test;
+    Test08::TestMDRangePolicy<TEST_EXECSPACE> test;
     test.mdRange2D();
   }
 }
@@ -155,7 +155,7 @@ TEST(TEST_CATEGORY, IncrTest_08_deep_copy_2D) {
 // 3D MDRangePolicy
 TEST(TEST_CATEGORY, IncrTest_08_deep_copy_3D) {
   {
-    Test05::TestMDRangePolicy<TEST_EXECSPACE> test;
+    Test08::TestMDRangePolicy<TEST_EXECSPACE> test;
     test.mdRange3D();
   }
 }
@@ -163,7 +163,7 @@ TEST(TEST_CATEGORY, IncrTest_08_deep_copy_3D) {
 // 4D MDRangePolicy
 TEST(TEST_CATEGORY, IncrTest_08_deep_copy_4D) {
   {
-    Test05::TestMDRangePolicy<TEST_EXECSPACE> test;
+    Test08::TestMDRangePolicy<TEST_EXECSPACE> test;
     test.mdRange4D();
   }
 }
