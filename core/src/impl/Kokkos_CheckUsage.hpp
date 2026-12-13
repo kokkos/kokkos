@@ -28,13 +28,13 @@ namespace Impl {
 
 void report_exec_space_ctor_error(const char* name);
 void report_exec_space_dtor_error(const char* name);
-void report_usage_error(const char* func_name, const char* policy_name,
-                        const char* label);
+void report_parallel_dispatch_error(const char* func_name,
+                                    const char* policy_name, const char* label);
 
 template <typename T>
 constexpr const char* fetch_policy_name() {
-  if constexpr ((std::is_same_v<T, std::size_t>) ||
-                (is_specialization_of_v<T, RangePolicy>))
+  if constexpr (std::is_same_v<T, std::size_t> ||
+                is_specialization_of_v<T, RangePolicy>)
     return "RangePolicy";
   else if constexpr (is_specialization_of_v<T, MDRangePolicy>)
     return "MDRangePolicy";
@@ -61,7 +61,8 @@ struct CheckUsage<UsageRequires::isInitialized> {
   static void check(const char* func_name, const T&,
                     const char* meta_data = "no-label") {
     if (!Kokkos::is_initialized()) [[unlikely]] {
-      report_usage_error(func_name, fetch_policy_name<T>(), meta_data);
+      report_parallel_dispatch_error(func_name, fetch_policy_name<T>(),
+                                     meta_data);
     }
   }
 };
@@ -72,7 +73,8 @@ struct CheckUsage<UsageRequires::isNotFinalized> {
   static void check(const char* func_name, const T&,
                     const char* meta_data = "no-label") {
     if (Kokkos::is_finalized()) [[unlikely]] {
-      report_usage_error(func_name, fetch_policy_name<T>(), meta_data);
+      report_parallel_dispatch_error(func_name, fetch_policy_name<T>(),
+                                     meta_data);
     }
   }
 };
@@ -94,6 +96,9 @@ struct CheckUsage<UsageRequires::insideExecEnv> {
 // NOLINTBEGIN(bugprone-exception-escape)
 inline void check_execution_space_constructor_precondition(
     char const* name) noexcept {
+  if (Kokkos::is_finalized()) [[unlikely]] {
+    report_exec_space_ctor_error(name);
+  }
   if (!Kokkos::is_initialized()) [[unlikely]] {
     report_exec_space_ctor_error(name);
   }

@@ -11,15 +11,16 @@
 
 #include <string>
 
-void Kokkos::Impl::report_usage_error(const char* func, const char* policy,
-                                      const char* label) {
+void Kokkos::Impl::report_parallel_dispatch_error(const char* func,
+                                                  const char* policy,
+                                                  const char* label) {
   const char* when = Kokkos::is_finalized() ? "**after** Kokkos::finalize()"
                                             : "**before** Kokkos::initialize()";
 
-  std::string msg("Kokkos ERROR: attempting to call ");
-  msg += std::string(func) + "() " + when + " was called. Concerns " + label +
+  std::string err("Kokkos ERROR: attempting to call ");
+  err += std::string(func) + "() " + when + " was called. Concerns " + label +
          " with exec policy " + policy + ".";
-  Kokkos::abort(msg.c_str());
+  Kokkos::abort(err.c_str());
 }
 
 void Kokkos::Impl::report_exec_space_ctor_error(const char* name) {
