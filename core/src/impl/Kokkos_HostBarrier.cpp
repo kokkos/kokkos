@@ -13,7 +13,6 @@
 #include <thread>
 #if defined(_WIN32)
 #include <process.h>
-#include <winsock2.h>
 #include <windows.h>
 #endif
 
