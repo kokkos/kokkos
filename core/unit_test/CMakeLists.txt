@@ -1051,6 +1051,12 @@ kokkos_add_test_executable(
   TestStackTrace_f3.cpp
   TestStackTrace_f4.cpp
 )
+# The test relies on each function living in its own translation unit;
+# merging them in a unity build lets the compiler inline them away.
+set_source_files_properties(
+  TestStackTrace.cpp TestStackTrace_f0.cpp TestStackTrace_f1.cpp TestStackTrace_f2.cpp TestStackTrace_f3.cpp
+  TestStackTrace_f4.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
+)
 # We need -rdynamic on GNU platforms for the stacktrace functionality
 # to work correctly with shared libraries
 kokkos_set_exe_property(StackTraceTestExec ENABLE_EXPORTS ON)
