@@ -112,7 +112,7 @@ unsigned hip_internal_get_block_size(const HIPInternal *hip_instance,
 
     if constexpr (BlockSize == BlockType::Max) {
       // we want the maximum blocksize possible
-      // just wait until we get a case where we can fit the LDS per SM
+      // just wait until we get a case where we can fit the LDS per block
       if (tperb_shmem) return block_size;
     } else {
       // If total_shmem is zero, we set blocks_per_cu_shmem to a number greater
