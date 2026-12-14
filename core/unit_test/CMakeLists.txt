@@ -372,6 +372,12 @@ foreach(Tag Threads;Serial;OpenMP;Cuda;HPX;OpenACC;HIP;SYCL;NextSilicon)
         ViewMDSpanTemplateArgumentSubview
       )
     endif()
+    # This test fails to compile with NVHPC <= 23.7.
+    if(Kokkos_ENABLE_OPENACC AND KOKKOS_CXX_COMPILER_ID STREQUAL NVHPC AND KOKKOS_CXX_COMPILER_VERSION
+                                                                           VERSION_LESS_EQUAL 23.7
+    )
+      list(REMOVE_ITEM BV_TestNames BasicView)
+    endif()
     set(${Tag}_VIEWSUPPORT)
     foreach(Name IN LISTS BV_TestNames)
       set(file ${dir}/Test${Tag}_View_${Name}.cpp)
@@ -414,6 +420,12 @@ foreach(Tag Threads;Serial;OpenMP;Cuda;HPX;OpenACC;HIP;SYCL;NextSilicon)
     if(Tag STREQUAL "NextSilicon")
       #FIXME_NEXTSILICON: requires WorkGraphPolicy parallel_for on NextSilicon
       list(REMOVE_ITEM ${Tag}_SOURCES_SMOKE ${dir}/Test${Tag}_WorkGraph.cpp)
+    endif()
+    # These tests fail to compile with NVHPC <= 23.7.
+    if(Kokkos_ENABLE_OPENACC AND KOKKOS_CXX_COMPILER_ID STREQUAL NVHPC AND KOKKOS_CXX_COMPILER_VERSION
+                                                                           VERSION_LESS_EQUAL 23.7
+    )
+      list(REMOVE_ITEM ${Tag}_SOURCES_SMOKE ${dir}/Test${Tag}_Atomics.cpp ${dir}/Test${Tag}_WorkGraph.cpp)
     endif()
     kokkos_add_executable_and_test(CoreUnitTest_${Tag}_SmokeTest SOURCES UnitTestMainInit.cpp ${${Tag}_SOURCES_SMOKE})
   endif()
@@ -515,6 +527,54 @@ if(Kokkos_ENABLE_OPENACC AND KOKKOS_CXX_COMPILER_VERSION VERSION_GREATER 24.5 AN
 )
   #FIXME_OPENACC: some Serial tests fail if NVHPC version > 24.5
   list(REMOVE_ITEM Serial_SOURCES1 ${CMAKE_CURRENT_BINARY_DIR}/serial/TestSerial_Other.cpp)
+endif()
+
+# These tests fail to compile with NVHPC <= 23.7.
+# The error messages looks like this:
+#
+# S-1061: __atomic_*, asinh, exp2 lack acc routine information in compute regions
+if(Kokkos_ENABLE_OPENACC AND KOKKOS_CXX_COMPILER_ID STREQUAL NVHPC AND KOKKOS_CXX_COMPILER_VERSION VERSION_LESS_EQUAL
+                                                                       23.7
+)
+  foreach(SerialList Serial_SOURCES1 Serial_SOURCES2)
+    list(
+      REMOVE_ITEM
+      ${SerialList}
+      ${CMAKE_CURRENT_BINARY_DIR}/serial/TestSerial_AtomicOperations_complexdouble.cpp
+      ${CMAKE_CURRENT_BINARY_DIR}/serial/TestSerial_AtomicOperations_complexfloat.cpp
+      ${CMAKE_CURRENT_BINARY_DIR}/serial/TestSerial_AtomicOperations_int8.cpp
+      ${CMAKE_CURRENT_BINARY_DIR}/serial/TestSerial_AtomicOperations_int16.cpp
+      ${CMAKE_CURRENT_BINARY_DIR}/serial/TestSerial_AtomicOperations_int.cpp
+      ${CMAKE_CURRENT_BINARY_DIR}/serial/TestSerial_AtomicOperations_longint.cpp
+      ${CMAKE_CURRENT_BINARY_DIR}/serial/TestSerial_AtomicOperations_longlongint.cpp
+      ${CMAKE_CURRENT_BINARY_DIR}/serial/TestSerial_AtomicOperations_unsignedint.cpp
+      ${CMAKE_CURRENT_BINARY_DIR}/serial/TestSerial_AtomicOperations_unsignedlongint.cpp
+      ${CMAKE_CURRENT_BINARY_DIR}/serial/TestSerial_Atomics.cpp
+      ${CMAKE_CURRENT_BINARY_DIR}/serial/TestSerial_AtomicViews.cpp
+      ${CMAKE_CURRENT_BINARY_DIR}/serial/TestSerial_DeepCopyAlignment.cpp
+      ${CMAKE_CURRENT_BINARY_DIR}/serial/TestSerial_ExecSpaceThreadSafety.cpp
+      ${CMAKE_CURRENT_BINARY_DIR}/serial/TestSerial_Other.cpp
+      ${CMAKE_CURRENT_BINARY_DIR}/serial/TestSerial_TeamReductionScan.cpp
+      ${CMAKE_CURRENT_BINARY_DIR}/serial/TestSerial_TeamScan.cpp
+      ${CMAKE_CURRENT_BINARY_DIR}/serial/TestSerial_WorkGraph.cpp
+    )
+  endforeach()
+  list(
+    REMOVE_ITEM
+    OpenACC_SOURCES
+    ${CMAKE_CURRENT_BINARY_DIR}/openacc/TestOpenACC_AtomicOperations_complexfloat.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/openacc/TestOpenACC_AtomicOperations_int.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/openacc/TestOpenACC_AtomicOperations_longint.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/openacc/TestOpenACC_AtomicOperations_longlongint.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/openacc/TestOpenACC_AtomicOperations_unsignedint.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/openacc/TestOpenACC_AtomicOperations_unsignedlongint.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/openacc/TestOpenACC_Atomics.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/openacc/TestOpenACC_AtomicViews.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/openacc/TestOpenACC_DeepCopyAlignment.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/openacc/TestOpenACC_ExecSpaceThreadSafety.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/openacc/TestOpenACC_MathematicalFunctions1.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/openacc/TestOpenACC_MathematicalFunctions3.cpp
+  )
 endif()
 
 if(Kokkos_ENABLE_SERIAL)
