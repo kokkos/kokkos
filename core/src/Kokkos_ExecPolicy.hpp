@@ -1126,7 +1126,7 @@ struct TeamThreadMDRange<Rank<N, OuterDir, InnerDir>, TeamHandle, Index> {
                                            LT const (&lower_)[total_nest_level],
                                            UT const (&upper_)[total_nest_level])
       : team(team_) {
-    for (size_t i = 0; i < total_nest_level; ++i) {
+    for (NestLevelType i = 0; i < total_nest_level; ++i) {
       lower[i] = static_cast<IndexType>(lower_[i]);
       upper[i] = static_cast<IndexType>(upper_[i]);
     }
@@ -1140,7 +1140,7 @@ struct TeamThreadMDRange<Rank<N, OuterDir, InnerDir>, TeamHandle, Index> {
       Kokkos::Array<T, total_nest_level> const& lower_,
       Kokkos::Array<T, total_nest_level> const& upper_)
       : team(team_) {
-    for (size_t i = 0; i < total_nest_level; ++i) {
+    for (NestLevelType i = 0; i < total_nest_level; ++i) {
       lower[i] = static_cast<IndexType>(lower_[i]);
       upper[i] = static_cast<IndexType>(upper_[i]);
     }
@@ -1207,7 +1207,7 @@ struct ThreadVectorMDRange<Rank<N, OuterDir, InnerDir>, TeamHandle, Index> {
                                              Args&&... args)
       : team(team_), upper{static_cast<IndexType>(args)...} {
     // Initialize lower bound to 0
-    for (size_t i = 0; i < total_nest_level; ++i) {
+    for (NestLevelType i = 0; i < total_nest_level; ++i) {
       lower[i] = 0;
     }
   }
@@ -1221,7 +1221,7 @@ struct ThreadVectorMDRange<Rank<N, OuterDir, InnerDir>, TeamHandle, Index> {
       TeamHandleType const& team_, LT const (&lower_)[total_nest_level],
       UT const (&upper_)[total_nest_level])
       : team(team_) {
-    for (size_t i = 0; i < total_nest_level; ++i) {
+    for (NestLevelType i = 0; i < total_nest_level; ++i) {
       lower[i] = static_cast<IndexType>(lower_[i]);
       upper[i] = static_cast<IndexType>(upper_[i]);
     }
@@ -1235,7 +1235,7 @@ struct ThreadVectorMDRange<Rank<N, OuterDir, InnerDir>, TeamHandle, Index> {
       Kokkos::Array<T, total_nest_level> const& lower_,
       Kokkos::Array<T, total_nest_level> const& upper_)
       : team(team_) {
-    for (size_t i = 0; i < total_nest_level; ++i) {
+    for (NestLevelType i = 0; i < total_nest_level; ++i) {
       lower[i] = static_cast<IndexType>(lower_[i]);
       upper[i] = static_cast<IndexType>(upper_[i]);
     }
@@ -1301,7 +1301,7 @@ struct TeamVectorMDRange<Rank<N, OuterDir, InnerDir>, TeamHandle, Index> {
                                            Args&&... args)
       : team(team_), upper{static_cast<IndexType>(args)...} {
     // Initialize lower bound to 0
-    for (size_t i = 0; i < total_nest_level; ++i) {
+    for (NestLevelType i = 0; i < total_nest_level; ++i) {
       lower[i] = 0;
     }
   }
@@ -1315,7 +1315,7 @@ struct TeamVectorMDRange<Rank<N, OuterDir, InnerDir>, TeamHandle, Index> {
                                            LT const (&lower_)[total_nest_level],
                                            UT const (&upper_)[total_nest_level])
       : team(team_) {
-    for (size_t i = 0; i < total_nest_level; ++i) {
+    for (NestLevelType i = 0; i < total_nest_level; ++i) {
       lower[i] = static_cast<IndexType>(lower_[i]);
       upper[i] = static_cast<IndexType>(upper_[i]);
     }
@@ -1329,7 +1329,7 @@ struct TeamVectorMDRange<Rank<N, OuterDir, InnerDir>, TeamHandle, Index> {
       Kokkos::Array<T, total_nest_level> const& lower_,
       Kokkos::Array<T, total_nest_level> const& upper_)
       : team(team_) {
-    for (size_t i = 0; i < total_nest_level; ++i) {
+    for (NestLevelType i = 0; i < total_nest_level; ++i) {
       lower[i] = static_cast<IndexType>(lower_[i]);
       upper[i] = static_cast<IndexType>(upper_[i]);
     }
