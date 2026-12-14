@@ -51,7 +51,7 @@ void HIP::impl_initialize(InitializationSettings const& settings) {
 #ifdef KOKKOS_ARCH_AMD_GPU
   if (Kokkos::show_warnings()) {
     std::string const enabled_arches = KOKKOS_ARCH_AMD_GPU;
-    // GCNSPIRV is intentionally architecture-agnostic at runtime.
+    // JIT_GCNSPIRV is intentionally architecture-agnostic at runtime.
     if (enabled_arches != "amdgcnspirv") {
       bool found_matching_arch = false;
       std::stringstream enabled_arch_stream(enabled_arches);
