@@ -623,6 +623,9 @@ endif()
 
 if(Kokkos_ENABLE_OPENACC)
   kokkos_add_executable_and_test(CoreUnitTest_OpenACC SOURCES UnitTestMainInit.cpp ${OpenACC_SOURCES})
+  kokkos_add_executable_and_test(
+    CoreUnitTest_OpenACC_LockArray SOURCES UnitTestMainInit.cpp ${CMAKE_CURRENT_SOURCE_DIR}/openacc/TestOpenACC_LockArray.cpp
+  )
 endif()
 
 if(Kokkos_ENABLE_CUDA)
