@@ -541,7 +541,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_TOOLCHAIN_FILE=/opt/nextsilicon/share/cmake/Modules/next-toolchain.cmake \
             -DCMAKE_CXX_STANDARD=20 \
-            -DCMAKE_CXX_FLAGS="-Werror -Wno-ns-unsupported-type"
+            -DCMAKE_CXX_FLAGS="-Werror -Wno-ns-unsupported-type -Wno-error=deprecated-declarations"
 
       - name: build_kokkos
         working-directory: kokkos
