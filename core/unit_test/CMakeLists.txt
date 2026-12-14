@@ -253,6 +253,7 @@ foreach(Tag Threads;Serial;OpenMP;Cuda;HPX;OpenACC;HIP;SYCL;NextSilicon)
         ViewCopy_c
         ViewCtorDimMatch
         ViewCtorProp
+        ViewDimensionAccessViolation
         ViewEmptyRuntimeUnmanaged
         ViewHooks
         ViewLayoutStrideAssignment
