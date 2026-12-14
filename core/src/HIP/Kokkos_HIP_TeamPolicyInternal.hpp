@@ -424,8 +424,11 @@ __device__ inline void hip_release_scratch_index(int32_t* scratch_locks,
   __syncthreads();
   if (threadIdx.x == 0 && threadIdx.y == 0) {
     // release: publish this block's scratch writes before freeing the lock
+    // FIXME Use desul::atomic_thread_fence(desul::MemoryOrderRelease{},
+    // desul::MemoryScopeDevice()); once it respects the memory order
+    __builtin_amdgcn_fence(__ATOMIC_RELEASE, "agent");
     desul::atomic_store(&scratch_locks[threadid], int32_t(0),
-                        desul::MemoryOrderRelease(),
+                        desul::MemoryOrderRelaxed(),
                         desul::MemoryScopeDevice());
   }
 }
