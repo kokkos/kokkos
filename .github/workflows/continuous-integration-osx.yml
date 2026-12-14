@@ -67,6 +67,7 @@ jobs:
             -DKokkos_ENABLE_${{ matrix.backend }}=ON
             -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
             -DCMAKE_CXX_STANDARD=${{ matrix.cxx_standard }}
+            -DCMAKE_UNITY_BUILD=ON
             -DKokkos_ARCH_NATIVE=ON
             -DKokkos_ENABLE_COMPILER_WARNINGS=ON
             ${{ matrix.cmake_extra_opts }}
