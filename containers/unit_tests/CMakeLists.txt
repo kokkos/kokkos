@@ -44,6 +44,11 @@ foreach(Tag Threads;Serial;OpenMP;HPX;Cuda;HIP;SYCL)
     if(KOKKOS_ENABLE_CUDA AND WIN32)
       list(REMOVE_ITEM UnitTestSources ${dir}/TestCuda_DynViewAPI_generic.cpp)
     endif()
+    # nvcc's host stub for the UnorderedMapInsert kernel cannot find the type
+    # when merged into a unity source on Windows
+    if(KOKKOS_ENABLE_CUDA AND WIN32)
+      set_source_files_properties(${dir}/Test${Tag}_UnorderedMap.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+    endif()
 
     # FIXME_NVHPC: NVC++-S-0000-Internal compiler error. extractor: bad opc       0
     if(KOKKOS_ENABLE_CUDA AND KOKKOS_CXX_COMPILER_ID STREQUAL NVHPC)

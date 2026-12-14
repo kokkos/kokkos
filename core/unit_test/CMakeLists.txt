@@ -91,6 +91,10 @@ else()
   endif()
 endif()
 
+# The expected type name embeds __FILE__, which differs (path separators) in
+# the generated unity source.
+set_source_files_properties(TestTypeInfo.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+
 kokkos_add_executable(CoreTestCompileOnly SOURCES TestCompileMain.cpp ${COMPILE_ONLY_SOURCES})
 
 # Smoke tests, one per major API category
