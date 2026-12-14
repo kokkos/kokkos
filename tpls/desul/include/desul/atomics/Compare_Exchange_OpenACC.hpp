@@ -12,6 +12,7 @@ SPDX-License-Identifier: (BSD-3-Clause)
 #include <openacc.h>
 
 #include <desul/atomics/Common.hpp>
+#include <desul/atomics/Lock_Array_OpenACC.hpp>
 #include <desul/atomics/Lock_Free_Types_OpenACC.hpp>
 #include <desul/atomics/Thread_Fence_OpenACC.hpp>
 #include <type_traits>
@@ -21,28 +22,13 @@ namespace Impl {
 
 #ifdef __NVCOMPILER
 
-// `if(acc_on_device(...))` doesn't work like `if constexpr`; you
-// can't put `static_assert(false)` inside it.  One way to trigger a
-// build-time error inside `if(acc_on_device(...))` is to call a
-// declared but undefined function, such as one of the functions
-// below.  Build errors will show up at link time (not at compile
-// time) with the name of the function.
-
-#pragma acc routine seq
-void device_atomic_exchange_for_non_arithmetic_types_is_unsupported_in_OpenACC_backend();
-
-#pragma acc routine seq
-void device_atomic_compare_exchange_for_general_types_is_unsupported_in_OpenACC_backend();
-
-#pragma acc routine seq
-void device_atomic_exchange_for_non_arithmetic_types_is_unsupported_in_OpenACC_backend();
-
-#pragma acc routine seq
-void device_atomic_compare_exchange_is_unsupported_in_OpenACC_backend();
+// Types that are not lock free (see device_atomic_always_lock_free)
+// use the device lock array.  The lock array also works on host, where
+// OpenACC parallel regions may run on multiple threads.
 
 #pragma acc routine seq
 template <class T, class MemoryOrder, class MemoryScope>
-T device_atomic_exchange(T* dest, T value, MemoryOrder, MemoryScope /*scope*/) {
+T device_atomic_exchange(T* dest, T value, MemoryOrder, MemoryScope scope) {
   // With OpenACC, the DESUL_IF_ON_HOST macro is always empty.  (This
   // is because `if target` and acc_on_device don't work like `if
   // constexpr`.)  Thus, all atomic_* operations go unconditionally to
@@ -68,22 +54,18 @@ T device_atomic_exchange(T* dest, T value, MemoryOrder, MemoryScope /*scope*/) {
     }
     return return_val;
   } else {
-    // FIXME_OPENACC
-    if (acc_on_device(acc_device_not_host)) {
-      // FIXME_OPENACC DESUL's OpenACC backend does not currently
-      // support device_atomic_exchange for types that are not
-      // arithmetic types, or for arithmetic types that are not 4 or 8
-      // bytes.
-      device_atomic_exchange_for_non_arithmetic_types_is_unsupported_in_OpenACC_backend();
+    // The critical section sits inside the retry loop, so that a thread
+    // that holds the lock can always make progress.
+    T return_val{};
+    bool done = false;
+    while (!done) {
+      if (lock_address_openacc((void*)dest, scope)) {
+        return_val = openacc_locked_load(dest);
+        openacc_locked_store(dest, value);
+        unlock_address_openacc((void*)dest, scope);
+        done = true;
+      }
     }
-    //  Acquire a lock for the address
-    // while (!lock_address_openacc((void*)dest, scope)) {
-    // }
-    // device_atomic_thread_fence(MemoryOrderAcquire(), scope);
-    T return_val = *dest;
-    *dest = value;
-    // device_atomic_thread_fence(MemoryOrderRelease(), scope);
-    // unlock_address_openacc((void*)dest, scope);
     return return_val;
   }
 }
@@ -116,27 +98,16 @@ T device_atomic_compare_exchange(
   } else if constexpr (std::is_same_v<T, float> || std::is_same_v<T, double>) {
     return atomicCAS(dest, compare, value);
   } else {
-    if (acc_on_device(acc_device_not_host)) {
-      // FIXME_OPENACC DESUL's OpenACC backend does not currently
-      // support device_atomic_compare_exchange for types that are not
-      // 4 or 8 bytes, and also are none of the following.
-      //
-      // * float
-      // * double
-      // * trivially copyable
-      device_atomic_compare_exchange_for_general_types_is_unsupported_in_OpenACC_backend();
+    T current_val{};
+    bool done = false;
+    while (!done) {
+      if (lock_address_openacc((void*)dest, scope)) {
+        current_val = openacc_locked_load(dest);
+        if (current_val == compare) openacc_locked_store(dest, value);
+        unlock_address_openacc((void*)dest, scope);
+        done = true;
+      }
     }
-    // FIXME_OPENACC This is a non-atomic host fall-back.
-    T current_val = *dest;
-    // Acquire a lock for the address
-    // while (!lock_address_openacc((void*)dest, scope)) {
-    //}
-    // device_atomic_thread_fence(MemoryOrderAcquire(), scope);
-    if (current_val == compare) {
-      *dest = value;
-      // device_atomic_thread_fence(MemoryOrderRelease(), scope);
-    }
-    // unlock_address_openacc((void*)dest, scope);
     return current_val;
   }
 }
