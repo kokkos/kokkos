@@ -178,7 +178,7 @@ class BasicView {
       KOKKOS_IF_ON_HOST(
           (KOKKOS_ASSERT(static_cast<int>(r) < static_cast<int>(rank()),
                          "BasicView ERROR: attempt to access extent(%d) of "
-                         "View (label=\"%s\", ptr=%p, rank=%lu)",
+                         "View (label=\"%s\", ptr=%p, rank=%lu)\n",
                          r, m_ptr.get_label().c_str(), m_ptr.get(), rank());))
     }
 #endif
@@ -823,7 +823,7 @@ class BasicView {
       KOKKOS_IF_ON_HOST(
           (KOKKOS_ASSERT(static_cast<int>(r) < static_cast<int>(rank()),
                          "BasicView ERROR: attempt to access stride(%d) of "
-                         "View (label=\"%s\", ptr=%p, rank=%lu)",
+                         "View (label=\"%s\", ptr=%p, rank=%lu)\n",
                          r, m_ptr.get_label().c_str(), m_ptr.get(), rank());))
       KOKKOS_IF_ON_DEVICE(
           (KOKKOS_ASSERT(static_cast<int>(r) < static_cast<int>(rank()),
