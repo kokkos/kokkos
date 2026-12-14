@@ -746,7 +746,7 @@ void pre_initialize_internal(const Kokkos::InitializationSettings& settings) {
 
           std::string result = token;
           if (token.compare("amdgcnspirv") == 0) {
-              result = "AMD_GCNSPIRV";
+              result = "AMD_JIT_GCNSPIRV";
           } else {
               result = prefix + token;
           }

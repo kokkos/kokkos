@@ -176,8 +176,8 @@ struct HIPReductionsFunctor<FunctorType, false> {
   __device__ static inline void scalar_intra_block_reduction(
       FunctorType const& functor, Scalar value, bool const skip, Scalar* result,
       int const /*shared_elements*/, Scalar* shared_team_buffer_element) {
-#if defined(KOKKOS_ARCH_AMD_GCNSPIRV)
-    // GCNSPIRV + bool: use a conservative shared-memory tree reduction.
+#if defined(KOKKOS_ARCH_AMD_JIT_GCNSPIRV)
+    // JIT_GCNSPIRV + bool: use a conservative shared-memory tree reduction.
     // This avoids warp-structured bool combine behavior that has produced
     // incorrect results on this target while keeping other scalar types on
     // the existing fast path.
