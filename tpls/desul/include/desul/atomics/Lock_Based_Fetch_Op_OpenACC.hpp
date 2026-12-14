@@ -19,16 +19,6 @@ SPDX-License-Identifier: (BSD-3-Clause)
 namespace desul {
 namespace Impl {
 
-// `if(acc_on_device(...))` doesn't work like `if constexpr`; you
-// can't put `static_assert(false)` inside it.  One way to trigger a
-// build-time error inside `if(acc_on_device(...))` is to call a
-// declared but undefined function, such as one of the functions
-// below.  Build errors will show up at link time (not at compile
-// time) with the name of the function.
-
-#pragma acc routine seq
-void device_atomic_fetch_oper_is_unsupported_in_OpenACC_backend();
-
 template <class Oper,
           class T,
           class MemoryOrder,
@@ -39,17 +29,28 @@ inline T device_atomic_fetch_oper(const Oper& op,
                                   dont_deduce_this_parameter_t<const T> val,
                                   MemoryOrder /*order*/,
                                   MemoryScope scope) {
+  T return_val{};
+  // With OpenACC, all atomic_* operations go to device_atomic_*, even
+  // on host.  On device, use the device lock array.  The critical
+  // section sits inside the retry loop, so that a thread that holds
+  // the lock can always make progress.
   if (acc_on_device(acc_device_not_host)) {
-    // FIXME_OPENACC DESUL's OpenACC backend does not currently
-    // support device_atomic_fetch_oper.
-    device_atomic_fetch_oper_is_unsupported_in_OpenACC_backend();
+    bool done = false;
+    while (!done) {
+      if (lock_address_openacc((void*)dest, scope)) {
+        if constexpr (!std::is_same_v<Oper, _store_fetch_operator<T, const T>>)
+          return_val = openacc_locked_load(dest);
+        openacc_locked_store(dest, T(op.apply(return_val, val)));
+        unlock_address_openacc((void*)dest, scope);
+        done = true;
+      }
+    }
+    return return_val;
   }
-  // Acquire a lock for the address
+  // Host: acquire a lock for the address from the host lock array.
   while (!lock_address((void*)dest, scope)) {
   }
-
   device_atomic_thread_fence(MemoryOrderAcquire(), scope);
-  T return_val{};
   if constexpr (!std::is_same_v<Oper, _store_fetch_operator<T, const T>>)
     return_val = *dest;
   *dest = op.apply(return_val, val);
