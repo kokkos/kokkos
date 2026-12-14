@@ -10,6 +10,7 @@ static_assert(false,
 #define KOKKOS_BASIC_VIEW_HPP
 #include <Kokkos_Macros.hpp>
 #include <Kokkos_InitializeFinalize.hpp>
+#include <impl/Kokkos_CheckUsage.hpp>
 #include <impl/Kokkos_Utilities.hpp>
 #include <impl/Kokkos_SharedAlloc.hpp>
 #include <View/Kokkos_ViewAlloc.hpp>
@@ -338,25 +339,11 @@ class BasicView {
       const Impl::ViewCtorProp<P...> &arg_prop,
       const typename mdspan_type::mapping_type &arg_mapping,
       const typename mdspan_type::accessor_type &arg_accessor) {
-    if (bool was_finalized = is_finalized();
-        was_finalized || !is_initialized()) {
-      std::stringstream ss;
-      ss << "Kokkos ERROR: View ";
-      constexpr bool has_label = Impl::ViewCtorProp<P...>::has_label;
-      if constexpr (has_label) {
-        auto const &lbl = Impl::get_property<Impl::LabelTag>(arg_prop);
-        ss << "(label=\"" << lbl << "\") ";
-      }
-      ss << "is being constructed ";
-      if (was_finalized) {
-        ss << "after finalize() ";
-      } else {
-        ss << "before initialize() ";
-      }
-      ss << "has been called";
-      auto const err = ss.str();
-      abort(err.c_str());
-    }
+    if constexpr (Impl::ViewCtorProp<P...>::has_label)
+      Impl::check_view_allocation_precondition(
+          Impl::get_property<Impl::LabelTag>(arg_prop));
+    else
+      Impl::check_view_allocation_precondition({});
     using storage_value_type = typename data_handle_type::value_type;
     constexpr bool has_exec  = Impl::ViewCtorProp<P...>::has_execution_space;
     // Copy the input allocation properties with possibly defaulted properties

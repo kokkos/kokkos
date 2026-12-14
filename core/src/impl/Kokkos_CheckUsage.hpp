@@ -4,130 +4,76 @@
 #ifndef KOKKOS_CHECK_USAGE_HPP
 #define KOKKOS_CHECK_USAGE_HPP
 
-#include <Kokkos_Abort.hpp>
 #include <Kokkos_Macros.hpp>
-#include <Kokkos_InitializeFinalize.hpp>
-#include <impl/Kokkos_Utilities.hpp>
+#include <impl/Kokkos_ErrorMessage.hpp>
 
 #include <string>
-#include <type_traits>
+#include <string_view>
 
 // FIXME: Obtain file and line number information via std::source_location
 // (since C++20) which requires GCC 11 etc.
 
 namespace Kokkos {
-
-template <typename... Args>
-class RangePolicy;
-
-template <typename... Args>
-class MDRangePolicy;
-
-template <typename... Args>
-class TeamPolicy;
-
 namespace Impl {
 
-template <typename T>
-const char* fetch_policy_name(const T&) {
-  if ((std::is_same_v<T, std::size_t>) ||
-      (Kokkos::Impl::is_specialization_of_v<T, Kokkos::RangePolicy>))
-    return "RangePolicy";
-  else if (Kokkos::Impl::is_specialization_of_v<T, Kokkos::MDRangePolicy>)
-    return "MDRangePolicy";
-  else if (Kokkos::Impl::is_specialization_of_v<T, Kokkos::TeamPolicy>)
-    return "TeamPolicy";
-  else
-    return "Probably nested execution policy";
+// Fail a usage_message. The message type selects the precondition and the
+// text; arguments are read only after the precondition fails.
+template <class Message, class Policy>
+  requires(Message::kind == message::category::parallel_call)
+inline void check_message(const char* func, const Policy&,
+                          const char* label) noexcept {
+  if (Message::violated()) [[unlikely]]
+    report_parallel_call_error(Message::text, func, policy_name<Policy>(),
+                               label);
 }
 
-// The types CheckUsage and UsageRequires are for specifying run-time checks
-// of correct usage of Kokkos functions and other constructs.
-template <typename... T>
-struct CheckUsage;
+template <class Message>
+  requires(Message::kind == message::category::exec_space)
+inline void check_message(const char* name) noexcept {
+  if (Message::violated()) [[unlikely]]
+    report_exec_space_error(name, Message::text);
+}
 
-struct UsageRequires {
-  struct isInitialized {};
-  struct isNotFinalized {};
-  struct insideExecEnv {};
-};
+template <class Message>
+  requires(Message::kind == message::category::view_allocation)
+inline void check_message(std::string_view label) noexcept {
+  if (Message::violated()) [[unlikely]]
+    report_view_allocation_error(Message::text, label);
+}
 
-template <>
-struct CheckUsage<UsageRequires::isInitialized> {
-  template <typename T>
-  static void check(const char* func_name, const T& exec_policy,
-                    const char* meta_data = "no-label") {
-    if (!Kokkos::is_initialized()) {
-      std::string str("Kokkos ERROR: attempting to call ");
-      str += std::string(func_name) + "() " +
-             "**before** Kokkos::initialize() was called." + " Concerns " +
-             meta_data + " with exec policy " + fetch_policy_name(exec_policy) +
-             ".";
-      Kokkos::abort(str.c_str());
-    }
-  }
-};
+// Check "after finalize" before "before initialize". finalize() clears the
+// initialized flag, so the opposite order reports the wrong failure.
+template <class Policy>
+inline void check_parallel_precondition(
+    const char* func_name, const Policy& policy,
+    const char* label = "no-label") noexcept {
+  check_message<message::parallel_after_fini>(func_name, policy, label);
+  check_message<message::parallel_before_init>(func_name, policy, label);
+}
 
-template <>
-struct CheckUsage<UsageRequires::isNotFinalized> {
-  template <typename T>
-  static void check(const char* func_name, const T& exec_policy,
-                    const char* meta_data = "no-label") {
-    if (Kokkos::is_finalized()) {
-      std::string str("Kokkos ERROR: attempting to call ");
-      str += std::string(func_name) + "() " +
-             "**after** Kokkos::finalize() was called." + " Concerns " +
-             meta_data + " with exec policy " + fetch_policy_name(exec_policy) +
-             ".";
-      Kokkos::abort(str.c_str());
-    }
-  }
-};
+template <class Policy>
+inline void check_parallel_precondition(const char* func_name,
+                                        const Policy& policy,
+                                        const std::string& label) noexcept {
+  check_parallel_precondition(func_name, policy, label.c_str());
+}
 
-template <>
-struct CheckUsage<UsageRequires::insideExecEnv> {
-  template <typename T>
-  static void check(const char* func_name, const T& exec_policy,
-                    const char* meta_data = "no-label") {
-    Kokkos::Impl::CheckUsage<
-        Kokkos::Impl::UsageRequires::isNotFinalized>::check(func_name,
-                                                            exec_policy,
-                                                            meta_data);
-    Kokkos::Impl::CheckUsage<Kokkos::Impl::UsageRequires::isInitialized>::check(
-        func_name, exec_policy, meta_data);
-  }
-};
-
-// NOLINTBEGIN(bugprone-exception-escape)
 inline void check_execution_space_constructor_precondition(
-    char const* name) noexcept {
-  if (Kokkos::is_finalized()) {
-    std::string err("Kokkos ERROR: ");
-    err += std::string(name) +
-           " execution space is being constructed"
-           " after finalize() has been called";
-    Kokkos::abort(err.c_str());
-  }
-  if (!Kokkos::is_initialized()) {
-    std::string err("Kokkos ERROR: ");
-    err += std::string(name) +
-           " execution space is being constructed"
-           " before initialize() has been called";
-    Kokkos::abort(err.c_str());
-  }
+    const char* name) noexcept {
+  check_message<message::exec_construct_after_fini>(name);
+  check_message<message::exec_construct_before_init>(name);
 }
 
 inline void check_execution_space_destructor_precondition(
-    char const* name) noexcept {
-  if (Kokkos::is_finalized()) {
-    std::string err("Kokkos ERROR: ");
-    err += std::string(name) +
-           " execution space is being destructed"
-           " after finalize() has been called";
-    Kokkos::abort(err.c_str());
-  }
+    const char* name) noexcept {
+  check_message<message::exec_destroy_after_fini>(name);
 }
-// NOLINTEND(bugprone-exception-escape)
+
+inline void check_view_allocation_precondition(
+    std::string_view label) noexcept {
+  check_message<message::view_after_fini>(label);
+  check_message<message::view_before_init>(label);
+}
 
 }  // namespace Impl
 }  // namespace Kokkos
