@@ -79,11 +79,13 @@ T device_atomic_compare_exchange(
       return host_atomic_compare_exchange(dest, compare, value, MemoryOrder(), scope);
     }
   }
-  // Any other trivially copyable 4- or 8-byte type (e.g., complex<float>)
-  // is compared and swapped bitwise through the same-size integer type.
+  // Any trivially copyable 4- or 8-byte type (e.g., float, double,
+  // complex<float>) is compared and swapped bitwise through the
+  // same-size integer type.  CUDA declares atomicCAS only for integer
+  // types, so this also covers floating point in `-cuda` builds.
   // The generic atomic_load, and the lock-free fetch_op, require this
   // for every type that device_atomic_always_lock_free says is lock free.
-  if constexpr (!std::is_floating_point_v<T> && std::is_trivially_copyable_v<T> &&
+  if constexpr (std::is_trivially_copyable_v<T> &&
                 ((sizeof(T) == 4) || (sizeof(T) == 8))) {
     static_assert(sizeof(unsigned int) == 4);
     static_assert(sizeof(unsigned long long int) == 8);
@@ -91,12 +93,12 @@ T device_atomic_compare_exchange(
     // This calls for more investigation, but not now.
     using cas_t =
         std::conditional_t<(sizeof(T) == 4), unsigned int, unsigned long long int>;
-    cas_t return_val = atomicCAS(reinterpret_cast<cas_t*>(dest),
-                                 *reinterpret_cast<cas_t*>(&compare),
-                                 *reinterpret_cast<cas_t*>(&value));
-    return reinterpret_cast<T&>(return_val);
-  } else if constexpr (std::is_same_v<T, float> || std::is_same_v<T, double>) {
-    return atomicCAS(dest, compare, value);
+    // __builtin_bit_cast, not reinterpret_cast on the values: with `-cuda`,
+    // type punning a float through a pointer makes nvc++ emit invalid IR.
+    const cas_t return_val = atomicCAS(reinterpret_cast<cas_t*>(dest),
+                                       __builtin_bit_cast(cas_t, compare),
+                                       __builtin_bit_cast(cas_t, value));
+    return __builtin_bit_cast(T, return_val);
   } else {
     T current_val{};
     bool done = false;
