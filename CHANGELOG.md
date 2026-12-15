@@ -1,13 +1,5 @@
 # CHANGELOG
 
-## Unreleased
-
-### Backend and Architecture Enhancements:
-
-#### HIP:
-* Add AMD GFX1150 (Strix Point / Radeon 890M) architecture support
-* Add AMD GFX1153 (Radeon 820M) architecture support
-
 ## 5.3.1
 
 [Full Changelog](https://github.com/kokkos/kokkos/compare/5.3.0...5.3.1)
