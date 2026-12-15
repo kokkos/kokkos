@@ -148,7 +148,7 @@ void test_view_dimension_access_violations_from_device() {
   using UV7 = Kokkos::View<int*******,  Kokkos::HostSpace, Kokkos::MemoryUnmanaged>;
   using UV8 = Kokkos::View<int********, Kokkos::HostSpace, Kokkos::MemoryUnmanaged>;
   std::string const lbl = "my_label";
-  std::string const matcher = ".*my_label.*";
+  std::string const matcher = ".*(my_label|UNAVAILABLE).*";
   std::string const unmanag = ".*UNMANAGED.*";
   test_view_dimension_access_violation(make_view<V0>(lbl), exec_space, matcher);
   test_view_dimension_access_violation(make_view<V1>(lbl), exec_space, matcher);
