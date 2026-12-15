@@ -310,6 +310,15 @@ class HIPTeamMember {
   }
 };
 
+/// Vector lane of this team thread. threadIdx.x on device, 0 on host.
+KOKKOS_INLINE_FUNCTION int team_vector_lane(HIPTeamMember const&) {
+#ifdef __HIP_DEVICE_COMPILE__
+  return threadIdx.x;
+#else
+  return 0;
+#endif
+}
+
 }  // namespace Impl
 }  // namespace Kokkos
 
@@ -758,27 +767,6 @@ KOKKOS_INLINE_FUNCTION void parallel_for(
   for (iType i = loop_boundaries.start + threadIdx.x; i < loop_boundaries.end;
        i += blockDim.x) {
     closure(i);
-  }
-#else
-  (void)loop_boundaries;
-  (void)closure;
-#endif
-}
-
-/** \brief  Serial parallel_for nested under a thread handle.
- *
- *  Executes closure(iType i) for each i in [start, end) on vector lane 0.
- */
-template <typename iType, class Closure>
-KOKKOS_INLINE_FUNCTION void parallel_for(
-    const Impl::InlineRangeBoundariesStruct<iType, Impl::HIPTeamMember>&
-        loop_boundaries,
-    const Closure& closure) {
-#ifdef __HIP_DEVICE_COMPILE__
-  if (threadIdx.x == 0) {
-    for (iType i = loop_boundaries.start; i < loop_boundaries.end; ++i) {
-      closure(i);
-    }
   }
 #else
   (void)loop_boundaries;

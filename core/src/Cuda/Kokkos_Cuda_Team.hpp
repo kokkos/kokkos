@@ -368,6 +368,12 @@ class CudaTeamMember {
   }
 };
 
+/// Vector lane of this team thread. threadIdx.x on device, 0 on host.
+KOKKOS_INLINE_FUNCTION int team_vector_lane(CudaTeamMember const&) {
+  KOKKOS_IF_ON_DEVICE((return threadIdx.x;))
+  KOKKOS_IF_ON_HOST((return 0;))
+}
+
 }  // namespace Impl
 }  // namespace Kokkos
 
@@ -741,35 +747,6 @@ KOKKOS_INLINE_FUNCTION void parallel_for(
       // * Any memory modifications made within the lambda are visible to other
       // threads in the warp
       Impl::cuda_team_vector_barrier();))
-}
-
-/** \brief  Serial parallel_for nested under a thread handle.
- *
- *  Executes closure(iType i) for each i in [start, end) on vector lane 0.
- *  The barrier names only the lanes of this vector that reached this call.
- *  That set is captured before the lane-0 branch: a nested call runs on lane
- *  0 alone, so the __syncwarp waits on it and sychronizes with all threads of
- *  the active warp in the team. We get the  correct team-specific mask from
- *  cuda_team_vector_mask which can include multiple threads, e.g. For
- *  vector_length < 32 a warp holds several team threads: with length 8, lanes
- *  0–7 are team thread 0, lanes 8–15 are team thread 1, and so on. The binary
- *  end removes unrelated threads from the mask.
- */
-template <typename iType, class Closure>
-KOKKOS_INLINE_FUNCTION void parallel_for(
-    const Impl::InlineRangeBoundariesStruct<iType, Impl::CudaTeamMember>&
-        loop_boundaries,
-    const Closure& closure) {
-  (void)loop_boundaries;
-  (void)closure;
-  KOKKOS_IF_ON_DEVICE((
-      const unsigned mask =
-          Impl::cuda_team_vector_mask(blockDim.x, threadIdx.y) & __activemask();
-      if (threadIdx.x == 0) {
-        for (iType i = loop_boundaries.start; i < loop_boundaries.end; ++i) {
-          closure(i);
-        }
-      } __syncwarp(mask);))
 }
 
 //----------------------------------------------------------------------------

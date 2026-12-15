@@ -327,8 +327,7 @@ struct CheckRangePolicyWithInlineHandle {
     const int num_leagues = M.extent_int(0);
     const int num_threads = M.extent_int(1);
     const int num_vectors = M.extent_int(2);
-    // vector_length > 1 is what makes a nested inline range hang if the
-    // barrier names lanes that are still waiting in the caller.
+    // vector_length > 1 so lanes other than 0 skip the serial inline loop.
     const auto policy = [&] {
 #ifdef KOKKOS_ENABLE_CUDA
       if constexpr (std::is_same_v<ExecSpace, Kokkos::Cuda>) {

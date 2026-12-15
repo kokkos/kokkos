@@ -365,6 +365,11 @@ class SYCLTeamMember {
   }
 };
 
+/// Vector lane of this team thread. Local id along the vector dimension.
+inline int team_vector_lane(SYCLTeamMember const& member) {
+  return static_cast<int>(member.item().get_local_id(1));
+}
+
 }  // namespace Impl
 }  // namespace Kokkos
 
@@ -798,26 +803,6 @@ void parallel_for(const Impl::ThreadVectorRangeBoundariesStruct<
   // implementation leads to a deadlock only for SYCL+CUDA if not all threads in
   // a subgroup see this barrier. For SYCL on Intel GPUs, the subgroup barrier
   // is essentially a no-op (only a memory fence), though.
-  sycl::group_barrier(loop_boundaries.member.item().get_sub_group());
-}
-
-/** \brief  Serial parallel_for nested under a thread handle.
- *
- *  Executes closure(iType i) for each i in [start, end) on vector lane 0.
- *  Every lane must reach the subgroup barrier, as in ThreadVectorRange.
- */
-template <typename iType, class Closure>
-void parallel_for(const Impl::InlineRangeBoundariesStruct<
-                      iType, Impl::SYCLTeamMember>& loop_boundaries,
-                  const Closure& closure) {
-  const iType tidx1 = loop_boundaries.member.item().get_local_id(1);
-
-  if (tidx1 == 0) {
-    for (iType i = loop_boundaries.start; i < loop_boundaries.end; ++i) {
-      closure(i);
-    }
-  }
-
   sycl::group_barrier(loop_boundaries.member.item().get_sub_group());
 }
 

@@ -992,6 +992,16 @@ struct InlineRangeBoundariesStruct {
       : member(arg_thread), start(arg_begin), end(arg_end) {}
 };
 
+/// Vector lane of the calling team thread.
+///
+/// Host, Threads, HPX, and NextSilicon run one execution context per team
+/// thread, so every caller is lane 0. CUDA, HIP, and SYCL override this:
+/// every vector lane enters an inline range, and only lane 0 runs the loop.
+template <class Member>
+KOKKOS_INLINE_FUNCTION int team_vector_lane(Member const&) {
+  return 0;
+}
+
 template <class TeamMemberType>
 struct ThreadSingleStruct {
   const TeamMemberType& team_member;
@@ -1009,6 +1019,29 @@ struct VectorSingleStruct {
 };
 
 }  // namespace Impl
+
+/** \brief  Serial parallel_for nested under a thread handle.
+ *
+ *  Executes closure(iType i) for each i in [start, end) on vector lane 0.
+ *  An InlineHandle range is not interleaved with a TeamHandle or ThreadHandle
+ *  range, so the other lanes do no parallel work here. All lanes meet at
+ *  the next thread or team barrier.
+ */
+template <typename iType, class Member, class Closure>
+KOKKOS_INLINE_FUNCTION void parallel_for(
+    const Impl::InlineRangeBoundariesStruct<iType, Member>& loop_boundaries,
+    const Closure& closure) {
+  using Impl::team_vector_lane;
+  if (team_vector_lane(loop_boundaries.member) == 0) {
+#ifdef KOKKOS_ENABLE_PRAGMA_IVDEP
+#pragma ivdep
+#endif
+    for (iType i = loop_boundaries.start; i < loop_boundaries.end;
+         i += loop_boundaries.increment) {
+      closure(i);
+    }
+  }
+}
 
 /** \brief  Execution policy for parallel work over a threads within a team.
  *
