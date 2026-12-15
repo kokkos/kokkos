@@ -1049,6 +1049,42 @@ concept DeductionGuidePackCheck =
     ((std::is_signed_v<std::remove_cvref_t<Args>> && ...) ||
      (std::is_unsigned_v<std::remove_cvref_t<Args>> && ...));
 
+// NOTE the comparison below is encapsulated to silent warnings about pointless
+// comparison of unsigned integer with zero
+template <class T>
+KOKKOS_INLINE_FUNCTION constexpr std::enable_if_t<!std::is_signed_v<T>, bool>
+is_less_than_value_initialized_variable(T) {
+  return false;
+}
+
+template <class T>
+KOKKOS_INLINE_FUNCTION constexpr std::enable_if_t<std::is_signed_v<T>, bool>
+is_less_than_value_initialized_variable(T arg) {
+  return arg < T{};
+}
+
+// Checked narrowing conversion that calls abort if the cast changes the value
+template <class To, class From>
+KOKKOS_INLINE_FUNCTION constexpr To checked_narrow_cast(From arg,
+                                                        std::string policy_type,
+                                                        std::size_t idx) {
+  constexpr const bool is_different_signedness =
+      (std::is_signed_v<To> != std::is_signed_v<From>);
+  auto const ret = static_cast<To>(arg);  // NOLINT(bugprone-signed-char-misuse)
+  if (static_cast<From>(ret) != arg ||
+      (is_different_signedness &&
+       is_less_than_value_initialized_variable(arg) !=
+           is_less_than_value_initialized_variable(ret))) {
+    auto msg = "Kokkos::" + policy_type +
+               " bound type error: an unsafe implicit conversion "
+               "is performed on a bound (" +
+               std::to_string(arg) + ") in dimension (" + std::to_string(idx) +
+               "), which may not preserve its original value.\n";
+    Kokkos::abort(msg.c_str());
+  }
+  return ret;
+}
+
 template <typename Rank, TeamMDRangeThreadAndVector ThreadAndVector>
 struct HostBasedNestLevel;
 
@@ -1106,27 +1142,34 @@ struct TeamThreadMDRange<Rank<N, OuterDir, InnerDir>, TeamHandle, Index> {
   // Constructor for range {[0, arg1), [0, arg2), ...}
   template <class... Args>
     requires(sizeof...(Args) == total_nest_level &&
-             (std::integral<std::remove_cvref_t<Args>> && ...) &&
-             (std::convertible_to<Args, IndexType> && ...))
+             (std::integral<std::remove_cvref_t<Args>> && ...))
   KOKKOS_INLINE_FUNCTION TeamThreadMDRange(TeamHandleType const& team_,
                                            Args&&... args)
       : team(team_), upper{static_cast<IndexType>(args)...} {
     // Initialize lower bound to 0
     for (size_t i = 0; i < total_nest_level; ++i) {
+#ifdef KOKKOS_ENABLE_DEBUG
+      (void)Impl::checked_narrow_cast<IndexType>(upper[i], "TeamThreadMDRange",
+                                                 i);
+#endif
       lower[i] = 0;
     }
   }
 
   // Constructor for brace-initialized lower and upper bounds
   template <typename LT, typename UT>
-    requires(std::is_integral_v<LT> && std::is_integral_v<UT> &&
-             std::convertible_to<LT, IndexType> &&
-             std::convertible_to<UT, IndexType>)
+    requires(std::integral<LT> && std::integral<UT>)
   KOKKOS_INLINE_FUNCTION TeamThreadMDRange(TeamHandleType const& team_,
                                            LT const (&lower_)[total_nest_level],
                                            UT const (&upper_)[total_nest_level])
       : team(team_) {
     for (NestLevelType i = 0; i < total_nest_level; ++i) {
+#ifdef KOKKOS_ENABLE_DEBUG
+      (void)Impl::checked_narrow_cast<IndexType>(lower_[i], "TeamThreadMDRange",
+                                                 i);
+      (void)Impl::checked_narrow_cast<IndexType>(upper_[i], "TeamThreadMDRange",
+                                                 i);
+#endif
       lower[i] = static_cast<IndexType>(lower_[i]);
       upper[i] = static_cast<IndexType>(upper_[i]);
     }
@@ -1134,13 +1177,19 @@ struct TeamThreadMDRange<Rank<N, OuterDir, InnerDir>, TeamHandle, Index> {
 
   // Constructor for Kokkos::Array lower and upper bounds
   template <typename T>
-    requires(std::is_integral_v<T> && std::convertible_to<T, IndexType>)
+    requires(std::integral<T>)
   KOKKOS_INLINE_FUNCTION TeamThreadMDRange(
       TeamHandleType const& team_,
       Kokkos::Array<T, total_nest_level> const& lower_,
       Kokkos::Array<T, total_nest_level> const& upper_)
       : team(team_) {
     for (NestLevelType i = 0; i < total_nest_level; ++i) {
+#ifdef KOKKOS_ENABLE_DEBUG
+      (void)Impl::checked_narrow_cast<IndexType>(lower_[i], "TeamThreadMDRange",
+                                                 i);
+      (void)Impl::checked_narrow_cast<IndexType>(upper_[i], "TeamThreadMDRange",
+                                                 i);
+#endif
       lower[i] = static_cast<IndexType>(lower_[i]);
       upper[i] = static_cast<IndexType>(upper_[i]);
     }
@@ -1201,27 +1250,34 @@ struct ThreadVectorMDRange<Rank<N, OuterDir, InnerDir>, TeamHandle, Index> {
   // Constructor for range {[0, arg1), [0, arg2), ...}
   template <class... Args>
     requires(sizeof...(Args) == total_nest_level &&
-             (std::integral<std::remove_cvref_t<Args>> && ...) &&
-             (std::convertible_to<Args, IndexType> && ...))
+             (std::integral<std::remove_cvref_t<Args>> && ...))
   KOKKOS_INLINE_FUNCTION ThreadVectorMDRange(TeamHandleType const& team_,
                                              Args&&... args)
       : team(team_), upper{static_cast<IndexType>(args)...} {
     // Initialize lower bound to 0
     for (NestLevelType i = 0; i < total_nest_level; ++i) {
+#ifdef KOKKOS_ENABLE_DEBUG
+      (void)Impl::checked_narrow_cast<IndexType>(upper[i],
+                                                 "ThreadVectorMDRange", i);
+#endif
       lower[i] = 0;
     }
   }
 
   // Constructor for brace-initialized lower and upper bounds
   template <typename LT, typename UT>
-    requires(std::is_integral_v<LT> && std::is_integral_v<UT> &&
-             std::convertible_to<LT, IndexType> &&
-             std::convertible_to<UT, IndexType>)
+    requires(std::integral<LT> && std::integral<UT>)
   KOKKOS_INLINE_FUNCTION ThreadVectorMDRange(
       TeamHandleType const& team_, LT const (&lower_)[total_nest_level],
       UT const (&upper_)[total_nest_level])
       : team(team_) {
     for (NestLevelType i = 0; i < total_nest_level; ++i) {
+#ifdef KOKKOS_ENABLE_DEBUG
+      (void)Impl::checked_narrow_cast<IndexType>(lower_[i],
+                                                 "ThreadVectorMDRange", i);
+      (void)Impl::checked_narrow_cast<IndexType>(upper_[i],
+                                                 "ThreadVectorMDRange", i);
+#endif
       lower[i] = static_cast<IndexType>(lower_[i]);
       upper[i] = static_cast<IndexType>(upper_[i]);
     }
@@ -1229,13 +1285,19 @@ struct ThreadVectorMDRange<Rank<N, OuterDir, InnerDir>, TeamHandle, Index> {
 
   // Constructor for Kokkos::Array lower and upper bounds
   template <typename T>
-    requires(std::is_integral_v<T> && std::convertible_to<T, IndexType>)
+    requires(std::integral<T>)
   KOKKOS_INLINE_FUNCTION ThreadVectorMDRange(
       TeamHandleType const& team_,
       Kokkos::Array<T, total_nest_level> const& lower_,
       Kokkos::Array<T, total_nest_level> const& upper_)
       : team(team_) {
     for (NestLevelType i = 0; i < total_nest_level; ++i) {
+#ifdef KOKKOS_ENABLE_DEBUG
+      (void)Impl::checked_narrow_cast<IndexType>(lower_[i],
+                                                 "ThreadVectorMDRange", i);
+      (void)Impl::checked_narrow_cast<IndexType>(upper_[i],
+                                                 "ThreadVectorMDRange", i);
+#endif
       lower[i] = static_cast<IndexType>(lower_[i]);
       upper[i] = static_cast<IndexType>(upper_[i]);
     }
@@ -1295,27 +1357,34 @@ struct TeamVectorMDRange<Rank<N, OuterDir, InnerDir>, TeamHandle, Index> {
   // Constructor for range {[0, arg1), [0, arg2), ...}
   template <class... Args>
     requires(sizeof...(Args) == total_nest_level &&
-             (std::integral<std::remove_cvref_t<Args>> && ...) &&
-             (std::convertible_to<Args, IndexType> && ...))
+             (std::integral<std::remove_cvref_t<Args>> && ...))
   KOKKOS_INLINE_FUNCTION TeamVectorMDRange(TeamHandleType const& team_,
                                            Args&&... args)
       : team(team_), upper{static_cast<IndexType>(args)...} {
     // Initialize lower bound to 0
     for (NestLevelType i = 0; i < total_nest_level; ++i) {
+#ifdef KOKKOS_ENABLE_DEBUG
+      (void)Impl::checked_narrow_cast<IndexType>(upper[i], "TeamVectorMDRange",
+                                                 i);
+#endif
       lower[i] = 0;
     }
   }
 
   // Constructor for brace-initialized lower and upper bounds
   template <typename LT, typename UT>
-    requires(std::is_integral_v<LT> && std::is_integral_v<UT> &&
-             std::convertible_to<LT, IndexType> &&
-             std::convertible_to<UT, IndexType>)
+    requires(std::integral<LT> && std::integral<UT>)
   KOKKOS_INLINE_FUNCTION TeamVectorMDRange(TeamHandleType const& team_,
                                            LT const (&lower_)[total_nest_level],
                                            UT const (&upper_)[total_nest_level])
       : team(team_) {
     for (NestLevelType i = 0; i < total_nest_level; ++i) {
+#ifdef KOKKOS_ENABLE_DEBUG
+      (void)Impl::checked_narrow_cast<IndexType>(lower_[i], "TeamVectorMDRange",
+                                                 i);
+      (void)Impl::checked_narrow_cast<IndexType>(upper_[i], "TeamVectorMDRange",
+                                                 i);
+#endif
       lower[i] = static_cast<IndexType>(lower_[i]);
       upper[i] = static_cast<IndexType>(upper_[i]);
     }
@@ -1323,13 +1392,19 @@ struct TeamVectorMDRange<Rank<N, OuterDir, InnerDir>, TeamHandle, Index> {
 
   // Constructor for Kokkos::Array lower and upper bounds
   template <typename T>
-    requires(std::is_integral_v<T> && std::convertible_to<T, IndexType>)
+    requires(std::integral<T>)
   KOKKOS_INLINE_FUNCTION TeamVectorMDRange(
       TeamHandleType const& team_,
       Kokkos::Array<T, total_nest_level> const& lower_,
       Kokkos::Array<T, total_nest_level> const& upper_)
       : team(team_) {
     for (NestLevelType i = 0; i < total_nest_level; ++i) {
+#ifdef KOKKOS_ENABLE_DEBUG
+      (void)Impl::checked_narrow_cast<IndexType>(lower_[i], "TeamVectorMDRange",
+                                                 i);
+      (void)Impl::checked_narrow_cast<IndexType>(upper_[i], "TeamVectorMDRange",
+                                                 i);
+#endif
       lower[i] = static_cast<IndexType>(lower_[i]);
       upper[i] = static_cast<IndexType>(upper_[i]);
     }
