@@ -160,11 +160,10 @@ auto TileSizeRecommended<ExecutionSpace>::get(Policy const& policy) {
   constexpr auto InnerDirection = Policy::inner_direction;
   constexpr int Rank            = Policy::rank;
 
-  using tile_type = typename Policy::tile_type;
+  using tile_type      = typename Policy::tile_type;
+  using tile_size_type = typename tile_type::value_type;
 
   tile_type recommended_tile_sizes{};
-  int default_tile_size   = 2;
-  int max_total_tile_size = policy.max_total_tile_size();
 
   int inner_rank  = (InnerDirection == Iterate::Right) ? Rank - 1 : 0;
   int outer_bound = (InnerDirection == Iterate::Right) ? -1 : Rank;
@@ -172,20 +171,24 @@ auto TileSizeRecommended<ExecutionSpace>::get(Policy const& policy) {
   auto inner_work_range =
       policy.upper()[inner_rank] - policy.lower()[inner_rank];
 
-  int prod_tile_size = 1;
+  // tile_size_type may not be enough to fit policy.max_total_tile_size()
+  // thus these three variables are int, the type used in
+  // get_tile_size_properties
+  int max_total_tile_size = policy.max_total_tile_size();
+  int prod_tile_size      = 1;
+  int default_tile_size   = 2;
   for (int i = inner_rank; i != outer_bound; i += iter_step) {
-    int rank_tile_size = 1;
+    tile_size_type rank_tile_size = 1;
     if (prod_tile_size <= max_total_tile_size / default_tile_size) {
       rank_tile_size = default_tile_size;
     } else {
       rank_tile_size = 1;
     }
     if (i == inner_rank) {
-      rank_tile_size = std::max<int>(inner_work_range, 1);
+      rank_tile_size = std::max<tile_size_type>(inner_work_range, 1);
     }
     prod_tile_size *= rank_tile_size;
-    recommended_tile_sizes[i] =
-        static_cast<typename tile_type::value_type>(rank_tile_size);
+    recommended_tile_sizes[i] = rank_tile_size;
   }
   return recommended_tile_sizes;
 }
@@ -422,7 +425,7 @@ class MDRangePolicy<P, Properties...>
     return m_num_tiles;
   }
 
-  KOKKOS_INLINE_FUNCTION int impl_prod_tile_dims() const {
+  KOKKOS_INLINE_FUNCTION auto impl_prod_tile_dims() const {
     return m_prod_tile_dims;
   }
 
@@ -436,7 +439,7 @@ class MDRangePolicy<P, Properties...>
     return Kokkos::Impl::TileSizeRecommended<execution_space>::get(*this);
   }
 
-  int max_total_tile_size() const { return m_max_total_tile_size; }
+  auto max_total_tile_size() const { return m_max_total_tile_size; }
 
  private:
   void check_bounds_and_flat_extent(int inner_rank, int outer_bound,
@@ -495,11 +498,6 @@ class MDRangePolicy<P, Properties...>
   }
 
   void update_tiling_properties() {
-    // FIXME: some assumptions are being made to make m_prod_tile_dims,
-    // m_max_total_tile_size and m_tile work together. Refer to FIXMEs below.
-    // Maybe get_tile_size_properties could be parameterized on the value_type
-    // of m_tile. Then all three can have same underlying type.
-
     auto properties                = Impl::get_tile_size_properties(m_space);
     this->m_num_tiles              = 1;
     this->m_prod_tile_dims         = 1;
@@ -507,6 +505,10 @@ class MDRangePolicy<P, Properties...>
     this->m_max_threads_dimensions = properties.max_threads_dimensions;
 
     using tile_size_type = typename tile_type::value_type;
+
+    // Note: m_max_total_tile_size and m_prod_tile_dims are int
+    // because get_tile_size_properties uses int internally.
+    // Thus, a few static_casts are needed.
 
     // Effective cap on the product of tile sizes: starts at the device limit,
     // then tightened below by LaunchBounds when applicable
@@ -545,17 +547,15 @@ class MDRangePolicy<P, Properties...>
       // If tile size is not specified or <= 0 set to recommended tile size
       if (this->m_tile[i] <= 0) {
         this->m_tune_tile_size = true;
-        // FIXME: m_prod_tile_dims may take a value that won't fit in
-        // tile_size_type, though not in practice
         // Set to recommended tile size if it fits within effective limit
         if (static_cast<tile_size_type>(this->m_prod_tile_dims) <=
             effective_max_tile_size / default_tile[i]) {
           this->m_tile[i] = default_tile[i];
         } else {
           // Try to fit within effective limit by reducing tile size
-          while (default_tile[i] > 1 &&
-                 static_cast<tile_size_type>(this->m_prod_tile_dims) >
-                     effective_max_tile_size / default_tile[i]) {
+          while ((default_tile[i] > 1) &&
+                 (static_cast<tile_size_type>(this->m_prod_tile_dims) >
+                  effective_max_tile_size / default_tile[i])) {
             default_tile[i] >>= 1;
           }
           this->m_tile[i] = (default_tile[i] > 1) ? default_tile[i] : 1;
