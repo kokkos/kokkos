@@ -1065,9 +1065,8 @@ is_less_than_value_initialized_variable(T arg) {
 
 // Checked narrowing conversion that calls abort if the cast changes the value
 template <class To, class From>
-KOKKOS_INLINE_FUNCTION constexpr To checked_narrow_cast(From arg,
-                                                        std::string policy_type,
-                                                        std::size_t idx) {
+KOKKOS_INLINE_FUNCTION constexpr To checked_narrow_cast(
+    const From arg, const char* policy_label, const std::size_t idx) {
   constexpr const bool is_different_signedness =
       (std::is_signed_v<To> != std::is_signed_v<From>);
   auto const ret = static_cast<To>(arg);  // NOLINT(bugprone-signed-char-misuse)
@@ -1075,7 +1074,7 @@ KOKKOS_INLINE_FUNCTION constexpr To checked_narrow_cast(From arg,
       (is_different_signedness &&
        is_less_than_value_initialized_variable(arg) !=
            is_less_than_value_initialized_variable(ret))) {
-    auto msg = "Kokkos::" + policy_type +
+    auto msg = "Kokkos::" + std::string(policy_label) +
                " bound type error: an unsafe implicit conversion "
                "is performed on a bound (" +
                std::to_string(arg) + ") in dimension (" + std::to_string(idx) +
