@@ -1992,9 +1992,10 @@ int dims[]       = {3, 5, 7, 11, 13, 17, 19, 23};
 int64_t dims64[] = {3, 5, 7, 11, 13, 17, 19, 23};
 
 // For 4D and 6D tests, we use non-zero lower bounds
-// dims[0] is always for TeamPolicy, so keep at 0.
-// dims[1-5] are used in Team-level MDRange policy, so set non-zero.
-// dims[6-7] are not used in the lower bounds for 4D and 6D tests, so keep at 0.
+// lowers[0] is always for TeamPolicy, so keep at 0.
+// lowers[1-5] are used in Team-level MDRange policy, so set non-zero.
+// lowers[6-7] are not used in the lower bounds for 4D and 6D tests, so keep at
+// 0.
 int lowers[]       = {0, 1, 2, 3, 5, 7, 0, 0};
 int64_t lowers64[] = {0, 1, 2, 3, 5, 7, 0, 0};
 
