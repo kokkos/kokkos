@@ -359,7 +359,7 @@ struct CheckRangePolicyWithInlineHandle {
               });
         });
 
-    verify<ExecSpace>(M, 6.f, "check_range_policy_with_inline_handle");
+    verify_sum<ExecSpace>(M, 6.f, "check_range_policy_with_inline_handle");
   }
 };
 
