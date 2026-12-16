@@ -88,7 +88,7 @@ std::vector<ExecSpace> create_instances_per_device() {
   static_assert(is_execution_space<ExecSpace>::value,
                 "Kokkos Error: create_instances_per_device expects and "
                 "execution space as template argument");
-  return Impl::impl_create_instances_per_device(ExecSpace);
+  return Impl::impl_create_instances_per_device(ExecSpace{});
 }
 
 }  // namespace Kokkos::Experimental
