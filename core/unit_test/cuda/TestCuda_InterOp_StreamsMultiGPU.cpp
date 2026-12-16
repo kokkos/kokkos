@@ -161,7 +161,7 @@ TEST(cuda_multi_gpu, create_instances_per_device) {
     // Check that device order matches KOKKKOS+VISIBLE_DEVICES
     ASSERT_EQ(execs[i].cuda_device(), visible[i]);
     // Check that streams are new
-    Assert_NE(execs[i].cuda_stream(), Kokkos::Cuda{}.cua_stream());
+    Assert_NE(execs[i].cuda_stream(), Kokkos::Cuda{}.cuda_stream());
   }
 }
 
