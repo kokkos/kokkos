@@ -142,7 +142,7 @@ TEST(hip_multi_gpu, create_instances_per_device) {
   KOKKOS_IMPL_HIP_SAFE_CALL(hipGetDevice(&before));
   auto execs = Kokkos::Experimental::create_instances_per_device<Kokkos::HIP>();
   int after;
-  KOKKOS_IMPL_HIP_SAFE_CAL(hipGetDevice(&after));
+  KOKKOS_IMPL_HIP_SAFE_CALL(hipGetDevice(&after));
   ASSERT_EQ(before, after);  // current device restored
   auto const &visible = Kokkos::Impl::get_visible_devices();
   ASSERT_EQ(static_cast<int>(execs.size()), Kokkos::num_devices());
