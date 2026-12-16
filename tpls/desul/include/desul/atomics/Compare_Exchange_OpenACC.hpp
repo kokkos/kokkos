@@ -44,16 +44,46 @@ void device_atomic_compare_exchange_is_unsupported_in_OpenACC_backend();
 template <class T, class MemoryOrder, class MemoryScope>
 T device_atomic_exchange(T* dest, T value, MemoryOrder, MemoryScope /*scope*/) {
   // With OpenACC, the DESUL_IF_ON_HOST macro is always empty.  (This
-  // is because `if target` and acc_on_device don't work like `if
+  // is because `if (acc_on_device(...))` does not work like `if
   // constexpr`.)  Thus, all atomic_* operations go unconditionally to
-  // device_atomic_* in OpenACC builds, even if they are happening on
-  // "host" (not inside an OpenACC parallel region).  We thus call the
-  // corresponding host_atomic_* operation if we're on host.
+  // device_atomic_* in OpenACC builds, even if they are invoked on
+  // "host" (not inside an OpenACC compute region).
+  //
+  // OpenACC atomic pragmas are NOT atomic outside of compute regions.
+  // Thus, any host code that invokes those pragmas wouldn't actually
+  // do atomic updates.  This would be a problem for reference counts
+  // of shared allocations (e.g., for Kokkos::View) when accessed by
+  // multiple threads (not necessarily Kokkos' threads) on host.  We
+  // address that by calling the corresponding host_atomic_* operation
+  // on host.
   //
   // This requires that we work around an issue: the code protected by
   // `if (acc_on_device(acc_device_host))` still needs to be
-  // well-formed for use in an OpenACC parallel region.  host_atomic_*
-  // ends up calling GCC intrinsics.
+  // well-formed in compute regions.  host_atomic_exchange ends up
+  // calling the GCC intrinsic __atomic_exchange.  With nvc++, this
+  // intrinsic is not well formed in compute regions for float and
+  // double.  Letting float and double through results in build errors
+  // like the following.
+  //
+  // nvvmCompileProgram: failed with error 9: NVVM_ERROR_COMPILATION
+  // nvnvvmd: error: /tmp/nvaccPHIYi7hsvWxM_.gpu (13033, 45): parse
+  //   atomicrmw value and pointer type do not match
+  // NVC++-F-0155-Compiler failed to translate accelerator region (see
+  //   -Minfo messages): Device compiler exited with error status code
+  //   (...)
+  //
+  // The work-around is to exclude floating-point types.  Support for
+  // integer and pointer types on host makes it possible for reference
+  // counts for shared allocations to be thread safe, so we focus on
+  // these types.
+  //
+  // This work-around could be improved by dispatching to the host
+  // lock array implementation (see Compare_Exchange_GCC.hpp's
+  // host_atomic_exchange overload for non-lock-free types) for the
+  // unsupported types.  This might have a performance cost for the
+  // commonly used types float and double, if users have enabled a
+  // non-OpenACC CPU-based Kokkos back-end like Kokkos::Threads.
+  // Investigating this would be a reasonable next step.
   if constexpr (std::is_integral_v<T> || std::is_pointer_v<T>) {
     if (acc_on_device(acc_device_host)) {
       return host_atomic_exchange(dest, value, MemoryOrder(), MemoryScope());
