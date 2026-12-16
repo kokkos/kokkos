@@ -1,4 +1,4 @@
-# Kokkos coding agents Instructions
+# Kokkos Instructions for Coding Agents
 
 ## What is Kokkos?
 C++ performance portability library for HPC with parallel execution abstractions. Supports CUDA, HIP, SYCL, OpenMP, Threads, Serial backends. ~12MB codebase, C++20 minimum, CMake 3.22+. **Primary branch: `develop`** (not main).
