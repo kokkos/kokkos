@@ -47,9 +47,11 @@ void workgroup_scan(sycl::nd_item<dim> item, const FunctorType& final_reducer,
   }
 #endif
 
-  const int max_subgroup_size = sg.get_max_local_range()[0];
+  // Use the actual subgroup size, not the maximum one. A device can use a
+  // smaller size, and the maximum would undercount the active subgroups.
+  const int subgroup_size = sg.get_local_range()[0];
   const int n_active_subgroups =
-      (global_range + max_subgroup_size - 1) / max_subgroup_size;
+      (global_range + subgroup_size - 1) / subgroup_size;
 
   if (id_in_sg == local_range - 1 && sg_group_id < n_active_subgroups)
     local_mem[sg_group_id] = local_value;
@@ -304,15 +306,17 @@ class ParallelScanSYCLBase {
 
       group_results = global_mem + n_wgroups * wgroup_size;
 
-      // Store subgroup totals in local space
-      const auto min_subgroup_size =
-          q.get_device()
-              .template get_info<sycl::info::device::sub_group_sizes>()
-              .front();
-      sycl::local_accessor<value_type> local_mem(
-          sycl::range<1>((wgroup_size + min_subgroup_size - 1) /
-                         min_subgroup_size),
-          cgh);
+      // Store subgroup totals in local space. The kernel writes one total
+      // for each subgroup, so the array needs one entry per subgroup.
+      // FIXME_SYCL The host cannot query the subgroup size that the kernel
+      // will use, and a device can use a size below every size it advertises.
+      // An Intel CPU device uses a subgroup size of 1 for this 2D nd_range,
+      // which gives one subgroup per work-item. Size the array for that worst
+      // case. This costs more local memory than a device that runs at an
+      // advertised size needs, and it can exceed the local memory of the
+      // device for a large value_type.
+      sycl::local_accessor<value_type> local_mem(sycl::range<1>(wgroup_size),
+                                                 cgh);
 
 #ifndef KOKKOS_IMPL_SYCL_USE_IN_ORDER_QUEUES
       cgh.depends_on(memcpy_event);
