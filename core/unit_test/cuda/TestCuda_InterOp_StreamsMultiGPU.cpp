@@ -148,7 +148,7 @@ TEST_F(TEST_CATEGORY_FIXTURE(multi_gpu), stream_sync_semantics_raw_cuda) {
   }
 }
 
-TEST(cuda_multi_gpu, create_instances_per_device) {
+TEST(TEST_CATEGORY, create_instances_per_device) {
   int before;
   KOKKOS_IMPL_CUDA_SAFE_CALL(cudaGetDevice(&before));
   auto execs =

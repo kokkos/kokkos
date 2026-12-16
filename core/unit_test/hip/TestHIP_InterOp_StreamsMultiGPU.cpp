@@ -138,7 +138,7 @@ TEST_F(TEST_CATEGORY_FIXTURE(multi_gpu), stream_sync_semantics_raw_hip) {
   }
 }
 
-TEST(hip_multi_gpu, create_instances_per_device) {
+TEST(TEST_CATEGORY, create_instances_per_device) {
   int before;
   KOKKOS_IMPL_HIP_SAFE_CALL(hipGetDevice(&before));
   auto execs = Kokkos::Experimental::create_instances_per_device<Kokkos::HIP>();
