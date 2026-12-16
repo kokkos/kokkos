@@ -48,4 +48,15 @@ TEST(sycl_multi_gpu, scratch_space) {
 
   test_scratch(execs[0], execs[1]);
 }
+
+TEST(sycl_multi_gpu, create_instances_per_device) {
+  auto execs =
+      Kokkos::Experimental::create_instances_per_device<Kokkos::SYCL>();
+  auto const &visible = Kokkos::Impl::get_visible_devices();
+  auto sycl_devices   = Kokkos::Impl::get_sycl_devices();
+  ASSERT_EQ(static_cast<int>(execs.size()), Kokkos::num_devices());
+  for (std::size_t i = 0; i < execs.size(); i++)
+    ASSERT_EQ(execs[i].sycl_queue().get_device(), sycl_devices[visible[i]]);
+}
+
 }  // namespace
