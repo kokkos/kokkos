@@ -46,6 +46,11 @@ cmake -DCMAKE_CXX_CLANG_TIDY="clang-tidy;-warnings-as-errors=*" ..
 ```
 Checks: bugprone-*, modernize-use-nullptr/using, kokkos-* (config: `.clang-tidy`)
 
+
+### AI-Assisted Commits
+
+For commits containing significant AI-generated or AI-modified code, add an Assisted-By: <tool>:<model> trailer. Do not add or alter Signed-off-by; it must come from the human contributor. See the [contribution guide](https://kokkos.org/kokkos-core-wiki/contributing.html).
+
 ### Naming Style Guidelines for Kokkos Development
 
 To maintain a consistent codebase, the following naming conventions should be followed:
