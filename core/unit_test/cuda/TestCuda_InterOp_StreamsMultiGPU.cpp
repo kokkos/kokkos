@@ -153,7 +153,7 @@ TEST(cuda_multi_gpu, create_instances_per_device) {
   auto execs =
       Kokkos::Experimental::create_instances_per_device<Kokkos::Cuda>();
   int after;
-  KOKKOS_IMPL_CUDA_SAFE_CAL(cudaGetDevice(&after));
+  KOKKOS_IMPL_CUDA_SAFE_CALL(cudaGetDevice(&after));
   ASSERT_EQ(before, after);  // current device restored
   auto const &visible = Kokkos::Impl::get_visible_devices();
   ASSERT_EQ(static_cast<int>(execs.size()), Kokkos::num_devices());
