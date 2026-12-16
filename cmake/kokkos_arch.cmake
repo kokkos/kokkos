@@ -702,7 +702,9 @@ if(KOKKOS_ARCH_RISCV_RVA23)
     message(FATAL_ERROR "Only gcc >= 12 support RISC-V.")
   endif()
   compiler_specific_flags(
-    COMPILER_ID KOKKOS_CXX_HOST_COMPILER_ID DEFAULT
+    COMPILER_ID
+    KOKKOS_CXX_HOST_COMPILER_ID
+    DEFAULT
     -march=rv64imafdcv_zicsr_zicntr_zihpm_ziccif_ziccrse_ziccamoa_zicclsm_zic64b_za64rs_zihintpause_zba_zbb_zbs_zicbom_zicbop_zicboz_zfhmin_zkt_zvfhmin_zvbb_zvkt_zihintntl_zicond_zimop_zcmop_zcb_zfa_zawrs
   )
 endif()
