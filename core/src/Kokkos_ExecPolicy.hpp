@@ -1039,11 +1039,26 @@ enum class TeamMDRangeThreadAndVector : bool { NotBoth, Both };
 template <class LT, class UT>
 concept SameSign = std::is_signed_v<std::remove_cvref_t<LT>> ==
                    std::is_signed_v<std::remove_cvref_t<UT>>;
-
 template <class... Args>
 concept AllSameSign = sizeof...(Args) > 0 &&
                       ((std::is_signed_v<std::remove_cvref_t<Args>> && ...) ||
                        (std::is_unsigned_v<std::remove_cvref_t<Args>> && ...));
+
+template <class T>
+struct is_kokkos_array : std::false_type {};
+template <class T, size_t N>
+struct is_kokkos_array<Kokkos::Array<T, N>> : std::true_type {};
+template <class T>
+inline constexpr bool is_kokkos_array_v = is_kokkos_array<T>::value;
+
+template <class... Args>
+concept ParameterPack =
+    !((std::is_array_v<std::remove_cvref_t<Args>> ||
+       Impl::is_kokkos_array_v<std::remove_cvref_t<Args>>) ||
+      ...);
+template <class... Args>
+concept IntegralParameterPack =
+    (std::integral<std::remove_cvref_t<Args>> && ...) && ParameterPack<Args...>;
 
 // NOTE the comparison below is encapsulated to silent warnings about pointless
 // comparison of unsigned integer with zero
@@ -1201,15 +1216,15 @@ struct TeamThreadMDRange<Rank<N, OuterDir, InnerDir>, TeamHandle, Index> {
 };
 
 template <typename TeamHandle, typename... Args>
-  requires((std::integral<std::remove_cvref_t<Args>> && ...) &&
-           Impl::AllSameSign<Args...>)
+  requires(Impl::IntegralParameterPack<Args...> && Impl::AllSameSign<Args...>)
 KOKKOS_DEDUCTION_GUIDE TeamThreadMDRange(TeamHandle const&, Args&&...)
     -> TeamThreadMDRange<Rank<sizeof...(Args), Iterate::Default>, TeamHandle,
                          std::common_type_t<std::remove_cvref_t<Args>...>>;
 
 template <typename TeamHandle, typename... Args>
-  requires((std::integral<std::remove_cvref_t<Args>> && ...) &&
-           !Impl::AllSameSign<Args...>)
+  requires(Impl::ParameterPack<Args...> &&
+           (!Impl::IntegralParameterPack<Args...> ||
+            !Impl::AllSameSign<Args...>))
 KOKKOS_DEDUCTION_GUIDE TeamThreadMDRange(TeamHandle const&, Args&&...)
     -> TeamThreadMDRange<Rank<sizeof...(Args), Iterate::Default>, TeamHandle,
                          int>;
@@ -1321,15 +1336,15 @@ struct ThreadVectorMDRange<Rank<N, OuterDir, InnerDir>, TeamHandle, Index> {
 };
 
 template <typename TeamHandle, typename... Args>
-  requires((std::integral<std::remove_cvref_t<Args>> && ...) &&
-           Impl::AllSameSign<Args...>)
+  requires(Impl::IntegralParameterPack<Args...> && Impl::AllSameSign<Args...>)
 KOKKOS_DEDUCTION_GUIDE ThreadVectorMDRange(TeamHandle const&, Args&&...)
     -> ThreadVectorMDRange<Rank<sizeof...(Args), Iterate::Default>, TeamHandle,
                            std::common_type_t<std::remove_cvref_t<Args>...>>;
 
 template <typename TeamHandle, typename... Args>
-  requires((std::integral<std::remove_cvref_t<Args>> && ...) &&
-           !Impl::AllSameSign<Args...>)
+  requires(Impl::ParameterPack<Args...> &&
+           (!Impl::IntegralParameterPack<Args...> ||
+            !Impl::AllSameSign<Args...>))
 KOKKOS_DEDUCTION_GUIDE ThreadVectorMDRange(TeamHandle const&, Args&&...)
     -> ThreadVectorMDRange<Rank<sizeof...(Args), Iterate::Default>, TeamHandle,
                            int>;
@@ -1440,15 +1455,15 @@ struct TeamVectorMDRange<Rank<N, OuterDir, InnerDir>, TeamHandle, Index> {
 };
 
 template <typename TeamHandle, typename... Args>
-  requires((std::integral<std::remove_cvref_t<Args>> && ...) &&
-           Impl::AllSameSign<Args...>)
+  requires(Impl::IntegralParameterPack<Args...> && Impl::AllSameSign<Args...>)
 KOKKOS_DEDUCTION_GUIDE TeamVectorMDRange(TeamHandle const&, Args&&...)
     -> TeamVectorMDRange<Rank<sizeof...(Args), Iterate::Default>, TeamHandle,
                          std::common_type_t<std::remove_cvref_t<Args>...>>;
 
 template <typename TeamHandle, typename... Args>
-  requires((std::integral<std::remove_cvref_t<Args>> && ...) &&
-           !Impl::AllSameSign<Args...>)
+  requires(Impl::ParameterPack<Args...> &&
+           (!Impl::IntegralParameterPack<Args...> ||
+            !Impl::AllSameSign<Args...>))
 KOKKOS_DEDUCTION_GUIDE TeamVectorMDRange(TeamHandle const&, Args&&...)
     -> TeamVectorMDRange<Rank<sizeof...(Args), Iterate::Default>, TeamHandle,
                          int>;
