@@ -35,7 +35,7 @@ std::vector<ExecSpace> impl_partition_space(const ExecSpace& base_instance,
 // used by backends without a notion of multiple devices.
 template <class ExecSpace>
 std::vector<ExecSpace> impl_create_instances_per_device(const ExecSpace& exec) {
-  return exec;
+  return {exec};
 }
 
 }  // namespace Kokkos::Experimental::Impl
