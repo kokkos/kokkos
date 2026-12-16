@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // SPDX-FileCopyrightText: Copyright Contributors to the Kokkos project
 
+#include <impl/Kokkos_DeviceManagement.hpp>
 #include <TestHIP_Category.hpp>
 #include <TestMultiGPU.hpp>
 
@@ -150,7 +151,7 @@ TEST(hip_multi_gpu, create_instances_per_device) {
     // Check that device order matches KOKKKOS+VISIBLE_DEVICES
     ASSERT_EQ(execs[i].hip_device(), visible[i]);
     // Check that streams are new
-    Assert_NE(execs[i].hip_stream(), Kokkos::Cuda{}.hip_stream());
+    ASSERT_NE(execs[i].hip_stream(), Kokkos::Cuda{}.hip_stream());
   }
 }
 
