@@ -1093,8 +1093,7 @@ void do_test_math_binary_int_ptr_function(const Arg (&x)[N]) {
 template <class Space, class Func, class Arg1, class Arg2, std::size_t N,
           class Ret = math_binary_function_return_type_t<Arg1, Arg2>>
 struct TestMathTernaryIntPtrFunction : KokkosTest::FloatingPointComparison {
-  TEST_MATH_FUNCTION_CLANG_15_SPECIAL_MEMBERS(
-      TestMathTernaryIntPtrFunction)
+  TEST_MATH_FUNCTION_CLANG_15_SPECIAL_MEMBERS(TestMathTernaryIntPtrFunction)
   Kokkos::View<Arg1[N], Space> val1_;
   Kokkos::View<Arg2[N], Space> val2_;
   Kokkos::View<int[N], Space> val_;
