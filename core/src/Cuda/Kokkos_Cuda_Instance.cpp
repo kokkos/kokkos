@@ -665,6 +665,28 @@ KOKKOS_IMPL_EXPORT std::map<int, std::mutex>
 
 }  // namespace Impl
 
+namespace Experimental::Impl {
+std::vector<Cuda> impl_create_instances_per_device(const Cuda &) {
+  // Restore the caller's current device on every exit path
+  struct RestoreDevice {
+    int device;
+    ~RestoreDevice() { (void)cudaSetDevice(device); }
+  } restore{};
+  KOKKOS_IMPL_CUDA_SAFE_CALL(cudaGetDevice(&restore.device));
+
+  std::vector<Cuda> instances;
+  auto const &devices = Kokkos::Impl::get_visible_devices();
+  instances.reserve(devices.size());
+  for (int device : devices) {
+    KOKKOS_IMPL_CUDA_SAFE_CALL(cudaSetDevice(device));
+    cudaStream_t stream;
+    KOKKOS_IMPL_CUDA_SAFE_CALL(cudaStreamCreate(&stream));
+    instances.emplace_back(stream, Kokkos::Impl::ManageStream::yes);
+  }
+  return instances;
+}
+}  // namespace Experimental::Impl
+
 }  // namespace Kokkos
 
 #else
