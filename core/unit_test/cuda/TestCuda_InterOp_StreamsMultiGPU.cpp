@@ -147,4 +147,35 @@ TEST_F(TEST_CATEGORY_FIXTURE(multi_gpu), stream_sync_semantics_raw_cuda) {
   }
 }
 
+TEST(cuda_multi_gpu, create_instances_per_device) {
+  int before;
+  KOKKOS_IMPL_CUDA_SAFE_CALL(cudaGetDevice(&before));
+  auto execs =
+      Kokkos::Experimental::create_instances_per_device<Kokkos::Cuda>();
+  int after;
+  KOKKOS_IMPL_CUDA_SAFE_CAL(cudaGetDevice(&after));
+  ASSERT_EQ(before, after);  // current device restored
+  auto const &visible = Kokkos::Impl::get_visible_devices();
+  ASSERT_EQ(static_cast<int>(execs.size()), Kokkos::num_devices());
+  for (std::size_t i = 0; i < execs.size(); i++) {
+    // Check that device order matches KOKKKOS+VISIBLE_DEVICES
+    ASSERT_EQ(execs[i].cuda_device(), visible[i]);
+    // Check that streams are new
+    Assert_NE(execs[i].cuda_stream(), Kokkos::Cuda{}.cua_stream());
+  }
+}
+
+TEST_F(TEST_CATEGORY_FIXTURE(multi_gpu), managed_views_instances_per_device) {
+  // Test that the instances created by create_instances_per_device actually
+  // work on two different devices. Only works if more than one device present
+  auto execs =
+      Kokkos::Experimental::create_instances_per_device<Kokkos::Cuda>();
+  if (execs.size() < 2) GTEST_SKIP() << "nneds at least two visible GPUs";
+  Kokkos::View<int *, TEST_EXECSPACE> v0(
+      Kokkos::view_alloc("v0", execs.front()), 100);
+  Kokkos::View<int *, TEST_EXECSPACE> v1(Kokkos::view_alloc("v1", execs.back()),
+                                         100);
+  test_policies(execs.front(), v0, execs.back(), v1);
+}
+
 }  // namespace
