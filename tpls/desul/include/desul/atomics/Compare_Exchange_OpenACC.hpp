@@ -29,9 +29,6 @@ namespace Impl {
 // time) with the name of the function.
 
 #pragma acc routine seq
-void device_atomic_exchange_for_non_arithmetic_types_is_unsupported_in_OpenACC_backend();
-
-#pragma acc routine seq
 void device_atomic_compare_exchange_for_general_types_is_unsupported_in_OpenACC_backend();
 
 #pragma acc routine seq
