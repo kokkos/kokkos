@@ -63,9 +63,9 @@ constexpr Array to_array_potentially_narrowing(const U (&init)[M]) {
   //                [](U x) { return static_cast<T>(x); });
   // except that std::transform is not constexpr.
   for (std::size_t i = 0; i < M; ++i) {
-    *ptr++ = checked_narrow_cast<T>(init[i], "MDRangePolicy", i);
+    *ptr++ = checked_narrow_cast<T>(init[i], i);
     if constexpr (!std::is_same_v<T, IndexType>) {  // see note above
-      (void)checked_narrow_cast<IndexType>(init[i], "MDRangePolicy", i);
+      (void)checked_narrow_cast<IndexType>(init[i], i);
     }
   }
   return a;
@@ -84,9 +84,9 @@ constexpr NVCC_WONT_LET_ME_CALL_YOU_Array to_array_potentially_narrowing(
   constexpr std::size_t N = a.size();
   static_assert(M <= N);
   for (std::size_t i = 0; i < M; ++i) {
-    a[i] = checked_narrow_cast<T>(other[i], "MDRangePolicy", i);
+    a[i] = checked_narrow_cast<T>(other[i], i);
     if constexpr (!std::is_same_v<T, IndexType>) {  // see note above
-      (void)checked_narrow_cast<IndexType>(other[i], "MDRangePolicy", i);
+      (void)checked_narrow_cast<IndexType>(other[i], i);
     }
   }
   return a;
