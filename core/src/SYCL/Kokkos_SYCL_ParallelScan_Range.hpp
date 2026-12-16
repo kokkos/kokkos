@@ -292,7 +292,23 @@ class ParallelScanSYCLBase {
               q.get_device());
 
       wgroup_size = static_cast<size_t>(max / multiple) * multiple;
-      n_wgroups   = (size + wgroup_size - 1) / wgroup_size;
+
+      // The subgroup totals array below needs one entry per work-item, so a
+      // large value_type can exceed the local memory of the device. Limit the
+      // work-group size so that the array fits. The kernel also takes a local
+      // accessor for the work-group counter, so leave room for it.
+      const size_t local_mem_size =
+          q.get_device().template get_info<sycl::info::device::local_mem_size>();
+      const size_t wgroup_size_for_local_mem =
+          (local_mem_size - sizeof(unsigned int)) / sizeof(value_type);
+      if (wgroup_size > wgroup_size_for_local_mem) {
+        wgroup_size =
+            static_cast<size_t>(wgroup_size_for_local_mem / multiple) *
+            multiple;
+        KOKKOS_ASSERT(wgroup_size > 0);
+      }
+
+      n_wgroups = (size + wgroup_size - 1) / wgroup_size;
 
       // Compute the total amount of memory we will need.
       // We need to allocate memory for the whole range (rounded towards the
@@ -313,8 +329,8 @@ class ParallelScanSYCLBase {
       // An Intel CPU device uses a subgroup size of 1 for this 2D nd_range,
       // which gives one subgroup per work-item. Size the array for that worst
       // case. This costs more local memory than a device that runs at an
-      // advertised size needs, and it can exceed the local memory of the
-      // device for a large value_type.
+      // advertised size needs, so the work-group size above is limited to
+      // keep the array within the local memory of the device.
       sycl::local_accessor<value_type> local_mem(sycl::range<1>(wgroup_size),
                                                  cgh);
 
