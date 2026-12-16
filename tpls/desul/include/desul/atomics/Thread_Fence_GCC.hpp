@@ -17,10 +17,7 @@ namespace Impl {
 DESUL_IMPL_ACC_ROUTINE_DIRECTIVE
 template <class MemoryOrder, class MemoryScope>
 void host_atomic_thread_fence(MemoryOrder, MemoryScope) {
-#if defined(DESUL_HAVE_OPENACC_ATOMICS) && defined(__NVCOMPILER)
-  if (acc_on_device(acc_device_host))
-#endif
-    __atomic_thread_fence(GCCMemoryOrder<MemoryOrder>::value);
+  __atomic_thread_fence(GCCMemoryOrder<MemoryOrder>::value);
 }
 
 }  // namespace Impl
