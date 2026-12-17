@@ -65,9 +65,7 @@
 //----------------------------------------------------------------------------
 //----------------------------------------------------------------------------
 
-#ifndef KOKKOS_ENABLE_OPENACC  // FIXME_OPENACC
 #include <Kokkos_Event.hpp>
-#endif
 #include <Kokkos_Crs.hpp>
 #include <Kokkos_WorkGraphPolicy.hpp>
 // Including this in Kokkos_Parallel_Reduce.hpp led to a circular dependency

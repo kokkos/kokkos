@@ -21,12 +21,15 @@
 
 #ifndef KOKKOS_EVENT_HPP
 #define KOKKOS_EVENT_HPP
+
+#include <Kokkos_Macros.hpp>
+
+#ifndef KOKKOS_ENABLE_OPENACC  // FIXME_OPENACC: no shared host-pinned space
 #ifndef KOKKOS_IMPL_PUBLIC_INCLUDE
 #define KOKKOS_IMPL_PUBLIC_INCLUDE
 #define KOKKOS_IMPL_PUBLIC_INCLUDE_NOTDEFINED_EVENT
 #endif
 
-#include <Kokkos_Macros.hpp>
 #include <Kokkos_Core_fwd.hpp>
 #include <Kokkos_View.hpp>
 #include <impl/Kokkos_Single.hpp>
@@ -182,4 +185,5 @@ space_depends_on(const WaiterExec& exec_space, const Event<EventExec>& event) {
 #undef KOKKOS_IMPL_PUBLIC_INCLUDE
 #undef KOKKOS_IMPL_PUBLIC_INCLUDE_NOTDEFINED_EVENT
 #endif
+#endif  // KOKKOS_ENABLE_OPENACC
 #endif  // KOKKOS_EVENT_HPP
