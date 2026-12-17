@@ -13,15 +13,19 @@ jobs:
   googletest-version-check:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v7.0.1
-    - uses: actions/checkout@v7.0.1
+    - name: Get Kokkos PR
+      uses: actions/checkout@v7.0.1
+    - name: Get upstream gtest @ stored version
+      uses: actions/checkout@v7.0.1
       with:
         repository: google/googletest
         ref: v1.14.0
         path: googletest-upstream
-    - run: |
+    - name: Apply Kokkos patches to gtest
+      run: |
         git -C googletest-upstream apply "$GITHUB_WORKSPACE"/tpls/googletest-1.14.0.patches/*.patch
-    - run: |
+    - name: check diff of all gtest files we ship in Kokkos
+      run: |
         rm googletest-upstream/.clang-format
         rm -r googletest-upstream/.github
         rm googletest-upstream/.gitignore
