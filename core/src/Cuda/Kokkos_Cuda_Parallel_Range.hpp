@@ -606,13 +606,16 @@ class ParallelScan<FunctorType, Kokkos::RangePolicy<Traits...>, Kokkos::Cuda> {
   __device__ inline void operator()() const {
 #ifdef KOKKOS_IMPL_DEBUG_CUDA_SERIAL_EXECUTION
     if (m_run_serial) {
-      typename Analysis::value_type value;
-      ValueInit::init(m_functor, (void*)&value);
+      const auto& reducer = m_functor_reducer.get_reducer();
+      pointer_type const value =
+          reinterpret_cast<pointer_type>(m_scratch_space);
+      reducer.init(value);
       const WorkRange range(m_policy, blockIdx.x, gridDim.x);
 
       for (typename Policy::member_type iwork_base = range.begin();
            iwork_base < range.end(); iwork_base++) {
-        this->template exec_range<WorkTag>(iwork_base, value, true);
+        this->template exec_range<WorkTag>(iwork_base, reducer.reference(value),
+                                           true);
       }
     } else {
 #endif
@@ -944,15 +947,17 @@ class ParallelScanWithTotal<FunctorType, Kokkos::RangePolicy<Traits...>,
   __device__ inline void operator()() const {
 #ifdef KOKKOS_IMPL_DEBUG_CUDA_SERIAL_EXECUTION
     if (m_run_serial) {
-      typename Analysis::value_type value;
-      ValueInit::init(m_functor, (void*)&value);
+      const auto& reducer = m_functor_reducer.get_reducer();
+      pointer_type const value =
+          reinterpret_cast<pointer_type>(m_scratch_space);
+      reducer.init(value);
       const WorkRange range(m_policy, blockIdx.x, gridDim.x);
 
       for (typename Policy::member_type iwork_base = range.begin();
            iwork_base < range.end(); iwork_base++) {
-        this->template exec_range<WorkTag>(iwork_base, value, true);
+        this->template exec_range<WorkTag>(iwork_base, reducer.reference(value),
+                                           true);
       }
-      *((typename Analysis::value_type*)m_scratch_space) = value;
     } else {
 #endif
       if (!m_final) {
@@ -1057,10 +1062,14 @@ class ParallelScanWithTotal<FunctorType, Kokkos::RangePolicy<Traits...>,
 
     const int size = final_reducer.value_size();
 #ifdef KOKKOS_IMPL_DEBUG_CUDA_SERIAL_EXECUTION
-    if (m_run_serial)
-      DeepCopy<HostSpace, CudaSpace, Cuda>(m_policy.space(), &m_returnvalue,
-                                           m_scratch_space, size);
-    else
+    if (m_run_serial) {
+      if (m_result_ptr_device_accessible)
+        DeepCopy<CudaSpace, CudaSpace, Cuda>(m_policy.space(), m_result_ptr,
+                                             m_scratch_space, size);
+      else
+        DeepCopy<HostSpace, CudaSpace, Cuda>(m_policy.space(), m_result_ptr,
+                                             m_scratch_space, size);
+    } else
 #endif
     {
       if (!m_result_ptr_device_accessible)
