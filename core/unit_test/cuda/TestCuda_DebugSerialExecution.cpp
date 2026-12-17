@@ -158,4 +158,65 @@ TEST(cuda, debug_serial_execution) {
   }
 }
 
+struct DebugSerialScanScalarFunctor {
+  ViewType out;
+  KOKKOS_FUNCTION void operator()(int i, double& update, bool final) const {
+    if (final) out(i) = update;
+    update += i;
+  }
+};
+
+struct DebugSerialScanArrayFunctor {
+  using value_type     = double[];
+  unsigned value_count = 3;
+  ViewType out;
+  KOKKOS_FUNCTION void operator()(int i, value_type update, bool final) const {
+    if (final) out(i) = update[0] + update[1] + update[2];
+    update[0] += 1;
+    update[1] += i;
+    update[2] += 2;
+  }
+  KOKKOS_FUNCTION void init(value_type update) const {
+    for (unsigned k = 0; k < value_count; ++k) update[k] = 0;
+  }
+  KOKKOS_FUNCTION void join(value_type dst, const value_type src) const {
+    for (unsigned k = 0; k < value_count; ++k) dst[k] += src[k];
+  }
+};
+
+// Exclusive scans with a scalar value (total returned to host and device
+// memory) and with an array value.
+void check_scan_results(int n) {
+  using Policy = Kokkos::RangePolicy<Kokkos::Cuda>;
+  ViewType out("out", n);
+
+  double total = -1;
+  Kokkos::parallel_scan(Policy(0, n), DebugSerialScanScalarFunctor{out}, total);
+  EXPECT_EQ(total, double(n) * (n - 1) / 2) << "n=" << n;
+  auto out_h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), out);
+  EXPECT_EQ(out_h(n - 1), double(n - 1) * (n - 2) / 2) << "n=" << n;
+
+  Kokkos::View<double, Kokkos::CudaSpace> total_d("total_d");
+  Kokkos::parallel_scan(Policy(0, n), DebugSerialScanScalarFunctor{out},
+                        total_d);
+  Kokkos::deep_copy(total, total_d);
+  EXPECT_EQ(total, double(n) * (n - 1) / 2) << "n=" << n;
+
+  Kokkos::parallel_scan(Policy(0, n), DebugSerialScanArrayFunctor{3, out});
+  Kokkos::deep_copy(out_h, out);
+  EXPECT_EQ(out_h(n - 1), double(n - 1) * (n - 2) / 2 + 3. * (n - 1))
+      << "n=" << n;
+}
+
+TEST(cuda, debug_serial_execution_scan_results) {
+#ifdef KOKKOS_IMPL_DEBUG_CUDA_SERIAL_EXECUTION
+  kokkos_impl_cuda_set_serial_execution(true);
+#endif
+  for (int n : {1, 7, 1000}) check_scan_results(n);
+#ifdef KOKKOS_IMPL_DEBUG_CUDA_SERIAL_EXECUTION
+  kokkos_impl_cuda_set_serial_execution(false);
+#endif
+  for (int n : {1, 7, 1000}) check_scan_results(n);
+}
+
 }  // namespace Test
