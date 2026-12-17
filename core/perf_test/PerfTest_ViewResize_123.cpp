@@ -3,7 +3,7 @@
 
 #include "PerfTest_ViewResize.hpp"
 
-namespace Test {
+namespace TestViewResize {
 
 BENCHMARK(ViewResize_Rank1<Kokkos::LayoutLeft>)
     ->ArgName("N")
@@ -77,4 +77,4 @@ BENCHMARK(ViewResize_NoInit_Rank3<Kokkos::LayoutRight>)
     ->UseManualTime()
     ->Iterations(R);
 
-}  // namespace Test
+}  // namespace TestViewResize

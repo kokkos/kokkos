@@ -227,6 +227,7 @@ TEST(TEST_CATEGORY, md_range_policy_get_tile_size) {
   test_get_tile_size_for_ranks(ranks);
 }
 
+#if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP)
 template <int Rank, int MaxTperB, Kokkos::Iterate InnerDirection>
 void test_default_tiles_respect_launch_bounds() {
   using policy_t =
@@ -267,6 +268,8 @@ void test_default_tiles_for_all_configs(
   (test_default_tiles_for_ranks<MaxTperBs, Kokkos::Iterate::Left>(ranks), ...);
   (test_default_tiles_for_ranks<MaxTperBs, Kokkos::Iterate::Right>(ranks), ...);
 }
+
+#endif  // KOKKOS_ENABLE_CUDA || KOKKOS_ENABLE_HIP
 
 // Check that MDRangePolicy auto-computed tile sizes never exceed user-specified
 // LaunchBounds

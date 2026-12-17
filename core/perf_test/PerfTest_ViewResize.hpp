@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // SPDX-FileCopyrightText: Copyright Contributors to the Kokkos project
 
+#ifndef KOKKOS_PERFTEST_VIEWRESIZE_HPP
+#define KOKKOS_PERFTEST_VIEWRESIZE_HPP
+
 #include <Kokkos_Macros.hpp>
 #ifdef KOKKOS_ENABLE_EXPERIMENTAL_CXX20_MODULES
 import kokkos.core;
@@ -11,13 +14,13 @@ import kokkos.core;
 #include <cmath>
 #include "Benchmark_Context.hpp"
 
-namespace Test {
+namespace TestViewResize {
 
 static constexpr int R = 10;
 static constexpr int N = 10;
 
 template <class Layout>
-static void ViewResize_Rank1(benchmark::State& state) {
+void ViewResize_Rank1(benchmark::State& state) {
   const int N8 = std::pow(state.range(0), 8);
   Kokkos::View<double*, Layout> a("A1", N8);
   Kokkos::View<double*, Layout> a_(a);
@@ -32,7 +35,7 @@ static void ViewResize_Rank1(benchmark::State& state) {
 }
 
 template <class Layout>
-static void ViewResize_Rank2(benchmark::State& state) {
+void ViewResize_Rank2(benchmark::State& state) {
   const int N4 = std::pow(state.range(0), 4);
   Kokkos::View<double**, Layout> a("A2", N4, N4);
   Kokkos::View<double**, Layout> a_(a);
@@ -47,7 +50,7 @@ static void ViewResize_Rank2(benchmark::State& state) {
 }
 
 template <class Layout>
-static void ViewResize_Rank3(benchmark::State& state) {
+void ViewResize_Rank3(benchmark::State& state) {
   const int N2 = std::pow(state.range(0), 2);
   const int N3 = std::pow(state.range(0), 3);
   Kokkos::View<double***, Layout> a("A3", N3, N3, N2);
@@ -63,7 +66,7 @@ static void ViewResize_Rank3(benchmark::State& state) {
 }
 
 template <class Layout>
-static void ViewResize_Rank4(benchmark::State& state) {
+void ViewResize_Rank4(benchmark::State& state) {
   const int N2 = std::pow(state.range(0), 2);
   Kokkos::View<double****, Layout> a("A4", N2, N2, N2, N2);
   Kokkos::View<double****, Layout> a_(a);
@@ -78,7 +81,7 @@ static void ViewResize_Rank4(benchmark::State& state) {
 }
 
 template <class Layout>
-static void ViewResize_Rank5(benchmark::State& state) {
+void ViewResize_Rank5(benchmark::State& state) {
   const int N1 = state.range(0);
   const int N2 = N1 * N1;
 
@@ -95,7 +98,7 @@ static void ViewResize_Rank5(benchmark::State& state) {
 }
 
 template <class Layout>
-static void ViewResize_Rank6(benchmark::State& state) {
+void ViewResize_Rank6(benchmark::State& state) {
   const int N1 = state.range(0);
   const int N2 = N1 * N1;
 
@@ -112,7 +115,7 @@ static void ViewResize_Rank6(benchmark::State& state) {
 }
 
 template <class Layout>
-static void ViewResize_Rank7(benchmark::State& state) {
+void ViewResize_Rank7(benchmark::State& state) {
   const int N1 = state.range(0);
   const int N2 = N1 * N1;
 
@@ -129,7 +132,7 @@ static void ViewResize_Rank7(benchmark::State& state) {
 }
 
 template <class Layout>
-static void ViewResize_Rank8(benchmark::State& state) {
+void ViewResize_Rank8(benchmark::State& state) {
   const int N1 = state.range(0);
 
   Kokkos::View<double********, Layout> a("A8", N1, N1, N1, N1, N1, N1, N1, N1);
@@ -145,7 +148,7 @@ static void ViewResize_Rank8(benchmark::State& state) {
 }
 
 template <class Layout>
-static void ViewResize_NoInit_Rank1(benchmark::State& state) {
+void ViewResize_NoInit_Rank1(benchmark::State& state) {
   const int N8 = std::pow(state.range(0), 8);
   Kokkos::View<double*, Layout> a("A1", N8);
   Kokkos::View<double*, Layout> a_(a);
@@ -160,7 +163,7 @@ static void ViewResize_NoInit_Rank1(benchmark::State& state) {
 }
 
 template <class Layout>
-static void ViewResize_NoInit_Rank2(benchmark::State& state) {
+void ViewResize_NoInit_Rank2(benchmark::State& state) {
   const int N4 = std::pow(state.range(0), 4);
   Kokkos::View<double**, Layout> a("A2", N4, N4);
   Kokkos::View<double**, Layout> a_(a);
@@ -175,7 +178,7 @@ static void ViewResize_NoInit_Rank2(benchmark::State& state) {
 }
 
 template <class Layout>
-static void ViewResize_NoInit_Rank3(benchmark::State& state) {
+void ViewResize_NoInit_Rank3(benchmark::State& state) {
   const int N2 = std::pow(state.range(0), 2);
   const int N3 = std::pow(state.range(0), 3);
   Kokkos::View<double***, Layout> a("A3", N3, N3, N2);
@@ -191,7 +194,7 @@ static void ViewResize_NoInit_Rank3(benchmark::State& state) {
 }
 
 template <class Layout>
-static void ViewResize_NoInit_Rank4(benchmark::State& state) {
+void ViewResize_NoInit_Rank4(benchmark::State& state) {
   const int N2 = std::pow(state.range(0), 2);
   Kokkos::View<double****, Layout> a("A4", N2, N2, N2, N2);
   Kokkos::View<double****, Layout> a_(a);
@@ -206,7 +209,7 @@ static void ViewResize_NoInit_Rank4(benchmark::State& state) {
 }
 
 template <class Layout>
-static void ViewResize_NoInit_Rank5(benchmark::State& state) {
+void ViewResize_NoInit_Rank5(benchmark::State& state) {
   const int N1 = state.range(0);
   const int N2 = N1 * N1;
 
@@ -224,7 +227,7 @@ static void ViewResize_NoInit_Rank5(benchmark::State& state) {
 }
 
 template <class Layout>
-static void ViewResize_NoInit_Rank6(benchmark::State& state) {
+void ViewResize_NoInit_Rank6(benchmark::State& state) {
   const int N1 = state.range(0);
   const int N2 = N1 * N1;
 
@@ -242,7 +245,7 @@ static void ViewResize_NoInit_Rank6(benchmark::State& state) {
 }
 
 template <class Layout>
-static void ViewResize_NoInit_Rank7(benchmark::State& state) {
+void ViewResize_NoInit_Rank7(benchmark::State& state) {
   const int N1 = state.range(0);
   const int N2 = N1 * N1;
 
@@ -260,7 +263,7 @@ static void ViewResize_NoInit_Rank7(benchmark::State& state) {
 }
 
 template <class Layout>
-static void ViewResize_NoInit_Rank8(benchmark::State& state) {
+void ViewResize_NoInit_Rank8(benchmark::State& state) {
   const int N1 = state.range(0);
 
   Kokkos::View<double********, Layout> a("A8", N1, N1, N1, N1, N1, N1, N1, N1);
@@ -277,7 +280,7 @@ static void ViewResize_NoInit_Rank8(benchmark::State& state) {
 }
 
 template <class Layout>
-static void ViewResize_NoInit_Raw(benchmark::State& state) {
+void ViewResize_NoInit_Raw(benchmark::State& state) {
   const int N8 = std::pow(state.range(0), 8);
   Kokkos::View<double*, Layout> a("A1", N8);
   double* a_ptr = a.data();
@@ -294,4 +297,6 @@ static void ViewResize_NoInit_Raw(benchmark::State& state) {
   }
 }
 
-}  // namespace Test
+}  // namespace TestViewResize
+
+#endif  // KOKKOS_PERFTEST_VIEWRESIZE_HPP

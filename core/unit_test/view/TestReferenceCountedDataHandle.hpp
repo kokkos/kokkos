@@ -24,8 +24,6 @@ using const_data_handle_anonym_t =
     Kokkos::Impl::ReferenceCountedDataHandle<const element_t,
                                              Kokkos::AnonymousSpace>;
 
-}  // namespace
-
 TEST(TEST_CATEGORY, RefCountedDataHandle_Typedefs) {
   static_assert(std::is_same_v<data_handle_t::value_type, element_t>);
   static_assert(std::is_same_v<data_handle_t::pointer, element_t*>);
@@ -199,3 +197,5 @@ void test_ref_counted_data_handle_conversion() {
 TEST(TEST_CATEGORY, RefCountedDataHandleConversion) {
   test_ref_counted_data_handle_conversion();
 }
+
+}  // namespace

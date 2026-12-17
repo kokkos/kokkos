@@ -9,10 +9,13 @@ import kokkos.core_impl;
 #include <Kokkos_Core.hpp>
 #endif
 
+#include "KokkosTest_UnityId.hpp"
+
 #include <cstdlib>
 #include <type_traits>
 
 namespace {
+namespace KOKKOS_UNITY_ID {
 
 template <class T, class Extents, class Layout, class MemSpace, class MemTraits>
 constexpr bool test_create_mirror_types() {
@@ -169,5 +172,7 @@ static_assert(test_derived_types<f,  Kokkos::extents<unsigned, d, d, 2, 3>, LL, 
 #endif
 
 // clang-format on
+
+}  // namespace KOKKOS_UNITY_ID
 
 }  // namespace

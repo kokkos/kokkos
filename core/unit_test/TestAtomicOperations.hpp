@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // SPDX-FileCopyrightText: Copyright Contributors to the Kokkos project
 
+#ifndef KOKKOS_TEST_ATOMIC_OPERATIONS_HPP
+#define KOKKOS_TEST_ATOMIC_OPERATIONS_HPP
+
 #include <Kokkos_Macros.hpp>
 #ifdef KOKKOS_ENABLE_EXPERIMENTAL_CXX20_MODULES
 import kokkos.core;
@@ -570,3 +573,5 @@ bool AtomicOperationsTestNonIntegralType(int old_val_in, int update_in,
   return true;
 }
 }  // namespace TestAtomicOperations
+
+#endif  // KOKKOS_TEST_ATOMIC_OPERATIONS_HPP

@@ -2,8 +2,6 @@ name: staged-continuous-integration
 
 on:
   push:
-    branches:
-      - develop
   pull_request:
 
 concurrency:
@@ -15,7 +13,6 @@ permissions: read-all
 jobs:
   # pre-stage
   pre-commit-check:
-    if: ${{ github.repository == 'kokkos/kokkos' || github.event_name == 'pull_request' }}
     uses: ./.github/workflows/pre-commit.yml
 
   files-changed:
@@ -36,8 +33,6 @@ jobs:
               - '!**/*.md'
 
   smoketest:
-    needs: files-changed
-    if: needs.files-changed.outputs.src == 'true'
     uses: ./.github/workflows/continuous-integration-smoketest.yml
 
   # primary testing

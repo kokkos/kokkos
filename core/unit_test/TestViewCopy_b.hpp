@@ -5,6 +5,8 @@
 
 #include <gtest/gtest.h>
 
+#include "KokkosTest_UnityId.hpp"
+
 #include <Kokkos_Macros.hpp>
 #ifdef KOKKOS_ENABLE_EXPERIMENTAL_CXX20_MODULES
 import kokkos.core;
@@ -14,7 +16,7 @@ import kokkos.core;
 
 namespace Test {
 
-namespace {
+namespace KOKKOS_UNITY_ID {
 
 template <class ViewType>
 struct CheckResult {
@@ -49,8 +51,6 @@ bool run_check(ViewType v, typename ViewType::value_type value) {
     return errors == 0;
   }
 }
-
-}  // namespace
 
 TEST(TEST_CATEGORY, view_copy_tests_rank_0) {
   Kokkos::View<int, TEST_EXECSPACE> defaulted;
@@ -266,4 +266,6 @@ TEST(TEST_CATEGORY, view_copy_unmanaged_atomic) {
   Kokkos::deep_copy(typename TEST_EXECSPACE::execution_space(), y, z_ua);
   check_value(y, 0.0);
 }
+}  // namespace KOKKOS_UNITY_ID
+
 }  // namespace Test

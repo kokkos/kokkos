@@ -13,9 +13,11 @@ import kokkos.core;
 #include <new>
 #include <gtest/gtest.h>
 
-using Kokkos::Impl::HostSharedPtr;
+#include "KokkosTest_UnityId.hpp"
 
-namespace {
+namespace KOKKOS_UNITY_ID {
+
+using Kokkos::Impl::HostSharedPtr;
 
 class Data {
   char d[64];
@@ -90,8 +92,6 @@ CheckSpecialMembersOnDevice<Ptr> check_special_members_on_device(Ptr p) {
   return {p};
 }
 
-}  // namespace
-
 TEST(TEST_CATEGORY, host_shared_ptr_dereference_on_device) {
   using T = Data;
 
@@ -115,8 +115,6 @@ TEST(TEST_CATEGORY, host_shared_ptr_special_members_on_device) {
 
   check_special_members_on_device(device_ptr);
 }
-
-namespace {
 
 struct Bar {
   double val;
@@ -236,7 +234,6 @@ void host_shared_ptr_test_reference_counting() {
   ASSERT_EQ(1, f1.use_count());
   ASSERT_EQ(1, f2.use_count());
 }
-}  // namespace
 
 TEST(TEST_CATEGORY, host_shared_ptr_tracking) {
   host_shared_ptr_test_reference_counting<typename TEST_EXECSPACE::memory_space,
@@ -260,3 +257,5 @@ TEST(TEST_CATEGORY, host_shared_ptr_tracking) {
   }
 #endif
 }
+
+}  // namespace KOKKOS_UNITY_ID

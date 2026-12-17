@@ -22,6 +22,8 @@ import kokkos.core;
 
 #include "KokkosTest_Utils.hpp"
 
+#ifndef KOKKOS_TEST_MATHEMATICAL_FUNCTIONS_COMMON_HPP
+#define KOKKOS_TEST_MATHEMATICAL_FUNCTIONS_COMMON_HPP
 #if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP) ||     \
     defined(KOKKOS_ENABLE_SYCL) || defined(KOKKOS_ENABLE_OPENACC) || \
     defined(KOKKOS_ENABLE_NEXTSILICON)
@@ -250,6 +252,8 @@ struct ConvertibleTo {
 
 template <class>
 struct math_function_name;
+
+#endif  // KOKKOS_TEST_MATHEMATICAL_FUNCTIONS_COMMON_HPP
 
 #define DEFINE_UNARY_FUNCTION_EVAL(FUNC, ULP_FACTOR)                         \
   struct MathUnaryFunction_##FUNC {                                          \
@@ -675,6 +679,8 @@ DEFINE_TERNARY_FUNCTION_EVAL(fma, 2);
 
 #undef DEFINE_TERNARY_FUNCTION_EVAL
 
+#ifndef KOKKOS_TEST_MATHEMATICAL_FUNCTIONS_HELPERS_HPP
+#define KOKKOS_TEST_MATHEMATICAL_FUNCTIONS_HELPERS_HPP
 // clang-format off
 template <class>
 struct type_helper;
@@ -1099,6 +1105,8 @@ void do_test_math_ternary_function(Arg1 arg1, Arg2 arg2, Arg3 arg3) {
       (TestMathTernaryFunction<Space, Func, Arg1, Arg2, Arg3>(arg1, arg2, arg3),
        0)...};
 }
+
+#endif  // KOKKOS_TEST_MATHEMATICAL_FUNCTIONS_HELPERS_HPP
 
 #ifndef KOKKOS_MATHEMATICAL_FUNCTIONS_SKIP_1
 

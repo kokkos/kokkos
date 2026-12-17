@@ -3,7 +3,7 @@
 
 #include "PerfTest_ViewResize.hpp"
 
-namespace Test {
+namespace TestViewResize {
 
 // FIXME_SYCL Avoid running out of resources on the CUDA GPU used in the CI
 #ifdef KOKKOS_ENABLE_SYCL
@@ -36,4 +36,4 @@ BENCHMARK(ViewResize_NoInit_Rank8<Kokkos::LayoutRight>)
     ->UseManualTime()
     ->Iterations(R);
 
-}  // namespace Test
+}  // namespace TestViewResize

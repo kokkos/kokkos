@@ -91,6 +91,10 @@ else()
   endif()
 endif()
 
+# The expected type name embeds __FILE__, which differs (path separators) in
+# the generated unity source.
+set_source_files_properties(TestTypeInfo.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+
 kokkos_add_executable(CoreTestCompileOnly SOURCES TestCompileMain.cpp ${COMPILE_ONLY_SOURCES})
 
 # Smoke tests, one per major API category
@@ -1050,6 +1054,12 @@ kokkos_add_test_executable(
   TestStackTrace_f2.cpp
   TestStackTrace_f3.cpp
   TestStackTrace_f4.cpp
+)
+# The test relies on each function living in its own translation unit;
+# merging them in a unity build lets the compiler inline them away.
+set_source_files_properties(
+  TestStackTrace.cpp TestStackTrace_f0.cpp TestStackTrace_f1.cpp TestStackTrace_f2.cpp TestStackTrace_f3.cpp
+  TestStackTrace_f4.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
 )
 # We need -rdynamic on GNU platforms for the stacktrace functionality
 # to work correctly with shared libraries

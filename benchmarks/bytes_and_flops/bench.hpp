@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // SPDX-FileCopyrightText: Copyright Contributors to the Kokkos project
 
+#ifndef KOKKOS_BENCH_BYTES_AND_FLOPS_HPP
+#define KOKKOS_BENCH_BYTES_AND_FLOPS_HPP
+
 #include <Kokkos_Macros.hpp>
 #ifdef KOKKOS_ENABLE_EXPERIMENTAL_CXX20_MODULES
 import kokkos.core;
@@ -57,3 +60,5 @@ void run_stride_unroll(int N, int K, int R, int D, int U, int F, int T, int S,
   if (D == 16) RunStride<Scalar, 16>::run(N, K, R, U, F, T, S, B, I);
   if (D == 32) RunStride<Scalar, 32>::run(N, K, R, U, F, T, S, B, I);
 }
+
+#endif  // KOKKOS_BENCH_BYTES_AND_FLOPS_HPP

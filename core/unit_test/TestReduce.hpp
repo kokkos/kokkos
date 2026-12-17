@@ -299,7 +299,7 @@ class TestReduce {
   }
 
   void run_test(const size_type& nwork) {
-    using functor_type = Test::ReduceFunctor<ScalarType, execution_space>;
+    using functor_type = ::Test::ReduceFunctor<ScalarType, execution_space>;
     using value_type   = typename functor_type::value_type;
 
     enum { Count = 3 };
@@ -323,7 +323,7 @@ class TestReduce {
   }
 
   void run_test_final(const size_type& nwork) {
-    using functor_type = Test::ReduceFunctorFinal<execution_space>;
+    using functor_type = ::Test::ReduceFunctorFinal<execution_space>;
     using value_type   = typename functor_type::value_type;
 
     enum { Count = 3 };
@@ -352,7 +352,7 @@ class TestReduce {
   }
 
   void run_test_final_tag(const size_type& nwork) {
-    using functor_type = Test::ReduceFunctorFinalTag<execution_space>;
+    using functor_type = ::Test::ReduceFunctorFinalTag<execution_space>;
     using value_type   = typename functor_type::value_type;
 
     enum { Count = 3 };
@@ -402,7 +402,7 @@ class TestReduceDynamic {
 
   void run_test_dynamic(const size_type nwork) {
     using functor_type =
-        Test::RuntimeReduceFunctor<ScalarType, execution_space>;
+        ::Test::RuntimeReduceFunctor<ScalarType, execution_space>;
 
     enum { Count = 3 };
     enum { Repeat = 100 };
@@ -430,7 +430,8 @@ class TestReduceDynamic {
   }
 
   void run_test_dynamic_minmax(const size_type nwork) {
-    using functor_type = Test::RuntimeReduceMinMax<ScalarType, execution_space>;
+    using functor_type =
+        ::Test::RuntimeReduceMinMax<ScalarType, execution_space>;
 
     enum { Count = 2 };
     enum { Repeat = 100 };
@@ -462,7 +463,7 @@ class TestReduceDynamic {
   }
 
   void run_test_dynamic_final(const size_type nwork) {
-    using functor_type = Test::RuntimeReduceFunctorFinal<execution_space>;
+    using functor_type = ::Test::RuntimeReduceFunctorFinal<execution_space>;
 
     enum { Count = 3 };
     enum { Repeat = 100 };
@@ -500,7 +501,7 @@ class TestReduceDynamicView {
 
   void run_test_dynamic_view(const size_type nwork) {
     using functor_type =
-        Test::RuntimeReduceFunctor<ScalarType, execution_space>;
+        ::Test::RuntimeReduceFunctor<ScalarType, execution_space>;
 
     using result_type      = Kokkos::View<ScalarType*, DeviceType>;
     using result_host_type = typename result_type::host_mirror_type;
@@ -764,7 +765,7 @@ TEST(TEST_CATEGORY, reduction_with_large_iteration_count) {
     GTEST_SKIP() << "Disabling for host backends";
   }
 
-  const int64_t N = pow(2LL, 39LL) - pow(2LL, 8LL) + 1;
+  const int64_t N = ::pow(2LL, 39LL) - ::pow(2LL, 8LL) + 1;
   Kokkos::RangePolicy<TEST_EXECSPACE, Kokkos::IndexType<int64_t>> p(0, N);
   double nu = 0;
   Kokkos::parallel_reduce("sample reduction", p,

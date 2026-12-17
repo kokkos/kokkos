@@ -5,6 +5,8 @@
 
 #include <gtest/gtest.h>
 
+#include "KokkosTest_UnityId.hpp"
+
 #include <Kokkos_Macros.hpp>
 #ifdef KOKKOS_ENABLE_EXPERIMENTAL_CXX20_MODULES
 import kokkos.core;
@@ -14,7 +16,7 @@ import kokkos.core;
 
 namespace Test {
 
-namespace {
+namespace KOKKOS_UNITY_ID {
 
 template <class ViewType>
 struct CheckResult {
@@ -42,8 +44,6 @@ bool run_check(ViewType v, typename ViewType::value_type value) {
                           CheckResult<ViewType>(v, value), errors);
   return errors == 0;
 }
-
-}  // namespace
 
 TEST(TEST_CATEGORY, view_copy_tests) {
   int N = 10000;
@@ -324,4 +324,6 @@ TEST(TEST_CATEGORY, view_copy_tests) {
     }
   }
 }
+}  // namespace KOKKOS_UNITY_ID
+
 }  // namespace Test

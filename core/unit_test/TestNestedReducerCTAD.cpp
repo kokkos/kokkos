@@ -20,7 +20,7 @@ struct TestNestedReducerCTAD {
 
   struct FakeComparator {
     template <class T>
-    KOKKOS_FUNCTION bool operator()(T const&, T const&) const {
+    [[maybe_unused]] KOKKOS_FUNCTION bool operator()(T const&, T const&) const {
       return true;
     }
   };

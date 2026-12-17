@@ -11,6 +11,8 @@ import kokkos.core;
 #include <random>
 #include <gtest/gtest.h>
 
+#include "KokkosTest_UnityId.hpp"
+
 /// @Kokkos_Feature_Level_Required:17
 // Incremental test for atomic views.
 // In this test we sort N integers into num_buckets number of buckets based on
@@ -19,6 +21,7 @@ import kokkos.core;
 // sorted histogram.
 
 namespace Test {
+namespace KOKKOS_UNITY_ID {
 
 using value_type      = int;
 const int N           = 1000;
@@ -87,4 +90,5 @@ TEST(TEST_CATEGORY, incr_17_atomicView) {
   test.atomicView();
 }
 
+}  // namespace KOKKOS_UNITY_ID
 }  // namespace Test
