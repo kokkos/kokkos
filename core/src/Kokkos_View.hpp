@@ -800,7 +800,12 @@ class View
                                    std::is_nothrow_copy_constructible_v<base_t>)
       : base_t{other} {
     if constexpr (has_hooks_policy) {
-      KOKKOS_IF_ON_HOST((hooks_policy::copy_construct(*this, other);))
+      // Has to be outside KOKKOS_IF_ON_HOST
+      // we need to make sure the template is actually instantiated or we may
+      // have a mismatch on code those host sees vs what the device sees
+      [[maybe_unused]] auto* copy_construct_ptr =
+          &hooks_policy::template copy_construct<View>;
+      KOKKOS_IF_ON_HOST((copy_construct_ptr(*this, other);))
     }
   }
 #else
@@ -813,7 +818,12 @@ class View
   View(const View& other)
     requires(has_hooks_policy)
       : base_t{other} {
-    KOKKOS_IF_ON_HOST((hooks_policy::copy_construct(*this, other);))
+    // Has to be outside KOKKOS_IF_ON_HOST
+    // we need to make sure the template is actually instantiated or we may have
+    // a mismatch on code those host sees vs what the device sees
+    [[maybe_unused]] auto* copy_construct_ptr =
+        &hooks_policy::template copy_construct<View>;
+    KOKKOS_IF_ON_HOST((copy_construct_ptr(*this, other);))
   }
 #endif
 
@@ -823,7 +833,12 @@ class View
                               std::is_nothrow_move_constructible_v<base_t>)
       : base_t{std::move(static_cast<base_t&&>(other))} {
     if constexpr (has_hooks_policy) {
-      KOKKOS_IF_ON_HOST((hooks_policy::move_construct(*this, other);))
+      // Has to be outside KOKKOS_IF_ON_HOST
+      // we need to make sure the template is actually instantiated or we may
+      // have a mismatch on code those host sees vs what the device sees
+      [[maybe_unused]] auto* move_construct_ptr =
+          &hooks_policy::template move_construct<View>;
+      KOKKOS_IF_ON_HOST((move_construct_ptr(*this, other);))
     }
   }
 #else
@@ -836,7 +851,12 @@ class View
   View(View&& other)
     requires(has_hooks_policy)
       : base_t{std::move(static_cast<base_t&&>(other))} {
-    KOKKOS_IF_ON_HOST((hooks_policy::move_construct(*this, other);))
+    // Has to be outside KOKKOS_IF_ON_HOST
+    // we need to make sure the template is actually instantiated or we may have
+    // a mismatch on code those host sees vs what the device sees
+    [[maybe_unused]] auto* move_construct_ptr =
+        &hooks_policy::template move_construct<View>;
+    KOKKOS_IF_ON_HOST((move_construct_ptr(*this, other);))
   }
 #endif
 
@@ -847,8 +867,13 @@ class View
     base_t::operator=(other);
 
     if constexpr (has_hooks_policy) {
+      // Has to be outside KOKKOS_IF_ON_HOST
+      // we need to make sure the template is actually instantiated or we may
+      // have a mismatch on code those host sees vs what the device sees
+      [[maybe_unused]] auto* copy_assign_ptr =
+          &hooks_policy::template copy_assign<View>;
       KOKKOS_IF_ON_HOST(
-          (if (&other != this) { hooks_policy::copy_assign(*this, other); }))
+          (if (&other != this) { copy_assign_ptr(*this, other); }))
     }
 
     return *this;
@@ -864,8 +889,12 @@ class View
     requires(has_hooks_policy)
   {
     base_t::operator=(other);
-    KOKKOS_IF_ON_HOST(
-        (if (&other != this) { hooks_policy::copy_assign(*this, other); }))
+    // Has to be outside KOKKOS_IF_ON_HOST
+    // we need to make sure the template is actually instantiated or we may have
+    // a mismatch on code those host sees vs what the device sees
+    [[maybe_unused]] auto* copy_assign_ptr =
+        &hooks_policy::template copy_assign<View>;
+    KOKKOS_IF_ON_HOST((if (&other != this) { copy_assign_ptr(*this, other); }))
 
     return *this;
   }
@@ -881,8 +910,13 @@ class View
     base_t::operator=(std::move(static_cast<base_t&&>(other)));
 
     if constexpr (has_hooks_policy) {
+      // Has to be outside KOKKOS_IF_ON_HOST
+      // we need to make sure the template is actually instantiated or we may
+      // have a mismatch on code those host sees vs what the device sees
+      [[maybe_unused]] auto* move_assign_ptr =
+          &hooks_policy::template move_assign<View>;
       KOKKOS_IF_ON_HOST(
-          (if (&other != this) { hooks_policy::move_assign(*this, other); }))
+          (if (&other != this) { move_assign_ptr(*this, other); }))
     }
 
     return *this;
@@ -898,8 +932,12 @@ class View
     requires(has_hooks_policy)
   {
     base_t::operator=(std::move(static_cast<base_t&&>(other)));
-    KOKKOS_IF_ON_HOST(
-        (if (&other != this) { hooks_policy::move_assign(*this, other); }))
+    // Has to be outside KOKKOS_IF_ON_HOST
+    // we need to make sure the template is actually instantiated or we may have
+    // a mismatch on code those host sees vs what the device sees
+    [[maybe_unused]] auto* move_assign_ptr =
+        &hooks_policy::template move_assign<View>;
+    KOKKOS_IF_ON_HOST((if (&other != this) { move_assign_ptr(*this, other); }))
 
     return *this;
   }
