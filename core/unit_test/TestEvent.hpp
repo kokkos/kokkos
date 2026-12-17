@@ -292,8 +292,11 @@ TEST(TEST_CATEGORY, event_two_threads_query_while_recording) {
 // protection.
 #if TEST_CATEGORY_NUMBER == 0
 TEST(TEST_CATEGORY, event_two_threads_record_and_dependency_overlap) {
-  auto [producer_a, producer_b, consumer_space] =
+  const auto spaces =
       Kokkos::Experimental::partition_space(TEST_EXECSPACE(), 1, 1, 1);
+  const auto& producer_a     = spaces[0];
+  const auto& producer_b     = spaces[1];
+  const auto& consumer_space = spaces[2];
   ASSERT_NE(producer_a, producer_b);
   ASSERT_NE(producer_a, consumer_space);
   ASSERT_NE(producer_b, consumer_space);

@@ -28,8 +28,10 @@ struct ConsumeEventGeneration {
 };
 
 TEST(TEST_CATEGORY, event_two_threads_acknowledge_wait_before_rerecord) {
-  auto [producer_space, consumer_space] =
+  const auto spaces =
       Kokkos::Experimental::partition_space(Kokkos::Cuda(), 1, 1);
+  const auto& producer_space = spaces[0];
+  const auto& consumer_space = spaces[1];
   ASSERT_NE(producer_space.cuda_stream(), consumer_space.cuda_stream());
   constexpr int rounds = 32;
   constexpr int count  = 1024;
