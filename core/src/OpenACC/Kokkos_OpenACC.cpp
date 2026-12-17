@@ -10,6 +10,7 @@
 #include <impl/Kokkos_DeviceManagement.hpp>
 #include <impl/Kokkos_ExecSpaceManager.hpp>
 #include <impl/Kokkos_Profiling.hpp>
+#include <desul/atomics/Lock_Array.hpp>
 
 #if defined(KOKKOS_IMPL_ARCH_NVIDIA_GPU)
 #include <cuda_runtime.h>
@@ -82,10 +83,12 @@ void Kokkos::Experimental::OpenACC::impl_initialize(
   }
   Impl::OpenACCInternal::default_instance =
       Kokkos::Impl::HostSharedPtr(new Impl::OpenACCInternal);
+  desul::Impl::init_lock_arrays();
 }
 
 void Kokkos::Experimental::OpenACC::impl_finalize() {
   Impl::OpenACCInternal::default_instance = nullptr;
+  desul::Impl::finalize_lock_arrays();
 }
 
 void Kokkos::Experimental::OpenACC::print_configuration(std::ostream& os,

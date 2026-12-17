@@ -29,22 +29,21 @@ inline T device_atomic_fetch_oper(const Oper& op,
                                   dont_deduce_this_parameter_t<const T> val,
                                   MemoryOrder /*order*/,
                                   MemoryScope scope) {
-  if (acc_on_device(acc_device_not_host)) {
-    printf(
-        "DESUL error in device_atomic_fetch_oper(): Not supported atomic operation in "
-        "the OpenACC backend\n");
-  }
-  // Acquire a lock for the address
-  while (!lock_address((void*)dest, scope)) {
-  }
-
-  device_atomic_thread_fence(MemoryOrderAcquire(), scope);
   T return_val{};
-  if constexpr (!std::is_same_v<Oper, _store_fetch_operator<T, const T>>)
-    return_val = *dest;
-  *dest = op.apply(return_val, val);
-  device_atomic_thread_fence(MemoryOrderRelease(), scope);
-  unlock_address((void*)dest, scope);
+  // With OpenACC, all atomic_* operations go to device_atomic_*, even
+  // on host.  The device lock array works on both.  The critical
+  // section sits inside the retry loop, so that a thread that holds
+  // the lock can always make progress.
+  bool done = false;
+  while (!done) {
+    if (lock_address_openacc((void*)dest, scope)) {
+      if constexpr (!std::is_same_v<Oper, _store_fetch_operator<T, const T>>)
+        return_val = openacc_locked_load(dest);
+      openacc_locked_store(dest, T(op.apply(return_val, val)));
+      unlock_address_openacc((void*)dest, scope);
+      done = true;
+    }
+  }
   return return_val;
 }
 
