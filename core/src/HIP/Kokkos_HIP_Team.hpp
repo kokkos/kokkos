@@ -310,15 +310,6 @@ class HIPTeamMember {
   }
 };
 
-/// Vector lane of this team thread. threadIdx.x on device, 0 on host.
-KOKKOS_INLINE_FUNCTION int team_vector_lane(HIPTeamMember const&) {
-#ifdef __HIP_DEVICE_COMPILE__
-  return threadIdx.x;
-#else
-  return 0;
-#endif
-}
-
 }  // namespace Impl
 }  // namespace Kokkos
 

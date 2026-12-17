@@ -324,37 +324,40 @@ struct CheckRangePolicyWithInlineHandle {
     using team_t          = team_member_t<ExecSpace>;
     using thread_handle   = typename team_t::thread_handle;
     using inline_handle   = typename thread_handle::inline_handle;
+    using policy_t        = Kokkos::TeamPolicy<ExecSpace>;
     const int num_leagues = M.extent_int(0);
     const int num_threads = M.extent_int(1);
     const int num_vectors = M.extent_int(2);
-    // vector_length > 1 so lanes other than 0 skip the serial inline loop.
-    const auto policy = [&] {
-#ifdef KOKKOS_ENABLE_CUDA
-      if constexpr (std::is_same_v<ExecSpace, Kokkos::Cuda>) {
-        return Kokkos::TeamPolicy<ExecSpace>(num_leagues, Kokkos::AUTO(), 32);
-      }
-#endif
-      return Kokkos::TeamPolicy<ExecSpace>(num_leagues, Kokkos::AUTO());
-    }();
+    const int num_chunks  = 4;
+    const int chunk_size  = M.extent_int(3) / num_chunks;
+    const int vector_length =
+        std::min(num_vectors, policy_t::vector_length_max());
     Kokkos::parallel_for(
-        "check_range_policy_with_inline_handle", policy,
+        "check_range_policy_with_inline_handle",
+        policy_t(num_leagues, Kokkos::AUTO(), vector_length),
         KOKKOS_LAMBDA(const team_t& team) {
           auto M_sub = Kokkos::subview(M, team.league_rank(), Kokkos::ALL(),
                                        Kokkos::ALL(), Kokkos::ALL());
-          // TeamThreadRange(team, num_threads) with (thread_handle, i).
           Kokkos::parallel_for(
               Kokkos::TeamThreadRange(team, num_threads),
               [&](const thread_handle& th, int i) {
                 auto M_sub_sub =
                     Kokkos::subview(M_sub, i, Kokkos::ALL(), Kokkos::ALL());
-                // RangePolicy(inline_handle, ...) runs serially within the
-                // thread. The innermost sum_views is also an inline range.
+                // RangePolicy(th, ...) -> ThreadVectorRange: one j per lane.
                 Kokkos::parallel_for(
-                    Kokkos::RangePolicy(inline_handle(th), 0, num_vectors),
-                    [&](int j) {
+                    Kokkos::RangePolicy(th, 0, num_vectors), [&](int j) {
                       auto M_sub_sub_sub =
                           Kokkos::subview(M_sub_sub, j, Kokkos::ALL());
-                      sum_views(inline_handle(th), M_sub_sub_sub, 6.f);
+                      // Each lane runs both inline levels serially for its j.
+                      Kokkos::parallel_for(
+                          Kokkos::RangePolicy(inline_handle(th), 0, num_chunks),
+                          [&](int c) {
+                            auto chunk = Kokkos::subview(
+                                M_sub_sub_sub,
+                                Kokkos::pair<int, int>(c * chunk_size,
+                                                       (c + 1) * chunk_size));
+                            sum_views(inline_handle(th), chunk, 6.f);
+                          });
                     });
               });
         });

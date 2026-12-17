@@ -365,11 +365,6 @@ class SYCLTeamMember {
   }
 };
 
-/// Vector lane of this team thread. Local id along the vector dimension.
-inline int team_vector_lane(SYCLTeamMember const& member) {
-  return static_cast<int>(member.item().get_local_id(1));
-}
-
 }  // namespace Impl
 }  // namespace Kokkos
 

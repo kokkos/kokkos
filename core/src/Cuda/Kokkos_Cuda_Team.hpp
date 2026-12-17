@@ -368,12 +368,6 @@ class CudaTeamMember {
   }
 };
 
-/// Vector lane of this team thread. threadIdx.x on device, 0 on host.
-KOKKOS_INLINE_FUNCTION int team_vector_lane(CudaTeamMember const&) {
-  KOKKOS_IF_ON_DEVICE((return threadIdx.x;))
-  KOKKOS_IF_ON_HOST((return 0;))
-}
-
 }  // namespace Impl
 }  // namespace Kokkos
 

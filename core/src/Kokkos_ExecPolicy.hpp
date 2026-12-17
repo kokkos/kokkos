@@ -41,7 +41,7 @@ class RangePolicy;
 
 namespace Impl {
 
-template <class ThreadHandle>
+template <class ExecutionSpace>
 struct InlineHandleType;
 
 /** \brief Handle for thread-level parallelism within a team.
@@ -56,7 +56,7 @@ struct ThreadHandleType {
   using member_type     = TeamMemberType;
   using execution_space = typename TeamMemberType::execution_space;
   using thread_handle   = ThreadHandleType;
-  using inline_handle   = InlineHandleType<ThreadHandleType>;
+  using inline_handle   = InlineHandleType<execution_space>;
 
   KOKKOS_INLINE_FUNCTION
   constexpr ThreadHandleType(TeamMemberType const& m) : team_member(m) {}
@@ -68,33 +68,25 @@ struct ThreadHandleType {
   int team_size() const { return team_member.team_size(); }
 };
 
-/** \brief Handle for serial iteration nested under a thread handle.
+/** \brief Handle for serial iteration by the calling execution context.
  *
- *  Use with RangePolicy to run a range serially (no vector parallelism).
- *  This is the innermost self-similar nesting level after ThreadHandle.
+ *  Use with RangePolicy to replace a serial loop: whoever calls the
+ *  parallel_for (e.g. every vector lane inside a ThreadVectorRange) runs the
+ *  whole range by itself. This is the innermost self-similar nesting level.
  *  The concept is Kokkos::Experimental::InlineHandle.
  */
-template <class ThreadHandle>
+template <class ExecutionSpace>
 struct InlineHandleType {
-  static_assert(Kokkos::Experimental::ThreadHandle<ThreadHandle>,
-                "InlineHandle requires a Kokkos::Experimental::ThreadHandle.");
-
-  // By value. ThreadHandle only refers to the team member, so this copy
-  // stays valid when the argument is a temporary.
-  ThreadHandle thread;
-  using thread_handle   = ThreadHandle;
-  using member_type     = typename ThreadHandle::member_type;
-  using execution_space = typename ThreadHandle::execution_space;
+  using execution_space = ExecutionSpace;
   using inline_handle   = InlineHandleType;
 
-  KOKKOS_INLINE_FUNCTION
-  constexpr InlineHandleType(ThreadHandle const& th) : thread(th) {}
+  InlineHandleType() = delete;
 
-  KOKKOS_INLINE_FUNCTION
-  int team_rank() const { return thread.team_rank(); }
-
-  KOKKOS_INLINE_FUNCTION
-  int team_size() const { return thread.team_size(); }
+  template <Kokkos::Experimental::ThreadHandle ThreadHandle>
+    requires std::same_as<typename ThreadHandle::execution_space,
+                          ExecutionSpace>
+  KOKKOS_INLINE_FUNCTION constexpr explicit InlineHandleType(
+      ThreadHandle const&) {}
 };
 
 // Private tag that can be used to make a copy of another execution policy
@@ -971,36 +963,23 @@ struct ThreadVectorRangeBoundariesStruct {
       : start(static_cast<index_type>(arg_begin)), end(arg_end) {}
 };
 
-/** Boundaries for serial iteration under a thread handle (inline range). */
-template <typename iType, class TeamMemberType>
+/** Boundaries for serial iteration by the caller (inline range). */
+template <typename iType>
 struct InlineRangeBoundariesStruct {
   using index_type = iType;
-  const TeamMemberType& member;
   const index_type start;
   const index_type end;
   enum { increment = 1 };
 
   KOKKOS_INLINE_FUNCTION
-  constexpr InlineRangeBoundariesStruct(const TeamMemberType& arg_thread,
-                                        const index_type& arg_count) noexcept
-      : member(arg_thread), start(0), end(arg_count) {}
+  constexpr InlineRangeBoundariesStruct(const index_type& arg_count) noexcept
+      : start(0), end(arg_count) {}
 
   KOKKOS_INLINE_FUNCTION
-  constexpr InlineRangeBoundariesStruct(const TeamMemberType& arg_thread,
-                                        const index_type& arg_begin,
+  constexpr InlineRangeBoundariesStruct(const index_type& arg_begin,
                                         const index_type& arg_end) noexcept
-      : member(arg_thread), start(arg_begin), end(arg_end) {}
+      : start(arg_begin), end(arg_end) {}
 };
-
-/// Vector lane of the calling team thread.
-///
-/// Host, Threads, HPX, and NextSilicon run one execution context per team
-/// thread, so every caller is lane 0. CUDA, HIP, and SYCL override this:
-/// every vector lane enters an inline range, and only lane 0 runs the loop.
-template <class Member>
-KOKKOS_INLINE_FUNCTION int team_vector_lane(Member const&) {
-  return 0;
-}
 
 template <class TeamMemberType>
 struct ThreadSingleStruct {
@@ -1020,28 +999,24 @@ struct VectorSingleStruct {
 
 }  // namespace Impl
 
-/** \brief  Serial parallel_for nested under a thread handle.
+/** \brief  Serial parallel_for by the calling execution context.
  *
- *  Executes closure(iType i) for each i in [start, end) on vector lane 0.
- *  An InlineHandle range is not interleaved with a TeamHandle or ThreadHandle
- *  range, so the other lanes do no parallel work here. All lanes meet at
- *  the next thread or team barrier.
+ *  Executes closure(iType i) for each i in [start, end), like a plain loop.
+ *  Every caller runs the full range: inside a ThreadVectorRange each vector
+ *  lane runs its own copy. There is no lane selection and no barrier.
  */
-template <typename iType, class Member, class Closure>
+// OpenACC provides this overload with acc routine/loop pragmas.
+#if !defined(KOKKOS_ENABLE_OPENACC)
+template <typename iType, class Closure>
 KOKKOS_INLINE_FUNCTION void parallel_for(
-    const Impl::InlineRangeBoundariesStruct<iType, Member>& loop_boundaries,
+    const Impl::InlineRangeBoundariesStruct<iType>& loop_boundaries,
     const Closure& closure) {
-  using Impl::team_vector_lane;
-  if (team_vector_lane(loop_boundaries.member) == 0) {
-#ifdef KOKKOS_ENABLE_PRAGMA_IVDEP
-#pragma ivdep
-#endif
-    for (iType i = loop_boundaries.start; i < loop_boundaries.end;
-         i += loop_boundaries.increment) {
-      closure(i);
-    }
+  for (iType i = loop_boundaries.start; i < loop_boundaries.end;
+       i += loop_boundaries.increment) {
+    closure(i);
   }
 }
+#endif
 
 /** \brief  Execution policy for parallel work over a threads within a team.
  *
@@ -1566,11 +1541,9 @@ class ImplRangePolicy<Handle, Properties...>
 template <Kokkos::Experimental::InlineHandle Handle, class... Properties>
 class ImplRangePolicy<Handle, Properties...>
     : public Impl::InlineRangeBoundariesStruct<
-          typename Impl::PolicyTraits<Properties...>::index_type,
-          typename Handle::member_type> {
+          typename Impl::PolicyTraits<Properties...>::index_type> {
   using base_t = typename Impl::InlineRangeBoundariesStruct<
-      typename Impl::PolicyTraits<Properties...>::index_type,
-      typename Handle::member_type>;
+      typename Impl::PolicyTraits<Properties...>::index_type>;
 
  public:
   using traits = typename Impl::PolicyTraits<Properties...>;
@@ -1589,15 +1562,14 @@ class ImplRangePolicy<Handle, Properties...>
   KOKKOS_INLINE_FUNCTION ImplRangePolicy(Handle const& handle,
                                          IndexType1 work_begin,
                                          IndexType2 work_end)
-      : base_t(handle.thread.team_member, static_cast<index_type>(work_begin),
+      : base_t(static_cast<index_type>(work_begin),
                static_cast<index_type>(work_end)),
         m_handle(handle) {}
 
   template <typename IndexType>
   KOKKOS_INLINE_FUNCTION ImplRangePolicy(Handle const& handle,
                                          IndexType work_count)
-      : base_t(handle.thread.team_member, static_cast<index_type>(work_count)),
-        m_handle(handle) {}
+      : base_t(static_cast<index_type>(work_count)), m_handle(handle) {}
 
   KOKKOS_INLINE_FUNCTION Handle const& space() const { return m_handle; }
 
@@ -1620,7 +1592,7 @@ class ImplRangePolicy<Handle, Properties...>
  * RangePolicy has partial specializations for an execution space, a team
  * handle, a thread handle, and an inline handle: they parallelize over an
  * execution space, over a thread team (TeamVectorRange), within a team thread
- * (ThreadVectorRange), and serially under a thread, respectively.
+ * (ThreadVectorRange), and serially by the caller, respectively.
  *
  * Valid template argument options:
  *
