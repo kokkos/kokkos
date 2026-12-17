@@ -250,8 +250,7 @@ TEST(TEST_CATEGORY, event_two_threads_query_while_recording) {
   int queries         = 0;
   bool final_complete = false;
 
-  // The Threads backend requires kernel submission from the thread
-  // that called Kokkos::initialize().
+  // Keep kernel launches on the initializing thread for the Threads backend.
   const auto record = [&] {
     while (!polling_started.load(std::memory_order_acquire))
       std::this_thread::yield();
