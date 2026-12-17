@@ -45,39 +45,6 @@ struct default_inner_direction {
 
 namespace Impl {
 
-// NOTE the comparison below is encapsulated to silent warnings about pointless
-// comparison of unsigned integer with zero
-template <class T>
-constexpr std::enable_if_t<!std::is_signed_v<T>, bool>
-is_less_than_value_initialized_variable(T) {
-  return false;
-}
-
-template <class T>
-constexpr std::enable_if_t<std::is_signed_v<T>, bool>
-is_less_than_value_initialized_variable(T arg) {
-  return arg < T{};
-}
-
-// Checked narrowing conversion that calls abort if the cast changes the value
-template <class To, class From>
-constexpr To checked_narrow_cast(From arg, std::size_t idx) {
-  constexpr const bool is_different_signedness =
-      (std::is_signed_v<To> != std::is_signed_v<From>);
-  auto const ret = static_cast<To>(arg);  // NOLINT(bugprone-signed-char-misuse)
-  if (static_cast<From>(ret) != arg ||
-      (is_different_signedness &&
-       is_less_than_value_initialized_variable(arg) !=
-           is_less_than_value_initialized_variable(ret))) {
-    auto msg =
-        "Kokkos::MDRangePolicy bound type error: an unsafe implicit conversion "
-        "is performed on a bound (" +
-        std::to_string(arg) + ") in dimension (" + std::to_string(idx) +
-        "), which may not preserve its original value.\n";
-    Kokkos::abort(msg.c_str());
-  }
-  return ret;
-}
 // NOTE prefer C array U[M] to std::initalizer_list<U> so that the number of
 // elements can be deduced (https://stackoverflow.com/q/40241370)
 // Since Kokkos 5.3, point_type & tile_type are Kokkos::Array<index_type, ...>
