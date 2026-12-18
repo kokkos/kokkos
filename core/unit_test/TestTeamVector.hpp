@@ -1590,4 +1590,63 @@ TEST(TEST_CATEGORY, thread_vector_static_vector_length_reducers) {
   check_reducers_all_policies<double>();
 }
 
+namespace {
+
+enum class TeamHandleRangeCheck { range_for, range_reduce, count };
+
+constexpr const char *team_handle_range_check_names[] = {
+    "parallel_for over RangePolicy(team)",
+    "parallel_reduce over RangePolicy(team)",
+};
+static_assert(std::size(team_handle_range_check_names) ==
+              static_cast<std::size_t>(TeamHandleRangeCheck::count));
+
+/// parallel_for and parallel_reduce over RangePolicy(team, begin, end).
+template <class Policy>
+void run_team_handle_range(int begin, int end) {
+  using member_t = typename Policy::member_type;
+  using Check    = TeamHandleRangeCheck;
+
+  const Policy policy = make_policy<Policy>();
+  error_counts<std::size(team_handle_range_check_names)> errors("errors");
+  Kokkos::View<long *, TEST_EXECSPACE> team_sums("team_sums",
+                                                 policy.league_size());
+
+  Kokkos::parallel_for(
+      policy, KOKKOS_LAMBDA(const member_t &team) {
+        auto check = [&](const Check id, const bool ok) {
+          if (!ok) Kokkos::atomic_add(&errors(static_cast<int>(id)), 1);
+        };
+        const long expected_sum = range_sum(begin, end);
+        const int league_rank   = team.league_rank();
+        const auto range        = Kokkos::RangePolicy(team, begin, end);
+        static_assert(
+            std::is_same_v<decltype(range.space()), const member_t &>);
+
+        Kokkos::parallel_for(range, [&](const int i) {
+          Kokkos::atomic_add(&team_sums(league_rank), long(i));
+        });
+        team.team_barrier();
+        check(Check::range_for, team_sums(league_rank) == expected_sum);
+
+        long range_reduce_sum = 0;
+        Kokkos::parallel_reduce(
+            range, [&](const int i, long &val) { val += i; }, range_reduce_sum);
+        check(Check::range_reduce, range_reduce_sum == expected_sum);
+      });
+
+  expect_no_errors(errors, team_handle_range_check_names,
+                   test_vector_length<Policy>, begin, end);
+}
+}  // namespace
+
+/// parallel_for and parallel_reduce over RangePolicy(team, ...) under each
+/// StaticVectorLength.
+TEST(TEST_CATEGORY, team_handle_range_policy_static_vector_length) {
+  for_each_range<runtime_policy>(run_team_handle_range<runtime_policy>);
+  for_each_range<static_policy<1>>(run_team_handle_range<static_policy<1>>);
+  for_each_range<static_policy<8>>(run_team_handle_range<static_policy<8>>);
+  for_each_range<static_policy<32>>(run_team_handle_range<static_policy<32>>);
+}
+
 }  // namespace Test

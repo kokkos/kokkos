@@ -557,6 +557,29 @@ struct TeamVectorRangeBoundariesStruct<iType, CudaTeamMember> {
       : member(arg_thread), start(arg_begin), end(arg_end) {}
 };
 
+/// Operations without an overload for it use the CudaTeamMember range.
+/// RangePolicy(team, ...) returns member from space(), so it keeps the
+/// member's own type.
+template <typename iType, int VectorLength>
+struct TeamVectorRangeBoundariesStruct<iType,
+                                       CudaStaticVectorTeamMember<VectorLength>>
+    : TeamVectorRangeBoundariesStruct<iType, CudaTeamMember> {
+  using base_t = TeamVectorRangeBoundariesStruct<iType, CudaTeamMember>;
+  const CudaStaticVectorTeamMember<VectorLength>& member;
+
+  KOKKOS_FUNCTION
+  TeamVectorRangeBoundariesStruct(
+      const CudaStaticVectorTeamMember<VectorLength>& arg_thread,
+      const iType& arg_count)
+      : base_t(arg_thread, arg_count), member(arg_thread) {}
+
+  KOKKOS_FUNCTION
+  TeamVectorRangeBoundariesStruct(
+      const CudaStaticVectorTeamMember<VectorLength>& arg_thread,
+      const iType& arg_begin, const iType& arg_end)
+      : base_t(arg_thread, arg_begin, arg_end), member(arg_thread) {}
+};
+
 template <typename iType>
 struct ThreadVectorRangeBoundariesStruct<iType, CudaTeamMember> {
   using index_type = iType;
