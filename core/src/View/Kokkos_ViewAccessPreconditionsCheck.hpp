@@ -38,7 +38,7 @@ struct RuntimeCheckBasicViewMemoryAccessViolation<MemorySpace, AccessSpace,
           "Kokkos::View ERROR: attempt to access inaccessible memory space "
           "(label=\"";
       if (tracker.has_record()) {
-        strncat(err, tracker.template get_label<void>().c_str(), 128);
+        strncat(err, tracker.get_label().c_str(), 128);
       } else {
         strcat(err, "**UNMANAGED**");
       }
@@ -127,7 +127,7 @@ KOKKOS_INLINE_FUNCTION void view_verify_operator_bounds(
     strcat(err, " label=(\"");
     KOKKOS_IF_ON_HOST(
         if (tracker.has_record()) {
-          strncat(err, tracker.template get_label<void>().c_str(), 128);
+          strncat(err, tracker.get_label().c_str(), 128);
         } else { strcat(err, "**UNMANAGED**"); })
     KOKKOS_IF_ON_DEVICE([&] {
       if (!tracker.has_record()) {

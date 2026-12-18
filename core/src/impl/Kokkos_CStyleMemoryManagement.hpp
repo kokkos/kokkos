@@ -48,7 +48,7 @@ inline void* kokkos_malloc(const std::string& arg_alloc_label,
                            const size_t arg_alloc_size) {
   Impl::check_init_final("kokkos_malloc");
   using MemorySpace = typename Space::memory_space;
-  return Impl::SharedAllocationRecord<MemorySpace>::allocate_tracked(
+  return Impl::SharedAllocationMemoryHandler<MemorySpace>::allocate_tracked(
       MemorySpace(), arg_alloc_label, arg_alloc_size);
 }
 
@@ -56,7 +56,7 @@ template <class Space = Kokkos::DefaultExecutionSpace::memory_space>
 inline void* kokkos_malloc(const size_t arg_alloc_size) {
   Impl::check_init_final("kokkos_malloc");
   using MemorySpace = typename Space::memory_space;
-  return Impl::SharedAllocationRecord<MemorySpace>::allocate_tracked(
+  return Impl::SharedAllocationMemoryHandler<MemorySpace>::allocate_tracked(
       MemorySpace(), "no-label", arg_alloc_size);
 }
 
@@ -64,7 +64,7 @@ template <class Space = Kokkos::DefaultExecutionSpace::memory_space>
 inline void kokkos_free(void* arg_alloc) {
   Impl::check_init_final("kokkos_free");
   using MemorySpace = typename Space::memory_space;
-  return Impl::SharedAllocationRecord<MemorySpace>::deallocate_tracked(
+  return Impl::SharedAllocationMemoryHandler<MemorySpace>::deallocate_tracked(
       arg_alloc);
 }
 
@@ -72,7 +72,7 @@ template <class Space = Kokkos::DefaultExecutionSpace::memory_space>
 inline void* kokkos_realloc(void* arg_alloc, const size_t arg_alloc_size) {
   Impl::check_init_final("kokkos_realloc");
   using MemorySpace = typename Space::memory_space;
-  return Impl::SharedAllocationRecord<MemorySpace>::reallocate_tracked(
+  return Impl::SharedAllocationMemoryHandler<MemorySpace>::reallocate_tracked(
       arg_alloc, arg_alloc_size);
 }
 
