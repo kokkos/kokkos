@@ -596,7 +596,7 @@ struct ThreadVectorRangeBoundariesStruct<iType, CudaTeamMember> {
       : start(arg_begin), end(arg_end) {}
 };
 
-// Operations without an overload for it use the CudaTeamMember range.
+/// Operations without an overload for it use the CudaTeamMember range.
 template <typename iType, int VectorLength>
 struct ThreadVectorRangeBoundariesStruct<
     iType, CudaStaticVectorTeamMember<VectorLength>>
