@@ -17,6 +17,55 @@ using vcp_empty_t      = Kokkos::Impl::ViewCtorProp<>;
 using vcp_label_base_t = Kokkos::Impl::ViewCtorProp<void, std::string>;
 using vcp_label_t      = Kokkos::Impl::ViewCtorProp<std::string>;
 
+consteval bool test_view_alloc_noexcept() {
+  static_assert(noexcept(Kokkos::view_alloc()));
+
+// FIXME_MSVC There is a temporary std::string created, this should NOT be
+//            noexcept.
+#if defined(KOKKOS_COMPILER_MSVC)
+// FIXME_CUDA This fails in any case ... so we skip this subtest
+#if !defined(KOKKOS_ENABLE_CUDA)
+  static_assert(noexcept(Kokkos::view_alloc("label")));
+#endif
+#else
+  static_assert(!noexcept(Kokkos::view_alloc("label")));
+#endif
+  static_assert(noexcept(Kokkos::view_alloc(std::declval<std::string>())));
+  static_assert(!noexcept(Kokkos::view_alloc(std::declval<std::string&>())));
+  static_assert(noexcept(Kokkos::view_alloc(std::declval<std::string&&>())));
+
+  static_assert(noexcept(Kokkos::view_alloc(std::declval<TEST_EXECSPACE>())));
+
+  static_assert(noexcept(Kokkos::view_alloc(std::declval<TEST_EXECSPACE>(),
+                                            std::declval<std::string>())));
+
+// FIXME_MSVC There is a temporary std::string created, this should NOT be
+//            noexcept.
+#if defined(KOKKOS_COMPILER_MSVC)
+// FIXME_CUDA This fails in any case ... so we skip this subtest
+#if !defined(KOKKOS_ENABLE_CUDA)
+  static_assert(
+      noexcept(Kokkos::view_alloc(std::declval<TEST_EXECSPACE>(), "label")));
+#endif
+#else
+  static_assert(
+      !noexcept(Kokkos::view_alloc(std::declval<TEST_EXECSPACE>(), "label")));
+#endif
+
+  return true;
+}
+
+static_assert(test_view_alloc_noexcept());
+
+consteval bool test_view_alloc_nothrow_move_constructible() {
+  static_assert(
+      std::is_nothrow_move_constructible_v<decltype(Kokkos::view_alloc())>);
+
+  return true;
+}
+
+static_assert(test_view_alloc_nothrow_move_constructible());
+
 // Check traits of Kokkos::Impl::ViewCtorProp<>.
 TEST(TEST_CATEGORY, vcp_empty_traits) {
   // Check that the empty view constructor properties class is default

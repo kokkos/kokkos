@@ -284,6 +284,32 @@ TEST(TEST_CATEGORY_DEATH, team_policy_invalid_league_size) {
       Kokkos::TeamPolicy<TEST_EXECSPACE>(-6, Kokkos::AUTO, Kokkos::AUTO),
       "Kokkos::TeamPolicy error: league_size \\(-6\\) must be greater than or "
       "equal to 0");
+
+  const TEST_EXECSPACE space{};
+  EXPECT_DEATH(Kokkos::TeamPolicy<TEST_EXECSPACE>(space, -1, 1),
+               "Kokkos::TeamPolicy error: league_size \\(-1\\) must be greater "
+               "than or equal to 0");
+
+  EXPECT_DEATH(Kokkos::TeamPolicy<TEST_EXECSPACE>(space, -2, Kokkos::AUTO),
+               "Kokkos::TeamPolicy error: league_size \\(-2\\) must be greater "
+               "than or equal to 0");
+
+  EXPECT_DEATH(Kokkos::TeamPolicy<TEST_EXECSPACE>(space, -3, 1, 1),
+               "Kokkos::TeamPolicy error: league_size \\(-3\\) must be greater "
+               "than or equal to 0");
+
+  EXPECT_DEATH(Kokkos::TeamPolicy<TEST_EXECSPACE>(space, -4, Kokkos::AUTO, 1),
+               "Kokkos::TeamPolicy error: league_size \\(-4\\) must be greater "
+               "than or equal to 0");
+
+  EXPECT_DEATH(Kokkos::TeamPolicy<TEST_EXECSPACE>(space, -5, 1, Kokkos::AUTO),
+               "Kokkos::TeamPolicy error: league_size \\(-5\\) must be greater "
+               "than or equal to 0");
+
+  EXPECT_DEATH(
+      Kokkos::TeamPolicy<TEST_EXECSPACE>(space, -6, Kokkos::AUTO, Kokkos::AUTO),
+      "Kokkos::TeamPolicy error: league_size \\(-6\\) must be greater than or "
+      "equal to 0");
 }
 
 TEST(TEST_CATEGORY_DEATH, team_policy_invalid_team_size) {

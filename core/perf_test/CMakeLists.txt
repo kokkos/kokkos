@@ -69,6 +69,7 @@ macro(KOKKOS_ADD_BENCHMARK NAME)
       )
     endif()
     add_test(NAME ${BENCHMARK_NAME} COMMAND ${BENCHMARK_NAME} ${BENCHMARK_ARGS})
+    add_dependencies(${BENCHMARK_NAME} kokkoshwmtracker-tool)
     set_tests_properties(
       ${BENCHMARK_NAME} PROPERTIES ENVIRONMENT_MODIFICATION
                                    KOKKOS_TOOLS_LIBS=cmake_list_append:$<TARGET_FILE:kokkoshwmtracker-tool>

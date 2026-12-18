@@ -12,6 +12,6 @@ foreach(Tag Threads;OpenMP;Cuda;HPX;HIP)
   if(Kokkos_ENABLE_${DEVICE})
     set(SOURCES TestMain.cpp Test${Tag}.cpp)
 
-    kokkos_add_executable_and_test(ContainersPerformanceTest_${Tag} SOURCES ${SOURCES})
+    kokkos_add_executable_and_test(ContainersPerformanceTest_${Tag} ARGS NO_HWM_TRACKER SOURCES ${SOURCES})
   endif()
 endforeach()

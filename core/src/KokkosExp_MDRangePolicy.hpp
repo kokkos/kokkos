@@ -479,9 +479,9 @@ class MDRangePolicy<P, Properties...>
                  std::to_string(this->m_upper[j]) + "), (";
         }
         msg += std::to_string(this->m_lower[j]) + ", " +
-               std::to_string(this->m_upper[j]) + ")";
+               std::to_string(this->m_upper[j]);
 
-        msg += " exceeds the largest value representable by ";
+        msg += ") exceeds the largest value representable by ";
 #ifdef KOKKOS_ENABLE_IMPL_TYPEINFO
         msg += Impl::TypeInfo<std::remove_const_t<index_type>>::name();
 #else

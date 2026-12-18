@@ -745,7 +745,8 @@ class TeamPolicy
 
   TeamPolicy(const typename traits::execution_space& space_, int league_size,
              Kokkos::AUTO_t, Kokkos::AUTO_t)
-      : internal_policy(space_, league_size, Kokkos::AUTO,
+      : internal_policy(space_, validate_league_size_argument(league_size),
+                        Kokkos::AUTO,
                         validate_vector_length_argument(Kokkos::AUTO)) {}
 
   TeamPolicy(const typename traits::execution_space& space_, int league_size,
