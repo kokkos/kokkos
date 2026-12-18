@@ -196,4 +196,17 @@ TEST(TEST_CATEGORY, partitioning_by_vector) {
   ASSERT_EQ(int(instances.size()), 2);
   test_partitioning(instances[0], instances[1]);
 }
+
+// Smoketest for every backend
+TEST(TEST_CATEGORY, create_instances_per_device) {
+  auto execs =
+      Kokkos::Experimental::create_instances_per_device<TEST_EXECSPACE>();
+  ASSERT_FALSE(execs.empty());
+  for (auto const& exec : execs) {
+    int sum = 0;
+    Kokkos::parallel_reduce(Kokkos::RangePolicy<TEST_EXECSPACE>(exec, 0, 100),
+                            SumFunctor{}, sum);
+    ASSERT_EQ(sum, 4950);
+  }
+}
 }  // namespace Test

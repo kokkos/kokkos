@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // SPDX-FileCopyrightText: Copyright Contributors to the Kokkos project
 
+#include <impl/Kokkos_DeviceManagement.hpp>
 #include <TestHIP_Category.hpp>
 #include <TestMultiGPU.hpp>
 
@@ -135,6 +136,35 @@ TEST_F(TEST_CATEGORY_FIXTURE(multi_gpu), stream_sync_semantics_raw_hip) {
     KOKKOS_IMPL_HIP_SAFE_CALL(hipHostFree(value));
     KOKKOS_IMPL_HIP_SAFE_CALL(hipHostFree(check));
   }
+}
+
+TEST(TEST_CATEGORY, create_instances_per_device) {
+  int before;
+  KOKKOS_IMPL_HIP_SAFE_CALL(hipGetDevice(&before));
+  auto execs = Kokkos::Experimental::create_instances_per_device<Kokkos::HIP>();
+  int after;
+  KOKKOS_IMPL_HIP_SAFE_CALL(hipGetDevice(&after));
+  ASSERT_EQ(before, after);  // current device restored
+  auto const &visible = Kokkos::Impl::get_visible_devices();
+  ASSERT_EQ(static_cast<int>(execs.size()), Kokkos::num_devices());
+  for (std::size_t i = 0; i < execs.size(); i++) {
+    // Check that device order matches KOKKKOS+VISIBLE_DEVICES
+    ASSERT_EQ(execs[i].hip_device(), visible[i]);
+    // Check that streams are new
+    ASSERT_NE(execs[i].hip_stream(), Kokkos::Cuda{}.hip_stream());
+  }
+}
+
+TEST_F(TEST_CATEGORY_FIXTURE(multi_gpu), managed_views_instances_per_device) {
+  // Test that the instances created by create_instances_per_device actually
+  // work on two different devices. Only works if more than one device present
+  auto execs = Kokkos::Experimental::create_instances_per_device<Kokkos::HIP>();
+  if (execs.size() < 2) GTEST_SKIP() << "needs at least two visible GPUs";
+  Kokkos::View<int *, TEST_EXECSPACE> v0(
+      Kokkos::view_alloc("v0", execs.front()), 100);
+  Kokkos::View<int *, TEST_EXECSPACE> v1(Kokkos::view_alloc("v1", execs.back()),
+                                         100);
+  test_policies(execs.front(), v0, execs.back(), v1);
 }
 
 }  // namespace
