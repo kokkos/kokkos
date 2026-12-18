@@ -8,6 +8,7 @@ import kokkos.core;
 #include <Kokkos_Core.hpp>
 #endif
 #include <type_traits>
+#include <utility>
 
 namespace {
 
@@ -50,6 +51,22 @@ static_assert(
     std::is_base_of_v<
         Kokkos::TeamPolicy<Kokkos::Cuda>::member_type,
         Kokkos::TeamPolicy<Kokkos::Cuda, StaticVectorLength<4>>::member_type>);
+
+using cuda_static_member_t =
+    Kokkos::TeamPolicy<Kokkos::Cuda, StaticVectorLength<4>>::member_type;
+
+// TeamVectorRange over the static member type keeps that type, so its
+// operations use the StaticVectorLength overloads.
+static_assert(
+    std::is_same_v<decltype(Kokkos::TeamVectorRange(
+                                std::declval<const cuda_static_member_t&>(), 8)
+                                .member),
+                   const cuda_static_member_t&>);
+static_assert(std::is_same_v<
+              decltype(Kokkos::TeamVectorRange(
+                           std::declval<const cuda_static_member_t&>(), 2, 8)
+                           .member),
+              const cuda_static_member_t&>);
 #endif
 
 }  // namespace

@@ -642,6 +642,27 @@ TeamVectorRange(const Impl::CudaTeamMember& thread, const iType1& begin,
       thread, iType(begin), iType(end));
 }
 
+template <typename iType, int VectorLength>
+KOKKOS_INLINE_FUNCTION Impl::TeamVectorRangeBoundariesStruct<
+    iType, Impl::CudaStaticVectorTeamMember<VectorLength>>
+TeamVectorRange(const Impl::CudaStaticVectorTeamMember<VectorLength>& thread,
+                const iType& count) {
+  return Impl::TeamVectorRangeBoundariesStruct<
+      iType, Impl::CudaStaticVectorTeamMember<VectorLength>>(thread, count);
+}
+
+template <typename iType1, typename iType2, int VectorLength>
+KOKKOS_INLINE_FUNCTION Impl::TeamVectorRangeBoundariesStruct<
+    std::common_type_t<iType1, iType2>,
+    Impl::CudaStaticVectorTeamMember<VectorLength>>
+TeamVectorRange(const Impl::CudaStaticVectorTeamMember<VectorLength>& thread,
+                const iType1& begin, const iType2& end) {
+  using iType = std::common_type_t<iType1, iType2>;
+  return Impl::TeamVectorRangeBoundariesStruct<
+      iType, Impl::CudaStaticVectorTeamMember<VectorLength>>(
+      thread, iType(begin), iType(end));
+}
+
 template <typename iType>
 KOKKOS_INLINE_FUNCTION
     Impl::ThreadVectorRangeBoundariesStruct<iType, Impl::CudaTeamMember>
@@ -845,6 +866,35 @@ parallel_reduce(const Impl::TeamThreadRangeBoundariesStruct<
        ))
 }
 
+namespace Impl {
+
+/// \brief parallel_for(TeamVectorRange) over [start, end): lane threadIdx.x of
+///        team thread threadIdx.y runs start + threadIdx.y * vector_length +
+///        threadIdx.x, then strides by blockDim.y * vector_length.
+///        vector_length is blockDim.x or a CudaStaticVectorLength.
+template <class VectorLength, typename iType, class Closure>
+KOKKOS_INLINE_FUNCTION void cuda_team_vector_for(VectorLength vector_length,
+                                                 iType start, iType end,
+                                                 const Closure& closure) {
+  (void)vector_length;
+  (void)start;
+  (void)end;
+  (void)closure;
+  KOKKOS_IF_ON_DEVICE((
+      if constexpr (cuda_vector_length_is_one_v<VectorLength>) {
+        for (iType i = start + threadIdx.y; i < end; i += blockDim.y) {
+          closure(i);
+        }
+      } else {
+        for (iType i = start + threadIdx.y * vector_length + threadIdx.x;
+             i < end; i += blockDim.y * vector_length) {
+          closure(i);
+        }
+      }))
+}
+
+}  // namespace Impl
+
 template <typename iType, class Closure>
 KOKKOS_INLINE_FUNCTION void parallel_for(
     const Impl::TeamVectorRangeBoundariesStruct<iType, Impl::CudaTeamMember>&
@@ -852,10 +902,22 @@ KOKKOS_INLINE_FUNCTION void parallel_for(
     const Closure& closure) {
   (void)loop_boundaries;
   (void)closure;
-  KOKKOS_IF_ON_DEVICE((for (iType i = loop_boundaries.start +
-                                      threadIdx.y * blockDim.x + threadIdx.x;
-                            i < loop_boundaries.end;
-                            i += blockDim.y * blockDim.x) { closure(i); }))
+  KOKKOS_IF_ON_DEVICE(
+      (Impl::cuda_team_vector_for(blockDim.x, loop_boundaries.start,
+                                  loop_boundaries.end, closure);))
+}
+
+template <typename iType, int VectorLength, class Closure>
+KOKKOS_INLINE_FUNCTION void parallel_for(
+    const Impl::TeamVectorRangeBoundariesStruct<
+        iType, Impl::CudaStaticVectorTeamMember<VectorLength>>& loop_boundaries,
+    const Closure& closure) {
+  (void)loop_boundaries;
+  (void)closure;
+  KOKKOS_IF_ON_DEVICE(
+      (Impl::cuda_team_vector_for(Impl::CudaStaticVectorLength<VectorLength>{},
+                                  loop_boundaries.start, loop_boundaries.end,
+                                  closure);))
 }
 
 template <typename iType, class Closure, class ReducerType>
