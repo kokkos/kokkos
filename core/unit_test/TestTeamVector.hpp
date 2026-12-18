@@ -1300,6 +1300,7 @@ enum class VectorOperationCheck {
   complex_scan,
   team_vector_for,
   team_vector_reduce,
+  team_vector_max,
   team_thread_reduce,
   count
 };
@@ -1312,6 +1313,7 @@ constexpr const char *vector_operation_check_names[] = {
     "parallel_scan of complex",
     "parallel_for over TeamVectorRange",
     "parallel_reduce over TeamVectorRange",
+    "parallel_reduce over TeamVectorRange with Max",
     "parallel_reduce over TeamThreadRange",
 };
 static_assert(std::size(vector_operation_check_names) ==
@@ -1386,14 +1388,22 @@ void run_vector_operations(int begin, int end) {
         check(Check::team_vector_for,
               team_vector_sums(league_rank) == expected_sum);
 
-        // The Cuda StaticVectorLength member type has no overloads for these,
-        // so they use the CudaTeamMember ones.
         long team_vector_sum = 0;
         Kokkos::parallel_reduce(
             Kokkos::TeamVectorRange(team, begin, end),
             [&](const int k, long &val) { val += k; }, team_vector_sum);
         check(Check::team_vector_reduce, team_vector_sum == expected_sum);
 
+        int team_vector_max = 0;
+        Kokkos::parallel_reduce(
+            Kokkos::TeamVectorRange(team, begin, end),
+            [&](const int k, int &val) { val = Kokkos::max(val, k); },
+            Kokkos::Max<int>(team_vector_max));
+        check(Check::team_vector_max,
+              begin == end || team_vector_max == end - 1);
+
+        // The Cuda StaticVectorLength member type has no overload for this, so
+        // it uses the CudaTeamMember one.
         long team_thread_sum = 0;
         Kokkos::parallel_reduce(
             Kokkos::TeamThreadRange(team, begin, end),
