@@ -108,6 +108,13 @@ class Event {
   using resource_t = Kokkos::Impl::EventResource<execution_space>;
   using handle_t   = std::shared_ptr<resource_t>;
   using flag_t     = typename resource_t::flag_t;
+#if defined(KOKKOS_ENABLE_SYCL) && defined(__SYCL_DEVICE_ONLY__)
+  // The SYCL adapter has no node scope. Device markers need system-scope
+  // atomics on host USM because the host reads the completion flag.
+  using flag_scope_t = desul::MemoryScopeSystem;
+#else
+  using flag_scope_t = desul::MemoryScopeNode;
+#endif
 
  public:
   explicit Event(const std::string& label_)
@@ -130,7 +137,7 @@ class Event {
     Kokkos::single(
         kernel_label, Kokkos::SinglePolicy(exec_space), KOKKOS_LAMBDA() {
           desul::atomic_inc(&(flag()), desul::MemoryOrderSeqCst(),
-                            desul::MemoryScopeNode());
+                            flag_scope_t());
         });
   }
 
@@ -145,7 +152,7 @@ class Event {
   bool is_complete() const {
     KOKKOS_EXPECTS(bool(m_handle));
     return desul::atomic_load(&m_handle->flag(), desul::MemoryOrderAcquire(),
-                              desul::MemoryScopeNode()) ==
+                              flag_scope_t()) ==
            m_handle->counter.load(std::memory_order_acquire);
   }
 
