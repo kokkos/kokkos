@@ -113,13 +113,13 @@ class Event {
   // atomics on host USM because the host reads the completion flag.
   using flag_scope_t = desul::MemoryScopeSystem;
 #else
-  using flag_scope_t = desul::MemoryScopeNode;
+  using flag_scope_t        = desul::MemoryScopeNode;
 #endif
 
  public:
   explicit Event(const std::string& label_)
-      : m_handle(std::make_shared<resource_t>(
-            flag_t(label_), execution_space())) {}
+      : m_handle(
+            std::make_shared<resource_t>(flag_t(label_), execution_space())) {}
 
   Event(const std::string& label_, const execution_space& exec_space)
       : Event(label_) {
