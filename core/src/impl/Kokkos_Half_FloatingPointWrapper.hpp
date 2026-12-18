@@ -22,6 +22,16 @@
 #include <impl/Kokkos_STD_Half_Impl_Type.hpp>
 #endif
 
+// FIXME_CUDA ptxas segfaults on bf16 abs/neg of constant-memory operands with
+// Clang 22 in relocatable device code mode for sm_80, sm_86, sm_87 and sm_89.
+#if defined(KOKKOS_ENABLE_CUDA) && defined(KOKKOS_COMPILER_CLANG) &&           \
+    (KOKKOS_COMPILER_CLANG >= 2200) && (KOKKOS_COMPILER_CLANG < 2300) &&       \
+    defined(KOKKOS_ENABLE_CUDA_RELOCATABLE_DEVICE_CODE) &&                     \
+    (KOKKOS_IMPL_ARCH_NVIDIA_GPU == 80 || KOKKOS_IMPL_ARCH_NVIDIA_GPU == 86 || \
+     KOKKOS_IMPL_ARCH_NVIDIA_GPU == 87 || KOKKOS_IMPL_ARCH_NVIDIA_GPU == 89)
+#define KOKKOS_IMPL_CUDA_CLANG22_RDC_BF16_WORKAROUND
+#endif
+
 namespace Kokkos::Experimental::Impl {
 /// @brief templated struct for determining if half_t is an alias to float.
 /// @tparam T The type to specialize on.
@@ -383,7 +393,16 @@ class alignas(FloatType) floating_point_wrapper {
   floating_point_wrapper operator-() const {
     floating_point_wrapper tmp = *this;
 #ifdef KOKKOS_HALF_IS_FULL_TYPE_ON_ARCH
-    tmp.val = -tmp.val;
+#ifdef KOKKOS_IMPL_CUDA_CLANG22_RDC_BF16_WORKAROUND
+    // FIXME_CUDA ptxas (at least 13.3) segfaults on neg.bf16 in relocatable
+    //  mode when the operand is loaded from constant memory, e.g.
+    //  -infinity<bhalf_t>::value. Flip the sign bit instead.
+    if constexpr (sizeof(impl_type) == sizeof(std::uint16_t)) {
+      tmp.val = Kokkos::bit_cast<impl_type>(static_cast<std::uint16_t>(
+          Kokkos::bit_cast<std::uint16_t>(tmp.val) ^ 0x8000u));
+    } else
+#endif
+      tmp.val = -tmp.val;
 #else
     tmp.val   = cast_to_wrapper(-cast_from_wrapper<float>(tmp), val).val;
 #endif
