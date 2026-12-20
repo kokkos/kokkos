@@ -168,15 +168,14 @@ auto TileSizeRecommended<ExecutionSpace>::get(Policy const& policy) {
   int inner_rank  = (InnerDirection == Iterate::Right) ? Rank - 1 : 0;
   int outer_bound = (InnerDirection == Iterate::Right) ? -1 : Rank;
   int iter_step   = (InnerDirection == Iterate::Right) ? -1 : 1;
-  std::size_t inner_work_range =
+  auto inner_work_range =
       policy.upper()[inner_rank] - policy.lower()[inner_rank];
 
   // index_type may not be enough to fit policy.max_total_tile_size()
-  // thus these three variables are int, the type used in
-  // get_tile_size_properties
-  int max_total_tile_size = policy.max_total_tile_size();
-  int prod_tile_size      = 1;
-  int default_tile_size   = 2;
+  auto max_total_tile_size  = static_cast<index_type>(std::clamp<std::size_t>(
+      policy.max_total_tile_size(), 1, std::numeric_limits<index_type>::max()));
+  index_type prod_tile_size = 1;
+  index_type default_tile_size = 2;
   for (int i = inner_rank; i != outer_bound; i += iter_step) {
     index_type rank_tile_size = 1;
     if (prod_tile_size <= max_total_tile_size / default_tile_size) {
