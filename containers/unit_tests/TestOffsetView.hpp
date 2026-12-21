@@ -114,6 +114,63 @@ void test_offsetview_construction_deprecated_death() {
 
 #undef SKIP_REGEX_ON_WINDOWS
 }
+
+template <typename Scalar, typename Device>
+void test_offsetview_unmanaged_construction_deprecated() {
+  using offset_view_type = Kokkos::Experimental::OffsetView<Scalar**, Device>;
+
+  // Preallocated memory
+  Kokkos::View<Scalar, Device> s("s");
+  Scalar* ptr = s.data();  // obtain a pointer into the right address space
+
+  // Constructors mixing Kokkos::Array and brace-init lists
+  const Kokkos::Array<int64_t, 2> begins{{-3, 5}};
+  const Kokkos::Array<int64_t, 2> ends{{2, 10}};
+  offset_view_type expected(ptr, begins, ends);
+  offset_view_type array_list(ptr, begins, {2, 10});
+  offset_view_type list_array(ptr, {-3, 5}, ends);
+
+  ASSERT_EQ(expected, array_list);
+  ASSERT_EQ(expected, list_array);
+}
+
+template <typename Scalar, typename Device>
+void test_offsetview_unmanaged_construction_deprecated_death() {
+  using offset_view_type = Kokkos::Experimental::OffsetView<Scalar***, Device>;
+  using index_array_type = Kokkos::Array<int64_t, 3>;
+
+  // Preallocated memory
+  Kokkos::View<Scalar***, Device> v("v", 2, 3, 4);
+  Scalar* ptr = v.data();  // obtain a pointer into the right address space
+
+  // Regular expression syntax on Windows is a pain. `.` does not match `\n`.
+  // Feel free to make it work if you have time to spare.
+#ifdef _WIN32
+#define SKIP_REGEX_ON_WINDOWS(REGEX) ""
+#else
+#define SKIP_REGEX_ON_WINDOWS(REGEX) REGEX
+#endif
+
+  const index_array_type begins = {{0, 0, 0}};
+  const index_array_type ends   = {{1, 1, 1}};
+
+  // Constructors mixing Kokkos::Array and brace-init lists check the size of
+  // the list
+  ASSERT_DEATH(
+      offset_view_type(ptr, begins, {1}),
+      SKIP_REGEX_ON_WINDOWS(
+          "Kokkos::Experimental::OffsetView ERROR: label=\\(\"UNMANAGED\"\\)"
+          ".*"
+          "ends\\.size\\(\\) \\(1\\) != Rank \\(3\\)"));
+  ASSERT_DEATH(
+      offset_view_type(ptr, {0, 0, 0, 0}, ends),
+      SKIP_REGEX_ON_WINDOWS(
+          "Kokkos::Experimental::OffsetView ERROR: label=\\(\"UNMANAGED\"\\)"
+          ".*"
+          "begins\\.size\\(\\) \\(4\\) != Rank \\(3\\)"));
+
+#undef SKIP_REGEX_ON_WINDOWS
+}
 KOKKOS_IMPL_DISABLE_DEPRECATED_WARNINGS_POP()
 #endif
 
@@ -385,22 +442,16 @@ void test_offsetview_unmanaged_construction() {
   }
 
   {
-    // Test all four public constructor overloads (fixed-size range x
-    // index_list_type), exercising both std::array and std::span ranges.
+    // Fixed-size ranges (std::array and std::span) and brace-init lists
+    // construct the same OffsetView.
     std::array<int64_t, 2> arr_begins{{-3, 5}};
     std::array<int, 2> arr_ends{{2, 10}};
     std::span<int, 2> span_ends{arr_ends};
     Kokkos::Experimental::OffsetView<Scalar**, Device> bb(ptr, arr_begins,
                                                           span_ends);
-    Kokkos::Experimental::OffsetView<Scalar**, Device> bi(ptr, arr_begins,
-                                                          {2, 10});
-    Kokkos::Experimental::OffsetView<Scalar**, Device> ib(ptr, {-3, 5},
-                                                          span_ends);
     Kokkos::Experimental::OffsetView<Scalar**, Device> ii(ptr, {-3, 5},
                                                           {2, 10});
 
-    ASSERT_EQ(bb, bi);
-    ASSERT_EQ(bb, ib);
     ASSERT_EQ(bb, ii);
   }
 }
@@ -555,7 +606,6 @@ void test_offsetview_range_checks_death() {
 #define OFFSETVIEW_ERROR(LABEL) \
   "Kokkos::Experimental::OffsetView ERROR: label=\\(\"" LABEL "\"\\)"
 
-  const index_array_type begins         = {{0, 0, 0}};
   const index_array_type ends           = {{1, 1, 1}};
   const index_array_type invalid_begins = {
       {0, 0, offset_view_type::invalid_index()}};
@@ -596,19 +646,7 @@ void test_offsetview_range_checks_death() {
   }
 
   {
-    // Unmanaged OffsetView mixing fixed-size ranges and lists
-    (void)offset_view_type(ptr, begins, {1, 1, 1});
-    (void)offset_view_type(ptr, {0, 0, 0}, ends);
-    ASSERT_DEATH(offset_view_type(ptr, begins, {1}),
-                 SKIP_REGEX_ON_WINDOWS(OFFSETVIEW_ERROR(
-                     "UNMANAGED") ".*"
-                                  "ends\\.size\\(\\) \\(1\\) != Rank "
-                                  "\\(3\\)"));
-    ASSERT_DEATH(offset_view_type(ptr, {0, 0, 0, 0}, ends),
-                 SKIP_REGEX_ON_WINDOWS(OFFSETVIEW_ERROR(
-                     "UNMANAGED") ".*"
-                                  "begins\\.size\\(\\) \\(4\\) != Rank "
-                                  "\\(3\\)"));
+    // Unmanaged OffsetView: begins holding invalid_index()
     ASSERT_DEATH(offset_view_type(
                      ptr, {offset_view_type::invalid_index(), 0, 0}, {1, 1, 1}),
                  SKIP_REGEX_ON_WINDOWS(OFFSETVIEW_ERROR(
@@ -984,6 +1022,15 @@ TEST(TEST_CATEGORY, offsetview_construction_deprecated) {
 
 TEST(TEST_CATEGORY_DEATH, offsetview_construction_deprecated) {
   test_offsetview_construction_deprecated_death<int, TEST_EXECSPACE>();
+}
+
+TEST(TEST_CATEGORY, offsetview_unmanaged_construction_deprecated) {
+  test_offsetview_unmanaged_construction_deprecated<int, TEST_EXECSPACE>();
+}
+
+TEST(TEST_CATEGORY_DEATH, offsetview_unmanaged_construction_deprecated) {
+  test_offsetview_unmanaged_construction_deprecated_death<int,
+                                                          TEST_EXECSPACE>();
 }
 #endif
 

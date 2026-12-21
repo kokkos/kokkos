@@ -562,27 +562,16 @@ class OffsetView : public View<DataType, Properties...> {
   // each dimension. Named begin/end arguments must be a fixed-size integral
   // index range (std::array, Kokkos::Array, or static-extent std::span) whose
   // compile-time length equals the rank; see IsFixedIntegralIndexRange. The
-  // index_list_type overloads accept brace-init lists ({a, b}); their runtime
+  // index_list_type overload accepts brace-init lists ({a, b}); their runtime
   // size may differ from the rank, which the range checks validate.
+  // begins_ and ends_ have to be of the same kind: both fixed-size ranges or
+  // both brace-init lists.
   template <class Begins, class Ends>
     requires(Impl::IsFixedIntegralIndexRange<Begins, base_t::rank()> &&
              Impl::IsFixedIntegralIndexRange<Ends, base_t::rank()>)
   OffsetView(const pointer_type& p, const Begins& begins_, const Ends& ends_)
       : OffsetView(begins_ends_tag{}, Kokkos::view_wrap(p),
                    to_begins_type(begins_), to_begins_type(ends_)) {}
-
-  template <class Begins>
-    requires(Impl::IsFixedIntegralIndexRange<Begins, base_t::rank()>)
-  OffsetView(const pointer_type& p, const Begins& begins_,
-             index_list_type ends_)
-      : OffsetView(begins_ends_tag{}, Kokkos::view_wrap(p),
-                   to_begins_type(begins_), ends_) {}
-
-  template <class Ends>
-    requires(Impl::IsFixedIntegralIndexRange<Ends, base_t::rank()>)
-  OffsetView(const pointer_type& p, index_list_type begins_, const Ends& ends_)
-      : OffsetView(begins_ends_tag{}, Kokkos::view_wrap(p), begins_,
-                   to_begins_type(ends_)) {}
 
   // Only the Kokkos::Array and index_list_type overloads can be used on
   // device. The generic overloads take std::array / std::span, are host-only,
@@ -594,18 +583,28 @@ class OffsetView : public View<DataType, Properties...> {
                              const Kokkos::Array<U, base_t::rank()>& ends_)
       : OffsetView(begins_ends_tag{}, Kokkos::view_wrap(p), begins_, ends_) {}
 
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
   template <class T>
     requires(std::is_integral_v<T>)
-  KOKKOS_FUNCTION OffsetView(const pointer_type& p,
-                             const Kokkos::Array<T, base_t::rank()>& begins_,
-                             index_list_type ends_)
+  KOKKOS_DEPRECATED_WITH_COMMENT(
+      "OffsetView constructors mixing Kokkos::Array and a brace-init list are "
+      "deprecated. Pass begins and ends both as Kokkos::Array or both as "
+      "brace-init lists.") KOKKOS_FUNCTION
+      OffsetView(const pointer_type& p,
+                 const Kokkos::Array<T, base_t::rank()>& begins_,
+                 index_list_type ends_)
       : OffsetView(begins_ends_tag{}, Kokkos::view_wrap(p), begins_, ends_) {}
 
   template <class U>
     requires(std::is_integral_v<U>)
-  KOKKOS_FUNCTION OffsetView(const pointer_type& p, index_list_type begins_,
-                             const Kokkos::Array<U, base_t::rank()>& ends_)
+  KOKKOS_DEPRECATED_WITH_COMMENT(
+      "OffsetView constructors mixing Kokkos::Array and a brace-init list are "
+      "deprecated. Pass begins and ends both as Kokkos::Array or both as "
+      "brace-init lists.") KOKKOS_FUNCTION
+      OffsetView(const pointer_type& p, index_list_type begins_,
+                 const Kokkos::Array<U, base_t::rank()>& ends_)
       : OffsetView(begins_ends_tag{}, Kokkos::view_wrap(p), begins_, ends_) {}
+#endif
 
   KOKKOS_FUNCTION
   OffsetView(const pointer_type& p, index_list_type begins_,
