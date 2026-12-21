@@ -138,20 +138,7 @@ std::vector<SYCL> impl_partition_space(const SYCL& base_instance,
   return instances;
 }
 
-std::vector<SYCL> impl_create_instance_per_device(const SYCL&) {
-  std::vector<sycl::device> sycl_devices = Kokkos : impl::get_sycl_devices();
-  auto const& devices                    = Kokkos::Impl::get_visible_devices();
-  std::vector<SYCL> instances;
-  instances.reserve(devices.size());
-  for (int device : devices)
-    instances.emplace_back(sycl::queue(sycl_devices.at(device)
-#ifdef KOKKOS_IMPL_SYCL_USE_IN_ORDER_QUEUES
-                                           ,
-                                       sycl::property::queue::in_order()
-#endif
-                                           ));
-  return instances;
-}
+std::vector<SYCL> impl_create_instance_per_device<SYCL>();
 }  // namespace Experimental::Impl
 
 namespace Impl {
