@@ -8,6 +8,7 @@ import kokkos.core;
 #include <Kokkos_Core.hpp>
 #endif
 #include <type_traits>
+#include <utility>
 
 namespace {
 
@@ -53,6 +54,35 @@ static_assert(
 
 using cuda_static_member_t =
     Kokkos::TeamPolicy<Kokkos::Cuda, StaticVectorLength<4>>::member_type;
+
+using cuda_member_t = Kokkos::TeamPolicy<Kokkos::Cuda>::member_type;
+
+template <class Member>
+using thread_vector_count_t =
+    decltype(Kokkos::ThreadVectorRange(std::declval<const Member&>(), 8));
+template <class Member>
+using thread_vector_begin_end_t =
+    decltype(Kokkos::ThreadVectorRange(std::declval<const Member&>(), 2, 8));
+
+// ThreadVectorRange over the static member type is a range derived from the
+// run-time one, so its operations use the StaticVectorLength overloads.
+static_assert(!std::is_same_v<thread_vector_count_t<cuda_static_member_t>,
+                              thread_vector_count_t<cuda_member_t>> &&
+              std::is_base_of_v<thread_vector_count_t<cuda_member_t>,
+                                thread_vector_count_t<cuda_static_member_t>>);
+static_assert(
+    !std::is_same_v<thread_vector_begin_end_t<cuda_static_member_t>,
+                    thread_vector_begin_end_t<cuda_member_t>> &&
+    std::is_base_of_v<thread_vector_begin_end_t<cuda_member_t>,
+                      thread_vector_begin_end_t<cuda_static_member_t>>);
+
+// PerThread over the static member type keeps that type, so single(PerThread)
+// uses the StaticVectorLength overloads.
+static_assert(
+    std::is_same_v<
+        decltype(Kokkos::PerThread(std::declval<const cuda_static_member_t&>())
+                     .team_member),
+        const cuda_static_member_t&>);
 
 // The static member type has its own vector_reduce, which the MDRange
 // reductions call through the member.

@@ -1296,6 +1296,7 @@ enum class VectorOperationCheck {
   single_broadcast,
   single_once,
   vector_for,
+  vector_count_reduce,
   complex_reduce,
   complex_scan,
   team_vector_reduce,
@@ -1307,6 +1308,7 @@ constexpr const char *vector_operation_check_names[] = {
     "single(PerThread) broadcast",
     "single(PerThread) runs once",
     "parallel_for",
+    "parallel_reduce over ThreadVectorRange(team, count)",
     "parallel_reduce of complex",
     "parallel_scan of complex",
     "parallel_reduce over TeamVectorRange",
@@ -1355,6 +1357,12 @@ void run_vector_operations(int begin, int end) {
         });
         check(Check::vector_for,
               thread_sums(league_rank, team_rank) == expected_sum);
+
+        long count_sum = 0;
+        Kokkos::parallel_reduce(
+            Kokkos::ThreadVectorRange(team, end - begin),
+            [&](const int k, long &val) { val += begin + k; }, count_sum);
+        check(Check::vector_count_reduce, count_sum == expected_sum);
 
         complex_t reduced_complex;
         Kokkos::parallel_reduce(
