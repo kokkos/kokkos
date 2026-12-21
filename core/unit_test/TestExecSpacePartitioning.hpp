@@ -198,9 +198,9 @@ TEST(TEST_CATEGORY, partitioning_by_vector) {
 }
 
 // Smoketest for every backend
-TEST(TEST_CATEGORY, create_instances_per_device) {
+TEST(TEST_CATEGORY, create_instance_per_device) {
   auto execs =
-      Kokkos::Experimental::create_instances_per_device<TEST_EXECSPACE>();
+      Kokkos::Experimental::create_instance_per_device<TEST_EXECSPACE>();
   ASSERT_FALSE(execs.empty());
   for (auto const& exec : execs) {
     int sum = 0;

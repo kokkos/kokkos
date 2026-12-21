@@ -138,10 +138,10 @@ TEST_F(TEST_CATEGORY_FIXTURE(multi_gpu), stream_sync_semantics_raw_hip) {
   }
 }
 
-TEST(TEST_CATEGORY, create_instances_per_device) {
+TEST(TEST_CATEGORY, create_instance_per_device) {
   int before;
   KOKKOS_IMPL_HIP_SAFE_CALL(hipGetDevice(&before));
-  auto execs = Kokkos::Experimental::create_instances_per_device<Kokkos::HIP>();
+  auto execs = Kokkos::Experimental::create_instance_per_device<Kokkos::HIP>();
   int after;
   KOKKOS_IMPL_HIP_SAFE_CALL(hipGetDevice(&after));
   ASSERT_EQ(before, after);  // current device restored
@@ -156,9 +156,9 @@ TEST(TEST_CATEGORY, create_instances_per_device) {
 }
 
 TEST_F(TEST_CATEGORY_FIXTURE(multi_gpu), managed_views_instances_per_device) {
-  // Test that the instances created by create_instances_per_device actually
+  // Test that the instances created by create_instance_per_device actually
   // work on two different devices. Only works if more than one device present
-  auto execs = Kokkos::Experimental::create_instances_per_device<Kokkos::HIP>();
+  auto execs = Kokkos::Experimental::create_instance_per_device<Kokkos::HIP>();
   if (execs.size() < 2) GTEST_SKIP() << "needs at least two visible GPUs";
   Kokkos::View<int *, TEST_EXECSPACE> v0(
       Kokkos::view_alloc("v0", execs.front()), 100);

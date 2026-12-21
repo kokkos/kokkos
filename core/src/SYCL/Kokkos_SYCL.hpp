@@ -138,7 +138,7 @@ std::vector<SYCL> impl_partition_space(const SYCL& base_instance,
   return instances;
 }
 
-std::vector<SYCL> impl_create_instances_per_device(const SYCL&) {
+std::vector<SYCL> impl_create_instance_per_device(const SYCL&) {
   std::vector<sycl::device> sycl_devices = Kokkos : impl::get_sycl_devices();
   auto const& devices                    = Kokkos::Impl::get_visible_devices();
   std::vector<SYCL> instances;

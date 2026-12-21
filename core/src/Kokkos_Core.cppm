@@ -52,7 +52,7 @@ export {
 #endif
   }  // namespace Experimental
   namespace Experimental {
-  using ::Kokkos::Experimental::create_instances_per_device;
+  using ::Kokkos::Experimental::create_instance_per_device;
   using ::Kokkos::Experimental::partition_space;
   }  // namespace Experimental
   using ::Kokkos::AnonymousSpace;

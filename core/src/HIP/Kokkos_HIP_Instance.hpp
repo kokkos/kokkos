@@ -355,7 +355,7 @@ std::vector<HIP> impl_partition_space(const HIP &base_instance,
   return instances;
 }
 
-std::vector<HIP> impl_create_instances_per_device(const HIP &);
+std::vector<HIP> impl_create_instance_per_device(const HIP &);
 }  // namespace Experimental::Impl
 }  // namespace Kokkos
 
