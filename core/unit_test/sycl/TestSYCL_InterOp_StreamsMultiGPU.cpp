@@ -8,15 +8,9 @@
 namespace {
 
 std::array<TEST_EXECSPACE, 2> get_execution_spaces() {
-  std::vector<sycl::device> gpu_devices =
-      sycl::device::get_devices(sycl::info::device_type::gpu);
-
-  TEST_EXECSPACE exec0(
-      sycl::queue{gpu_devices.front(), sycl::property::queue::in_order()});
-  TEST_EXECSPACE exec1(
-      sycl::queue{gpu_devices.back(), sycl::property::queue::in_order()});
-
-  return {exec0, exec1};
+  auto execs =
+      Kokkos::Experimental::create_instance_per_device<TEST_EXECSPACE>();
+  return {execs.front(), execs.back()};
 }
 
 TEST(sycl_multi_gpu, managed_views) {
