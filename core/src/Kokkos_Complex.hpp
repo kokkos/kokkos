@@ -314,13 +314,13 @@ class
       const complex& lhs,
       const std::complex<RealType>& rhs) noexcept(noexcept(RealType{} /
                                                            RealType{})) {
-    return lhs / complex(rhs);
+    return lhs / complex(rhs.real(), rhs.imag());
   }
 
   friend constexpr complex operator/(
       const std::complex<RealType>& lhs,
       const complex& rhs) noexcept(noexcept(RealType{} / RealType{})) {
-    return complex(lhs) / rhs;
+    return complex(lhs.real(), lhs.imag()) / rhs;
   }
 
   friend constexpr bool operator==(const complex& lhs,
