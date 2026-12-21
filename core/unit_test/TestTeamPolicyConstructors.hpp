@@ -240,23 +240,23 @@ TEST(TEST_CATEGORY, team_policy_static_vector_length) {
 /// length of N and maps AUTO to N.
 TEST(TEST_CATEGORY, team_policy_static_vector_length_conversion) {
 #ifdef KOKKOS_ENABLE_CUDA
-  if (!std::is_same_v<TEST_EXECSPACE, Kokkos::Cuda>)
+  if constexpr (std::is_same_v<TEST_EXECSPACE, Kokkos::Cuda>) {
+    using runtime_t      = Kokkos::TeamPolicy<TEST_EXECSPACE>;
+    using static_t       = static_vector_length_policy;
+    constexpr int length = static_vector_length;
+
+    ASSERT_EQ(static_t(runtime_t(1, 1, length)).impl_vector_length(), length);
+
+    const static_t from_auto(runtime_t(1, 1, Kokkos::AUTO));
+    ASSERT_EQ(from_auto.impl_vector_length(), length);
+    ASSERT_FALSE(from_auto.impl_auto_vector_length());
+
+    ASSERT_EQ(runtime_t(static_t(1, 1)).impl_vector_length(), length);
+  } else
 #endif
   {
     GTEST_SKIP() << "Only Cuda checks the vector length of converted policies";
   }
-
-  using runtime_t      = Kokkos::TeamPolicy<TEST_EXECSPACE>;
-  using static_t       = static_vector_length_policy;
-  constexpr int length = static_vector_length;
-
-  ASSERT_EQ(static_t(runtime_t(1, 1, length)).impl_vector_length(), length);
-
-  const static_t from_auto(runtime_t(1, 1, Kokkos::AUTO));
-  ASSERT_EQ(from_auto.impl_vector_length(), length);
-  ASSERT_FALSE(from_auto.impl_auto_vector_length());
-
-  ASSERT_EQ(runtime_t(static_t(1, 1)).impl_vector_length(), length);
 }
 
 TEST(TEST_CATEGORY_DEATH, team_policy_invalid_league_size) {
@@ -393,21 +393,22 @@ TEST(TEST_CATEGORY_DEATH, team_policy_static_vector_length_mismatch) {
 TEST(TEST_CATEGORY_DEATH,
      team_policy_static_vector_length_conversion_mismatch) {
 #ifdef KOKKOS_ENABLE_CUDA
-  if (!std::is_same_v<TEST_EXECSPACE, Kokkos::Cuda>)
+  if constexpr (std::is_same_v<TEST_EXECSPACE, Kokkos::Cuda>) {
+    using runtime_t      = Kokkos::TeamPolicy<TEST_EXECSPACE>;
+    using static_t       = static_vector_length_policy;
+    constexpr int length = static_vector_length;
+
+    EXPECT_DEATH(
+        static_t(runtime_t(1, 1, length / 2)),
+        "Kokkos::TeamPolicy<Cuda>: Converted policy has vector length " +
+            std::to_string(length / 2) +
+            ", which does not match StaticVectorLength " +
+            std::to_string(length));
+  } else
 #endif
   {
     GTEST_SKIP() << "Only Cuda checks the vector length of converted policies";
   }
-
-  using runtime_t      = Kokkos::TeamPolicy<TEST_EXECSPACE>;
-  using static_t       = static_vector_length_policy;
-  constexpr int length = static_vector_length;
-
-  EXPECT_DEATH(static_t(runtime_t(1, 1, length / 2)),
-               "Kokkos::TeamPolicy<Cuda>: Converted policy has vector length " +
-                   std::to_string(length / 2) +
-                   ", which does not match StaticVectorLength " +
-                   std::to_string(length));
 }
 
 }  // namespace
