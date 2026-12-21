@@ -1041,17 +1041,6 @@ KOKKOS_INLINE_FUNCTION void parallel_for(
 
 //----------------------------------------------------------------------------
 
-/** \brief  Intra-thread vector parallel_reduce.
- *
- *  Calls closure(iType i, ValueType & val) for each i=[0..N).
- *
- *  The range [0..N) is mapped to all vector lanes of
- *  the calling thread and a reduction of val is performed using +=
- *  and output into result.
- *
- *  The identity value for the += operator is assumed to be the default
- *  constructed value.
- */
 namespace Impl {
 
 /// \brief Accumulate closure(i, value) over the calling lane's share of
@@ -1132,6 +1121,17 @@ KOKKOS_INLINE_FUNCTION void cuda_thread_vector_reduce_into_value(
 
 }  // namespace Impl
 
+/** \brief  Intra-thread vector parallel_reduce.
+ *
+ *  Calls closure(iType i, ValueType & val) for each i=[0..N).
+ *
+ *  The range [0..N) is mapped to all vector lanes of
+ *  the calling thread and a reduction of val is performed using +=
+ *  and output into result.
+ *
+ *  The identity value for the += operator is assumed to be the default
+ *  constructed value.
+ */
 template <typename iType, class Closure, class ReducerType>
 KOKKOS_INLINE_FUNCTION std::enable_if_t<is_reducer<ReducerType>::value>
 parallel_reduce(Impl::ThreadVectorRangeBoundariesStruct<
@@ -1300,14 +1300,6 @@ KOKKOS_INLINE_FUNCTION void parallel_scan(
 
 //----------------------------------------------------------------------------
 
-/** \brief  Intra-thread vector parallel scan with reducer.
- *
- *  Executes closure(iType i, ValueType & val, bool final) for each i=[0..N)
- *
- *  The range [0..N) is mapped to all vector lanes in the
- *  thread and a scan operation is performed.
- *  The last call to closure has final == true.
- */
 namespace Impl {
 
 /// \brief parallel_scan(ThreadVectorRange) over [start, end) with a reducer.
@@ -1404,6 +1396,14 @@ KOKKOS_INLINE_FUNCTION void cuda_thread_vector_scan(
 
 }  // namespace Impl
 
+/** \brief  Intra-thread vector parallel scan with reducer.
+ *
+ *  Executes closure(iType i, ValueType & val, bool final) for each i=[0..N)
+ *
+ *  The range [0..N) is mapped to all vector lanes in the
+ *  thread and a scan operation is performed.
+ *  The last call to closure has final == true.
+ */
 template <typename iType, class Closure, typename ReducerType>
 KOKKOS_INLINE_FUNCTION std::enable_if_t<Kokkos::is_reducer<ReducerType>::value>
 parallel_scan(const Impl::ThreadVectorRangeBoundariesStruct<
