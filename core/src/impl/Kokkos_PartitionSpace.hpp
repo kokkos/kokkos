@@ -34,8 +34,8 @@ std::vector<ExecSpace> impl_partition_space(const ExecSpace& base_instance,
 // Customization point for backends. Default: a single (default) instance,
 // used by backends without a notion of multiple devices.
 template <class ExecSpace>
-std::vector<ExecSpace> impl_create_instance_per_device(const ExecSpace& exec) {
-  return {exec};
+std::vector<ExecSpace> impl_create_instance_per_device() {
+  return {ExecSpace{}};
 }
 
 }  // namespace Kokkos::Experimental::Impl
@@ -88,7 +88,7 @@ std::vector<ExecSpace> create_instance_per_device() {
   static_assert(is_execution_space<ExecSpace>::value,
                 "Kokkos Error: create_instance_per_device expects and "
                 "execution space as template argument");
-  return Impl::impl_create_instance_per_device(ExecSpace{});
+  return Impl::impl_create_instance_per_device<ExecSpace>();
 }
 
 }  // namespace Kokkos::Experimental
