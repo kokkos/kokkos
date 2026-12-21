@@ -1649,4 +1649,104 @@ TEST(TEST_CATEGORY, team_handle_range_policy_static_vector_length) {
   for_each_range<static_policy<32>>(run_team_handle_range<static_policy<32>>);
 }
 
+namespace {
+
+enum class MDRangeReduceCheck { thread_vector, team_vector, count };
+
+constexpr const char *md_range_reduce_check_names[] = {
+    "parallel_reduce over ThreadVectorMDRange",
+    "parallel_reduce over TeamVectorMDRange",
+};
+static_assert(std::size(md_range_reduce_check_names) ==
+              static_cast<std::size_t>(MDRangeReduceCheck::count));
+
+/// Team threads in the MDRange reductions, more than make_policy's team size.
+constexpr int md_range_team_extent = 5;
+
+/// A distinct value for each league rank and MDRange index.
+KOKKOS_INLINE_FUNCTION long md_range_value(int league_rank, int i, int j,
+                                           int k) {
+  return 1000L * league_rank + 100L * i + 10L * j + k;
+}
+
+/// The sum of md_range_value over j in [0, n1) and k in [0, n2).
+KOKKOS_INLINE_FUNCTION long md_range_inner_sum(int league_rank, int i, int n1,
+                                               int n2) {
+  return long(n1) * n2 * (1000L * league_rank + 100L * i) +
+         10L * n2 * (long(n1) * (n1 - 1) / 2) + n1 * (long(n2) * (n2 - 1) / 2);
+}
+
+/// parallel_reduce over a ThreadVectorMDRange of extents n1 x n2 in each team
+/// thread, and over a TeamVectorMDRange of extents
+/// md_range_team_extent x n1 x n2. On Cuda both finish with the member's
+/// vector_reduce.
+template <class Policy>
+void run_md_range_reduce(int n1, int n2) {
+  using member_t = typename Policy::member_type;
+  using Check    = MDRangeReduceCheck;
+
+  const Policy policy = make_policy<Policy>();
+  error_counts<std::size(md_range_reduce_check_names)> errors("errors");
+  const int n0 = md_range_team_extent;
+
+  Kokkos::parallel_for(
+      policy, KOKKOS_LAMBDA(const member_t &team) {
+        auto check = [&](const Check id, const bool ok) {
+          if (!ok) Kokkos::atomic_add(&errors(static_cast<int>(id)), 1);
+        };
+        const int league_rank = team.league_rank();
+
+        Kokkos::parallel_for(
+            Kokkos::TeamThreadRange(team, n0), [&](const int i) {
+              long thread_sum = 0;
+              Kokkos::parallel_reduce(
+                  Kokkos::ThreadVectorMDRange<Kokkos::Rank<2>, member_t>(
+                      team, n1, n2),
+                  [&](const int j, const int k, long &val) {
+                    val += md_range_value(league_rank, i, j, k);
+                  },
+                  thread_sum);
+              check(Check::thread_vector,
+                    thread_sum == md_range_inner_sum(league_rank, i, n1, n2));
+            });
+
+        long team_sum = 0;
+        Kokkos::parallel_reduce(
+            Kokkos::TeamVectorMDRange<Kokkos::Rank<3>, member_t>(team, n0, n1,
+                                                                 n2),
+            [&](const int i, const int j, const int k, long &val) {
+              val += md_range_value(league_rank, i, j, k);
+            },
+            team_sum);
+        long expected_team_sum = 0;
+        for (int i = 0; i < n0; ++i) {
+          expected_team_sum += md_range_inner_sum(league_rank, i, n1, n2);
+        }
+        check(Check::team_vector, team_sum == expected_team_sum);
+      });
+
+  expect_no_errors(errors, md_range_reduce_check_names,
+                   test_vector_length<Policy>, 0, n1 * n2);
+}
+
+/// Inner extents with empty, partial, and multiple vector-length chunks.
+template <class Policy>
+void for_each_md_range_extent() {
+  if (test_vector_length<Policy> > Policy::vector_length_max()) return;
+  for (auto [n1, n2] : {std::pair{0, 5}, std::pair{1, 1}, std::pair{3, 7},
+                        std::pair{2, 16}, std::pair{5, 13}}) {
+    run_md_range_reduce<Policy>(n1, n2);
+  }
+}
+}  // namespace
+
+/// parallel_reduce over ThreadVectorMDRange and TeamVectorMDRange, which use
+/// the member's vector_reduce, under each StaticVectorLength.
+TEST(TEST_CATEGORY, md_range_reduce_static_vector_length) {
+  for_each_md_range_extent<runtime_policy>();
+  for_each_md_range_extent<static_policy<1>>();
+  for_each_md_range_extent<static_policy<8>>();
+  for_each_md_range_extent<static_policy<32>>();
+}
+
 }  // namespace Test

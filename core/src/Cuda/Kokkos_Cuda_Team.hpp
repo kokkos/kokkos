@@ -251,6 +251,26 @@ KOKKOS_INLINE_FUNCTION void cuda_vector_reduce(
       }))
 }
 
+/// \brief vector_reduce(reducer, value): reduce value across the vector lanes
+///        of the calling team thread with reducer, as in cuda_vector_reduce,
+///        and store the result in value and reducer.reference() on every lane.
+///        vector_length is blockDim.x or a CudaStaticVectorLength.
+template <class VectorLength, class ReducerType>
+KOKKOS_INLINE_FUNCTION void cuda_vector_reduce_into_reducer(
+    VectorLength vector_length, ReducerType const& reducer,
+    typename ReducerType::value_type& value) {
+  (void)vector_length;
+  (void)reducer;
+  (void)value;
+  KOKKOS_IF_ON_DEVICE(
+      (typename FunctorAnalysis<
+           FunctorPatternInterface::REDUCE, TeamPolicy<Cuda>, ReducerType,
+           typename ReducerType::value_type>::Reducer wrapped_reducer(reducer);
+
+       cuda_vector_reduce(vector_length, wrapped_reducer, value);
+       reducer.reference() = value;))
+}
+
 /**\brief  Team member_type passed to the TeamPolicy closure.
  *
  *  Cuda thread blocks for team closures are dimensioned as:
@@ -457,13 +477,7 @@ class CudaTeamMember {
     (void)value;
 
     KOKKOS_IF_ON_DEVICE(
-        (typename Impl::FunctorAnalysis<
-             Impl::FunctorPatternInterface::REDUCE, TeamPolicy<Cuda>,
-             ReducerType, typename ReducerType::value_type>::Reducer
-             wrapped_reducer(reducer);
-
-         impl_vector_reduce(wrapped_reducer, value);
-         reducer.reference() = value;))
+        (Impl::cuda_vector_reduce_into_reducer(blockDim.x, reducer, value);))
   }
 
   template <typename WrappedReducerType>
@@ -510,6 +524,36 @@ template <int VectorLength>
 class CudaStaticVectorTeamMember : public CudaTeamMember {
  public:
   using CudaTeamMember::CudaTeamMember;
+
+  // Declaring vector_reduce or impl_vector_reduce here hides every
+  // CudaTeamMember overload of that name, so all of them are redeclared.
+  template <typename ReducerType>
+  KOKKOS_FUNCTION static std::enable_if_t<is_reducer_v<ReducerType>>
+  vector_reduce(ReducerType const& reducer) {
+    vector_reduce(reducer, reducer.reference());
+  }
+
+  template <typename ReducerType>
+  KOKKOS_FUNCTION static std::enable_if_t<is_reducer_v<ReducerType>>
+  vector_reduce(ReducerType const& reducer,
+                typename ReducerType::value_type& value) {
+    (void)reducer;
+    (void)value;
+    KOKKOS_IF_ON_DEVICE(
+        (cuda_vector_reduce_into_reducer(CudaStaticVectorLength<VectorLength>{},
+                                         reducer, value);))
+  }
+
+  template <typename WrappedReducerType>
+  KOKKOS_FUNCTION static std::enable_if_t<is_reducer_v<WrappedReducerType>>
+  impl_vector_reduce(WrappedReducerType const& wrapped_reducer,
+                     typename WrappedReducerType::value_type& value) {
+    (void)wrapped_reducer;
+    (void)value;
+    KOKKOS_IF_ON_DEVICE(
+        (cuda_vector_reduce(CudaStaticVectorLength<VectorLength>{},
+                            wrapped_reducer, value);))
+  }
 };
 
 }  // namespace Impl

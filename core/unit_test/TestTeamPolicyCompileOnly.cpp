@@ -50,6 +50,17 @@ static_assert(
     std::is_base_of_v<
         Kokkos::TeamPolicy<Kokkos::Cuda>::member_type,
         Kokkos::TeamPolicy<Kokkos::Cuda, StaticVectorLength<4>>::member_type>);
+
+using cuda_static_member_t =
+    Kokkos::TeamPolicy<Kokkos::Cuda, StaticVectorLength<4>>::member_type;
+
+// The static member type has its own vector_reduce, which the MDRange
+// reductions call through the member.
+using vector_reduce_sum_t = void (*)(const Kokkos::Sum<int>&);
+static_assert(
+    static_cast<vector_reduce_sum_t>(&cuda_static_member_t::vector_reduce) !=
+    static_cast<vector_reduce_sum_t>(
+        &Kokkos::TeamPolicy<Kokkos::Cuda>::member_type::vector_reduce));
 #endif
 
 }  // namespace
