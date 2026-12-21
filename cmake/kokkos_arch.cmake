@@ -698,15 +698,13 @@ if(KOKKOS_ARCH_RISCV_RVA22V)
 endif()
 
 if(KOKKOS_ARCH_RISCV_RVA23)
-  if(KOKKOS_CXX_COMPILER_ID STREQUAL GNU AND KOKKOS_CXX_COMPILER_VERSION VERSION_LESS 12)
-    message(FATAL_ERROR "Only gcc >= 12 support RISC-V.")
+  if(KOKKOS_CXX_COMPILER_ID STREQUAL GNU AND KOKKOS_CXX_COMPILER_VERSION VERSION_LESS 16)
+    message(FATAL_ERROR "Only gcc >= 16 supports RISC-V RVA23.")
+  elseif(KOKKOS_CXX_COMPILER_ID STREQUAL Clang AND KOKKOS_CXX_COMPILER_VERSION VERSION_LESS 20)
+    message(FATAL_ERROR "Only clang >= 12 supports RISC-V RVA23.")
   endif()
-  compiler_specific_flags(
-    COMPILER_ID
-    KOKKOS_CXX_HOST_COMPILER_ID
-    DEFAULT
-    -march=rv64imafdcbv_zicsr_zicntr_zihpm_ziccif_ziccrse_ziccamoa_zicclsm_zic64b_za64rs_zihintpause_zba_zbb_zbs_zicbom_zicbop_zicboz_zfhmin_zkt_zvfhmin_zvbb_zvkt_zihintntl_zicond_zimop_zcmop_zcb_zfa_zawrs_supm
-  )
+  # RVA23U64 user-mode profile. The compiler can expand it automatically to the extension set.
+  compiler_specific_flags(COMPILER_ID KOKKOS_CXX_HOST_COMPILER_ID DEFAULT -march=rva23u64)
 endif()
 
 if(KOKKOS_ARCH_RISCV_U74MC)
