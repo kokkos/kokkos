@@ -1294,6 +1294,7 @@ KOKKOS_INLINE_FUNCTION complex_t complex_range_sum(int begin, int end) {
 
 enum class VectorOperationCheck {
   single_broadcast,
+  single_complex_broadcast,
   single_once,
   vector_for,
   vector_count_reduce,
@@ -1306,6 +1307,7 @@ enum class VectorOperationCheck {
 
 constexpr const char *vector_operation_check_names[] = {
     "single(PerThread) broadcast",
+    "single(PerThread) broadcast of complex",
     "single(PerThread) runs once",
     "parallel_for",
     "parallel_reduce over ThreadVectorRange(team, count)",
@@ -1346,6 +1348,18 @@ void run_vector_operations(int begin, int end) {
             Kokkos::PerThread(team), [&](int &val) { val = end + 1; },
             broadcast);
         check(Check::single_broadcast, broadcast == end + 1);
+
+        const int thread_index = league_rank * team.team_size() + team_rank;
+        complex_t thread_single_complex;
+        Kokkos::single(
+            Kokkos::PerThread(team),
+            [&](complex_t &val) {
+              val = complex_contribution(end + thread_index);
+            },
+            thread_single_complex);
+        check(
+            Check::single_complex_broadcast,
+            thread_single_complex == complex_contribution(end + thread_index));
 
         Kokkos::single(Kokkos::PerThread(team), [&]() {
           Kokkos::atomic_add(&single_counts(league_rank, team_rank), 1);
@@ -1600,16 +1614,25 @@ TEST(TEST_CATEGORY, thread_vector_static_vector_length_reducers) {
 
 namespace {
 
-enum class TeamHandleRangeCheck { range_for, range_reduce, count };
+enum class TeamHandleRangeCheck {
+  range_for,
+  range_reduce,
+  range_max,
+  range_count_reduce,
+  count
+};
 
 constexpr const char *team_handle_range_check_names[] = {
     "parallel_for over RangePolicy(team)",
     "parallel_reduce over RangePolicy(team)",
+    "parallel_reduce over RangePolicy(team) with Max",
+    "parallel_reduce over RangePolicy(team, count)",
 };
 static_assert(std::size(team_handle_range_check_names) ==
               static_cast<std::size_t>(TeamHandleRangeCheck::count));
 
-/// parallel_for and parallel_reduce over RangePolicy(team, begin, end).
+/// parallel_for and parallel_reduce over RangePolicy(team, begin, end), and
+/// parallel_reduce over RangePolicy(team, count).
 template <class Policy>
 void run_team_handle_range(int begin, int end) {
   using member_t = typename Policy::member_type;
@@ -1641,6 +1664,23 @@ void run_team_handle_range(int begin, int end) {
         Kokkos::parallel_reduce(
             range, [&](const int i, long &val) { val += i; }, range_reduce_sum);
         check(Check::range_reduce, range_reduce_sum == expected_sum);
+
+        int range_max = 0;
+        Kokkos::parallel_reduce(
+            range, [&](const int i, int &val) { val = Kokkos::max(val, i); },
+            Kokkos::Max<int>(range_max));
+        check(Check::range_max, begin == end || range_max == end - 1);
+
+        // RangePolicy has no deduction guide for the count form.
+        const auto count_range =
+            Kokkos::RangePolicy<member_t>(team, end - begin);
+        static_assert(
+            std::is_same_v<decltype(count_range.space()), const member_t &>);
+        long count_sum = 0;
+        Kokkos::parallel_reduce(
+            count_range, [&](const int k, long &val) { val += begin + k; },
+            count_sum);
+        check(Check::range_count_reduce, count_sum == expected_sum);
       });
 
   expect_no_errors(errors, team_handle_range_check_names,
