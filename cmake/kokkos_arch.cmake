@@ -77,6 +77,7 @@ declare_and_check_host_arch(ZEN4 "AMD Zen4 architecture")
 declare_and_check_host_arch(ZEN5 "AMD Zen5 architecture")
 declare_and_check_host_arch(RISCV_SG2042 "SG2042 (RISC-V) CPUs")
 declare_and_check_host_arch(RISCV_RVA22V "RVA22V (RISC-V) CPUs")
+declare_and_check_host_arch(RISCV_RVA23 "RVA23 (RISC-V) CPUs")
 declare_and_check_host_arch(RISCV_U74MC "U74MC (RISC-V) CPUs")
 
 if(Kokkos_ENABLE_CUDA OR Kokkos_ENABLE_OPENACC OR Kokkos_ENABLE_SYCL)
@@ -694,6 +695,16 @@ if(KOKKOS_ARCH_RISCV_RVA22V)
     COMPILER_ID KOKKOS_CXX_HOST_COMPILER_ID DEFAULT
     -march=rv64imafdcv_sscofpmf_sstc_svpbmt_zicbom_zicboz_zicbop_zihintpause
   )
+endif()
+
+if(KOKKOS_ARCH_RISCV_RVA23)
+  if(KOKKOS_CXX_COMPILER_ID STREQUAL GNU AND KOKKOS_CXX_COMPILER_VERSION VERSION_LESS 16)
+    message(FATAL_ERROR "Only gcc >= 16 supports RISC-V RVA23.")
+  elseif(KOKKOS_CXX_COMPILER_ID STREQUAL Clang AND KOKKOS_CXX_COMPILER_VERSION VERSION_LESS 20)
+    message(FATAL_ERROR "Only clang >= 20 supports RISC-V RVA23.")
+  endif()
+  # RVA23U64 user-mode profile. The compiler can expand it automatically to the extension set.
+  compiler_specific_flags(COMPILER_ID KOKKOS_CXX_HOST_COMPILER_ID DEFAULT -march=rva23u64)
 endif()
 
 if(KOKKOS_ARCH_RISCV_U74MC)
