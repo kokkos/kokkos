@@ -15,12 +15,41 @@ import kokkos.graph_impl;
 #endif
 #include <Kokkos_Assert.hpp>
 
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
 #include <KokkosTest_Utils.hpp>
 #include <tools/include/ToolTestingUtilities.hpp>
 
 using KokkosTest::contains;
+
+namespace {
+MATCHER_P3(AnAllocateDataEventOfAtLeast, label, min_size, match,
+           "is an allocation \"" + label + "\" of at least " +
+               ::testing::PrintToString(min_size) + " bytes") {
+  using Kokkos::Test::Tools::AllocateDataEvent;
+  if (!Kokkos::Test::Tools::is_a<AllocateDataEvent>(arg)) return false;
+  auto alloc = std::static_pointer_cast<AllocateDataEvent>(arg);
+  if (alloc->name != label || alloc->size < min_size) return false;
+  *match = alloc;
+  return true;
+}
+
+MATCHER_P(ADeallocateDataEventPairedWith, paired,
+          "is a deallocation paired with \"" + paired->descriptor() + "\"") {
+  using Kokkos::Test::Tools::AllocateDataEvent;
+  using Kokkos::Test::Tools::DeallocateDataEvent;
+  static_assert(
+      std::same_as<typename std::remove_cvref_t<decltype(paired)>::element_type,
+                   AllocateDataEvent>);
+  if (!Kokkos::Test::Tools::is_a<DeallocateDataEvent>(arg)) return false;
+  auto dealloc = std::static_pointer_cast<DeallocateDataEvent>(arg);
+  if (dealloc->name != paired->name || dealloc->size != paired->size ||
+      dealloc->ptr != paired->ptr)
+    return false;
+  return true;
+}
+}  // namespace
 
 namespace Test {
 
@@ -437,9 +466,13 @@ TEST_F(TEST_CATEGORY_FIXTURE(graph), force_global_launch) {
 #endif
                                      1>;
 
-  const std::string kernel_name = "Let's make it a huge kernel";
-  const std::string alloc_label =
-      kernel_name + " - GraphNodeKernel global memory functor storage";
+  const std::string kernel_name_pfor_range =
+      "Let's make it a huge pfor range policy kernel";
+  const std::string kernel_name_pfor_team =
+      "Let's make it a huge pfor team policy kernel";
+
+  const std::string alloc_label_suffix =
+      " - GraphNodeKernel global memory functor storage";
 
   view_t data(Kokkos::view_alloc("witness", ex));
 
@@ -448,51 +481,49 @@ TEST_F(TEST_CATEGORY_FIXTURE(graph), force_global_launch) {
 
   std::optional<Kokkos::Experimental::Graph<TEST_EXECSPACE>> graph;
 
-  const void* ptr   = nullptr;
-  uint64_t ptr_size = 0;
+  const auto create_graph_events = get_event_set([&]() {
+    graph = Kokkos::Experimental::create_graph(
+        Kokkos::Experimental::get_device_handle(ex), [&](const auto& root) {
+          auto node_pfor_range = root.then_parallel_for(
+              Kokkos::Experimental::node_props(kernel_name_pfor_range),
+              Kokkos::Experimental::require(
+                  Kokkos::RangePolicy<TEST_EXECSPACE>(0, functor_t::count),
+                  Kokkos::Experimental::WorkItemProperty::HintHeavyWeight),
+              functor_t(data));
+          auto node_pfor_team = node_pfor_range.then_parallel_for(
+              Kokkos::Experimental::node_props(kernel_name_pfor_team),
+              Kokkos::Experimental::require(
+                  Kokkos::TeamPolicy<TEST_EXECSPACE>(42, 1),
+                  Kokkos::Experimental::WorkItemProperty::HintLightWeight),
+              functor_t(data));
+        });
+  });
 
-  ASSERT_TRUE(validate_existence(
-      [&]() {
-        graph = Kokkos::Experimental::create_graph(
-            Kokkos::Experimental::get_device_handle(ex), [&](const auto& root) {
-              auto node = root.then_parallel_for(
-                  Kokkos::Experimental::node_props(kernel_name),
-                  Kokkos::Experimental::require(
-                      Kokkos::RangePolicy<TEST_EXECSPACE>(0, functor_t::count),
-                      Kokkos::Experimental::WorkItemProperty::HintHeavyWeight),
-                  functor_t(data));
-            });
-      },
-      [&](AllocateDataEvent alloc) {
-        if (alloc.name != alloc_label)
-          return MatchDiagnostic{
-              false, {"Allocation name mismatch (got " + alloc.name + ')'}};
-        if (alloc.size < functor_t::count)
-          return MatchDiagnostic{
-              false,
-              {"Allocation size mismatch (expected at least " +
-               std::to_string(functor_t::count) + " but got " +
-               std::to_string(alloc.size) + ')'}};
-        ptr      = alloc.ptr;
-        ptr_size = alloc.size;
-        return MatchDiagnostic{true};
-      }));
+  std::shared_ptr<AllocateDataEvent> alloc_event_range, alloc_event_team;
+
+  ASSERT_THAT(create_graph_events,
+              testing::Contains(AnAllocateDataEventOfAtLeast(
+                  kernel_name_pfor_range + alloc_label_suffix, functor_t::count,
+                  &alloc_event_range)));
+  ASSERT_THAT(create_graph_events,
+              testing::Contains(AnAllocateDataEventOfAtLeast(
+                  kernel_name_pfor_team + alloc_label_suffix, functor_t::count,
+                  &alloc_event_team)));
 
   EXPECT_TRUE(static_cast<bool>(graph));
   graph->instantiate();  // NOLINT(bugprone-unchecked-optional-access)
 
   graph->submit(ex);  // NOLINT(bugprone-unchecked-optional-access)
-  ASSERT_TRUE(contains(ex, data, functor_t::count));
+  ASSERT_TRUE(contains(ex, data, functor_t::count + 42));
 
-  ASSERT_TRUE(validate_event_set(
-      [&]() { graph.reset(); },
-      [&](DeallocateDataEvent dealloc) {
-        if (dealloc.name == alloc_label && dealloc.ptr == ptr &&
-            dealloc.size == ptr_size)
-          return MatchDiagnostic{true};
-        return MatchDiagnostic{
-            false, {"Either the name or pointer or size did not match"}};
-      }));
+  const auto reset_events = get_event_set([&]() { graph.reset(); });
+
+  ASSERT_THAT(
+      reset_events,
+      testing::Contains(ADeallocateDataEventPairedWith(alloc_event_range)));
+  ASSERT_THAT(
+      reset_events,
+      testing::Contains(ADeallocateDataEventPairedWith(alloc_event_team)));
 
   listen_tool_events(Config::DisableAll());
 #endif
