@@ -136,7 +136,7 @@ struct TestComplexBasicMath {
     std::complex<double> b(3.25, 5.75);
     std::complex<double> d(1.0, 2.0);
     double c = 9.3;
-    int e    = 2;
+    double e = 2;
 
     std::complex<double> r;
     r = a + b;
@@ -251,7 +251,7 @@ struct TestComplexBasicMath {
     d_results(18) = c * a;
     d_results(19) = c / a;
 
-    int e         = 2;
+    double e      = 2;
     d_results(20) = a + e;
     d_results(21) = a - e;
     d_results(22) = a * e;
@@ -1044,7 +1044,6 @@ constexpr bool test_complex_conj() {
   return true;
 }
 static_assert(test_complex_conj());
-
 
 }  // namespace Test
 
