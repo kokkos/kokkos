@@ -85,12 +85,15 @@ static_assert(
         const cuda_static_member_t&>);
 
 // The static member type has its own vector_reduce, which the MDRange
-// reductions call through the member.
+// reductions call through the member. The overloads are compared as template
+// arguments because GCC < 12 cannot compare the addresses of distinct functions
+// in a constant expression.
 using vector_reduce_sum_t = void (*)(const Kokkos::Sum<int>&);
+template <vector_reduce_sum_t>
+struct vector_reduce_sum_tag {};
 static_assert(
-    static_cast<vector_reduce_sum_t>(&cuda_static_member_t::vector_reduce) !=
-    static_cast<vector_reduce_sum_t>(
-        &Kokkos::TeamPolicy<Kokkos::Cuda>::member_type::vector_reduce));
+    !std::is_same_v<vector_reduce_sum_tag<&cuda_static_member_t::vector_reduce>,
+                    vector_reduce_sum_tag<&cuda_member_t::vector_reduce>>);
 #endif
 
 }  // namespace
