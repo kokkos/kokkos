@@ -432,17 +432,11 @@ KOKKOS_FUNCTION constexpr bool operator==(const T& lhs,
 }
 
 #ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
-#define KOKKOS_IMPL_COMPLEX_MIXED_TYPE_OPERATOR_DEPRECATION \
-  "Use same-type operands."
-#endif
-
-#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
 //! Binary == operator for complex complex.
 template <class RealType1, class RealType2>
-KOKKOS_DEPRECATED_WITH_COMMENT(
-    KOKKOS_IMPL_COMPLEX_MIXED_TYPE_OPERATOR_DEPRECATION)
-KOKKOS_FUNCTION bool
-operator==(complex<RealType1> const& x, complex<RealType2> const& y) noexcept {
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
+KOKKOS_FUNCTION bool operator==(complex<RealType1> const& x,
+                                complex<RealType2> const& y) noexcept {
   using common_type = std::common_type_t<RealType1, RealType2>;
   return common_type(x.real()) == common_type(y.real()) &&
          common_type(x.imag()) == common_type(y.imag());
@@ -452,7 +446,7 @@ operator==(complex<RealType1> const& x, complex<RealType2> const& y) noexcept {
 //      and do the comparison in a device-marked function
 //! Binary == operator for std::complex complex.
 template <class RealType1, class RealType2>
-KOKKOS_DEPRECATED_WITH_COMMENT(KOKKOS_IMPL_COMPLEX_MIXED_TYPE_OPERATOR_DEPRECATION)
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
 bool operator==(std::complex<RealType1> const& x,
                 complex<RealType2> const& y) noexcept {
   using common_type = std::common_type_t<RealType1, RealType2>;
@@ -462,7 +456,7 @@ bool operator==(std::complex<RealType1> const& x,
 
 //! Binary == operator for complex std::complex.
 template <class RealType1, class RealType2>
-KOKKOS_DEPRECATED_WITH_COMMENT(KOKKOS_IMPL_COMPLEX_MIXED_TYPE_OPERATOR_DEPRECATION)
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
 bool operator==(complex<RealType1> const& x,
                 std::complex<RealType2> const& y) noexcept {
   using common_type = std::common_type_t<RealType1, RealType2>;
@@ -475,10 +469,9 @@ template <
     class RealType1, class RealType2,
     // Constraints to avoid participation in oparator==() for every possible RHS
     std::enable_if_t<std::is_convertible_v<RealType2, RealType1>, int> = 0>
-KOKKOS_DEPRECATED_WITH_COMMENT(
-    KOKKOS_IMPL_COMPLEX_MIXED_TYPE_OPERATOR_DEPRECATION)
-KOKKOS_FUNCTION bool
-operator==(complex<RealType1> const& x, RealType2 const& y) noexcept {
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
+KOKKOS_FUNCTION bool operator==(complex<RealType1> const& x,
+                                RealType2 const& y) noexcept {
   using common_type = std::common_type_t<RealType1, RealType2>;
   return common_type(x.real()) == common_type(y) &&
          common_type(x.imag()) == common_type(0);
@@ -489,10 +482,9 @@ template <
     class RealType1, class RealType2,
     // Constraints to avoid participation in oparator==() for every possible RHS
     std::enable_if_t<std::is_convertible_v<RealType1, RealType2>, int> = 0>
-KOKKOS_DEPRECATED_WITH_COMMENT(
-    KOKKOS_IMPL_COMPLEX_MIXED_TYPE_OPERATOR_DEPRECATION)
-KOKKOS_FUNCTION bool
-operator==(RealType1 const& x, complex<RealType2> const& y) noexcept {
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
+KOKKOS_FUNCTION bool operator==(RealType1 const& x,
+                                complex<RealType2> const& y) noexcept {
   using common_type = std::common_type_t<RealType1, RealType2>;
   return common_type(x) == common_type(y.real()) &&
          common_type(0) == common_type(y.imag());
@@ -522,10 +514,9 @@ KOKKOS_FUNCTION constexpr bool operator!=(const T& lhs,
 #ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
 //! Binary != operator for complex complex.
 template <class RealType1, class RealType2>
-KOKKOS_DEPRECATED_WITH_COMMENT(
-    KOKKOS_IMPL_COMPLEX_MIXED_TYPE_OPERATOR_DEPRECATION)
-KOKKOS_FUNCTION bool
-operator!=(complex<RealType1> const& x, complex<RealType2> const& y) noexcept {
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
+KOKKOS_FUNCTION bool operator!=(complex<RealType1> const& x,
+                                complex<RealType2> const& y) noexcept {
   using common_type = std::common_type_t<RealType1, RealType2>;
   return common_type(x.real()) != common_type(y.real()) ||
          common_type(x.imag()) != common_type(y.imag());
@@ -533,7 +524,7 @@ operator!=(complex<RealType1> const& x, complex<RealType2> const& y) noexcept {
 
 //! Binary != operator for std::complex complex.
 template <class RealType1, class RealType2>
-KOKKOS_DEPRECATED_WITH_COMMENT(KOKKOS_IMPL_COMPLEX_MIXED_TYPE_OPERATOR_DEPRECATION)
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
 bool operator!=(std::complex<RealType1> const& x,
                 complex<RealType2> const& y) noexcept {
   using common_type = std::common_type_t<RealType1, RealType2>;
@@ -543,7 +534,7 @@ bool operator!=(std::complex<RealType1> const& x,
 
 //! Binary != operator for complex std::complex.
 template <class RealType1, class RealType2>
-KOKKOS_DEPRECATED_WITH_COMMENT(KOKKOS_IMPL_COMPLEX_MIXED_TYPE_OPERATOR_DEPRECATION)
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
 bool operator!=(complex<RealType1> const& x,
                 std::complex<RealType2> const& y) noexcept {
   using common_type = std::common_type_t<RealType1, RealType2>;
@@ -556,10 +547,9 @@ template <
     class RealType1, class RealType2,
     // Constraints to avoid participation in oparator==() for every possible RHS
     std::enable_if_t<std::is_convertible_v<RealType2, RealType1>, int> = 0>
-KOKKOS_DEPRECATED_WITH_COMMENT(
-    KOKKOS_IMPL_COMPLEX_MIXED_TYPE_OPERATOR_DEPRECATION)
-KOKKOS_FUNCTION bool
-operator!=(complex<RealType1> const& x, RealType2 const& y) noexcept {
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
+KOKKOS_FUNCTION bool operator!=(complex<RealType1> const& x,
+                                RealType2 const& y) noexcept {
   using common_type = std::common_type_t<RealType1, RealType2>;
   return common_type(x.real()) != common_type(y) ||
          common_type(x.imag()) != common_type(0);
@@ -570,10 +560,9 @@ template <
     class RealType1, class RealType2,
     // Constraints to avoid participation in oparator==() for every possible RHS
     std::enable_if_t<std::is_convertible_v<RealType1, RealType2>, int> = 0>
-KOKKOS_DEPRECATED_WITH_COMMENT(
-    KOKKOS_IMPL_COMPLEX_MIXED_TYPE_OPERATOR_DEPRECATION)
-KOKKOS_FUNCTION bool
-operator!=(RealType1 const& x, complex<RealType2> const& y) noexcept {
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
+KOKKOS_FUNCTION bool operator!=(RealType1 const& x,
+                                complex<RealType2> const& y) noexcept {
   using common_type = std::common_type_t<RealType1, RealType2>;
   return common_type(x) != common_type(y.real()) ||
          common_type(0) != common_type(y.imag());
@@ -609,10 +598,9 @@ KOKKOS_FUNCTION constexpr complex<T> operator+(const T& lhs,
 template <class RealType1, class RealType2,
           class = std::enable_if_t<Impl::is_noncv_floating_point_v<
               std::common_type_t<RealType1, RealType2>>>>
-KOKKOS_DEPRECATED_WITH_COMMENT(
-    KOKKOS_IMPL_COMPLEX_MIXED_TYPE_OPERATOR_DEPRECATION)
-KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>>
-operator+(const complex<RealType1>& x, const complex<RealType2>& y) noexcept {
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
+KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>> operator+(
+    const complex<RealType1>& x, const complex<RealType2>& y) noexcept {
   return complex<std::common_type_t<RealType1, RealType2>>(x.real() + y.real(),
                                                            x.imag() + y.imag());
 }
@@ -621,10 +609,9 @@ operator+(const complex<RealType1>& x, const complex<RealType2>& y) noexcept {
 template <class RealType1, class RealType2,
           class = std::enable_if_t<Impl::is_noncv_floating_point_v<
               std::common_type_t<RealType1, RealType2>>>>
-KOKKOS_DEPRECATED_WITH_COMMENT(
-    KOKKOS_IMPL_COMPLEX_MIXED_TYPE_OPERATOR_DEPRECATION)
-KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>>
-operator+(const complex<RealType1>& x, const RealType2& y) noexcept {
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
+KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>> operator+(
+    const complex<RealType1>& x, const RealType2& y) noexcept {
   return complex<std::common_type_t<RealType1, RealType2>>(x.real() + y,
                                                            x.imag());
 }
@@ -633,10 +620,9 @@ operator+(const complex<RealType1>& x, const RealType2& y) noexcept {
 template <class RealType1, class RealType2,
           class = std::enable_if_t<Impl::is_noncv_floating_point_v<
               std::common_type_t<RealType1, RealType2>>>>
-KOKKOS_DEPRECATED_WITH_COMMENT(
-    KOKKOS_IMPL_COMPLEX_MIXED_TYPE_OPERATOR_DEPRECATION)
-KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>>
-operator+(const RealType1& x, const complex<RealType2>& y) noexcept {
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
+KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>> operator+(
+    const RealType1& x, const complex<RealType2>& y) noexcept {
   return complex<std::common_type_t<RealType1, RealType2>>(x + y.real(),
                                                            y.imag());
 }
@@ -674,10 +660,9 @@ KOKKOS_FUNCTION constexpr complex<T> operator-(const T& lhs,
 template <class RealType1, class RealType2,
           class = std::enable_if_t<Impl::is_noncv_floating_point_v<
               std::common_type_t<RealType1, RealType2>>>>
-KOKKOS_DEPRECATED_WITH_COMMENT(
-    KOKKOS_IMPL_COMPLEX_MIXED_TYPE_OPERATOR_DEPRECATION)
-KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>>
-operator-(const complex<RealType1>& x, const complex<RealType2>& y) noexcept {
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
+KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>> operator-(
+    const complex<RealType1>& x, const complex<RealType2>& y) noexcept {
   return complex<std::common_type_t<RealType1, RealType2>>(x.real() - y.real(),
                                                            x.imag() - y.imag());
 }
@@ -686,10 +671,9 @@ operator-(const complex<RealType1>& x, const complex<RealType2>& y) noexcept {
 template <class RealType1, class RealType2,
           class = std::enable_if_t<Impl::is_noncv_floating_point_v<
               std::common_type_t<RealType1, RealType2>>>>
-KOKKOS_DEPRECATED_WITH_COMMENT(
-    KOKKOS_IMPL_COMPLEX_MIXED_TYPE_OPERATOR_DEPRECATION)
-KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>>
-operator-(const complex<RealType1>& x, const RealType2& y) noexcept {
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
+KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>> operator-(
+    const complex<RealType1>& x, const RealType2& y) noexcept {
   return complex<std::common_type_t<RealType1, RealType2>>(x.real() - y,
                                                            x.imag());
 }
@@ -698,10 +682,9 @@ operator-(const complex<RealType1>& x, const RealType2& y) noexcept {
 template <class RealType1, class RealType2,
           class = std::enable_if_t<Impl::is_noncv_floating_point_v<
               std::common_type_t<RealType1, RealType2>>>>
-KOKKOS_DEPRECATED_WITH_COMMENT(
-    KOKKOS_IMPL_COMPLEX_MIXED_TYPE_OPERATOR_DEPRECATION)
-KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>>
-operator-(const RealType1& x, const complex<RealType2>& y) noexcept {
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
+KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>> operator-(
+    const RealType1& x, const complex<RealType2>& y) noexcept {
   return complex<std::common_type_t<RealType1, RealType2>>(x - y.real(),
                                                            -y.imag());
 }
@@ -739,10 +722,9 @@ KOKKOS_FUNCTION constexpr complex<T> operator*(const T& lhs,
 template <class RealType1, class RealType2,
           class = std::enable_if_t<Impl::is_noncv_floating_point_v<
               std::common_type_t<RealType1, RealType2>>>>
-KOKKOS_DEPRECATED_WITH_COMMENT(
-    KOKKOS_IMPL_COMPLEX_MIXED_TYPE_OPERATOR_DEPRECATION)
-KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>>
-operator*(const complex<RealType1>& x, const complex<RealType2>& y) noexcept {
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
+KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>> operator*(
+    const complex<RealType1>& x, const complex<RealType2>& y) noexcept {
   return complex<std::common_type_t<RealType1, RealType2>>(
       x.real() * y.real() - x.imag() * y.imag(),
       x.real() * y.imag() + x.imag() * y.real());
@@ -759,10 +741,9 @@ operator*(const complex<RealType1>& x, const complex<RealType2>& y) noexcept {
 template <class RealType1, class RealType2,
           class = std::enable_if_t<Impl::is_noncv_floating_point_v<
               std::common_type_t<RealType1, RealType2>>>>
-KOKKOS_DEPRECATED_WITH_COMMENT(
-    KOKKOS_IMPL_COMPLEX_MIXED_TYPE_OPERATOR_DEPRECATION)
-complex<std::common_type_t<RealType1, RealType2>>
-operator*(const std::complex<RealType1>& x, const complex<RealType2>& y) {
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
+complex<std::common_type_t<RealType1, RealType2>> operator*(
+    const std::complex<RealType1>& x, const complex<RealType2>& y) {
   return complex<std::common_type_t<RealType1, RealType2>>(
       x.real() * y.real() - x.imag() * y.imag(),
       x.real() * y.imag() + x.imag() * y.real());
@@ -775,10 +756,9 @@ operator*(const std::complex<RealType1>& x, const complex<RealType2>& y) {
 template <class RealType1, class RealType2,
           class = std::enable_if_t<Impl::is_noncv_floating_point_v<
               std::common_type_t<RealType1, RealType2>>>>
-KOKKOS_DEPRECATED_WITH_COMMENT(
-    KOKKOS_IMPL_COMPLEX_MIXED_TYPE_OPERATOR_DEPRECATION)
-KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>>
-operator*(const RealType1& x, const complex<RealType2>& y) noexcept {
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
+KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>> operator*(
+    const RealType1& x, const complex<RealType2>& y) noexcept {
   return complex<std::common_type_t<RealType1, RealType2>>(x * y.real(),
                                                            x * y.imag());
 }
@@ -790,10 +770,9 @@ operator*(const RealType1& x, const complex<RealType2>& y) noexcept {
 template <class RealType1, class RealType2,
           class = std::enable_if_t<Impl::is_noncv_floating_point_v<
               std::common_type_t<RealType1, RealType2>>>>
-KOKKOS_DEPRECATED_WITH_COMMENT(
-    KOKKOS_IMPL_COMPLEX_MIXED_TYPE_OPERATOR_DEPRECATION)
-KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>>
-operator*(const complex<RealType1>& y, const RealType2& x) noexcept {
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
+KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>> operator*(
+    const complex<RealType1>& y, const RealType2& x) noexcept {
   return complex<std::common_type_t<RealType1, RealType2>>(x * y.real(),
                                                            x * y.imag());
 }
@@ -1117,11 +1096,10 @@ KOKKOS_FUNCTION constexpr complex<T> operator/(
 template <class RealType1, class RealType2,
           class = std::enable_if_t<Impl::is_noncv_floating_point_v<
               std::common_type_t<RealType1, RealType2>>>>
-KOKKOS_DEPRECATED_WITH_COMMENT(
-    KOKKOS_IMPL_COMPLEX_MIXED_TYPE_OPERATOR_DEPRECATION)
-KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>>
-operator/(const complex<RealType1>& x,
-          const RealType2& y) noexcept(noexcept(RealType1{} / RealType2{})) {
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
+KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>> operator/(
+    const complex<RealType1>& x,
+    const RealType2& y) noexcept(noexcept(RealType1{} / RealType2{})) {
   return complex<std::common_type_t<RealType1, RealType2>>(real(x) / y,
                                                            imag(x) / y);
 }
@@ -1130,12 +1108,10 @@ operator/(const complex<RealType1>& x,
 template <class RealType1, class RealType2,
           class = std::enable_if_t<Impl::is_noncv_floating_point_v<
               std::common_type_t<RealType1, RealType2>>>>
-KOKKOS_DEPRECATED_WITH_COMMENT(
-    KOKKOS_IMPL_COMPLEX_MIXED_TYPE_OPERATOR_DEPRECATION)
-KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>>
-operator/(const complex<RealType1>& x,
-          const complex<RealType2>& y) noexcept(noexcept(RealType1{} /
-                                                         RealType2{})) {
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
+KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>> operator/(
+    const complex<RealType1>& x,
+    const complex<RealType2>& y) noexcept(noexcept(RealType1{} / RealType2{})) {
   // Scale (by the "1-norm" of y) to avoid unwarranted overflow.
   // If the real part is +/-Inf and the imaginary part is -/+Inf,
   // this won't change the result.
@@ -1163,19 +1139,13 @@ operator/(const complex<RealType1>& x,
 template <class RealType1, class RealType2,
           class = std::enable_if_t<Impl::is_noncv_floating_point_v<
               std::common_type_t<RealType1, RealType2>>>>
-KOKKOS_DEPRECATED_WITH_COMMENT(
-    KOKKOS_IMPL_COMPLEX_MIXED_TYPE_OPERATOR_DEPRECATION)
-KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>>
-operator/(const RealType1& x,
-          const complex<RealType2>& y) noexcept(noexcept(RealType1{} /
-                                                         RealType2{})) {
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
+KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>> operator/(
+    const RealType1& x,
+    const complex<RealType2>& y) noexcept(noexcept(RealType1{} / RealType2{})) {
   return complex<std::common_type_t<RealType1, RealType2>>(x) / y;
 }
 #endif  // KOKKOS_ENABLE_DEPRECATED_CODE_5
-
-#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
-#undef KOKKOS_IMPL_COMPLEX_MIXED_TYPE_OPERATOR_DEPRECATION
-#endif
 
 template <class RealType>
 std::ostream& operator<<(std::ostream& os, const complex<RealType>& x) {
