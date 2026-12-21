@@ -1045,6 +1045,58 @@ constexpr bool test_complex_conj() {
 }
 static_assert(test_complex_conj());
 
+constexpr bool test_complex_noexcept_operators() {
+  Kokkos::complex<double> z{};
+  std::complex<double> sz{};
+  double d{};
+
+  static_assert(noexcept(z + z));
+  static_assert(noexcept(z + d));
+  static_assert(noexcept(d + z));
+  static_assert(noexcept(z + sz));
+  static_assert(noexcept(sz + z));
+  static_assert(noexcept(z += sz));
+  static_assert(noexcept(sz += z));
+
+  static_assert(noexcept(z - z));
+  static_assert(noexcept(z - d));
+  static_assert(noexcept(d - z));
+  static_assert(noexcept(z - sz));
+  static_assert(noexcept(sz - z));
+  static_assert(noexcept(z -= sz));
+  static_assert(noexcept(sz -= z));
+
+  static_assert(noexcept(z * z));
+  static_assert(noexcept(z * d));
+  static_assert(noexcept(d * z));
+  static_assert(noexcept(z * sz));
+  static_assert(noexcept(sz * z));
+  static_assert(noexcept(z *= sz));
+  static_assert(noexcept(sz *= z));
+
+  static_assert(noexcept(z / z));
+  static_assert(noexcept(z / d));
+  static_assert(noexcept(d / z));
+  static_assert(noexcept(z / sz));
+  static_assert(noexcept(sz / z));
+  static_assert(noexcept(sz /= z));
+
+  static_assert(noexcept(z == z));
+  static_assert(noexcept(z == d));
+  static_assert(noexcept(d == z));
+  static_assert(noexcept(z == sz));
+  static_assert(noexcept(sz == z));
+
+  static_assert(noexcept(z != z));
+  static_assert(noexcept(z != d));
+  static_assert(noexcept(d != z));
+  static_assert(noexcept(z != sz));
+  static_assert(noexcept(sz != z));
+
+  return true;
+}
+static_assert(test_complex_noexcept_operators());
+
 }  // namespace Test
 
 #ifdef KOKKOS_COMPILER_NVCC

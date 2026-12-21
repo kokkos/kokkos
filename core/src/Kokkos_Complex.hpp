@@ -143,13 +143,13 @@ class
     return *this;
   }
 
-  friend constexpr complex& operator+=(complex& lhs,
-                                       const std::complex<RealType>& rhs) {
+  friend constexpr complex& operator+=(
+      complex& lhs, const std::complex<RealType>& rhs) noexcept {
     return lhs = lhs + rhs;
   }
 
   friend constexpr std::complex<RealType>& operator+=(
-      std::complex<RealType>& lhs, const complex& rhs) {
+      std::complex<RealType>& lhs, const complex& rhs) noexcept {
     return lhs = lhs + rhs;
   }
 
@@ -166,13 +166,13 @@ class
     return *this;
   }
 
-  friend constexpr complex& operator-=(complex& lhs,
-                                       const std::complex<RealType>& rhs) {
+  friend constexpr complex& operator-=(
+      complex& lhs, const std::complex<RealType>& rhs) noexcept {
     return lhs = lhs - rhs;
   }
 
   friend constexpr std::complex<RealType>& operator-=(
-      std::complex<RealType>& lhs, const complex& rhs) {
+      std::complex<RealType>& lhs, const complex& rhs) noexcept {
     return lhs = lhs - rhs;
   }
 
@@ -192,13 +192,13 @@ class
     return *this;
   }
 
-  friend constexpr complex& operator*=(complex& lhs,
-                                       const std::complex<RealType>& rhs) {
+  friend constexpr complex& operator*=(
+      complex& lhs, const std::complex<RealType>& rhs) noexcept {
     return lhs = lhs * rhs;
   }
 
   friend constexpr std::complex<RealType>& operator*=(
-      std::complex<RealType>& lhs, const complex& rhs) {
+      std::complex<RealType>& lhs, const complex& rhs) noexcept {
     return lhs = lhs * rhs;
   }
 
@@ -255,7 +255,8 @@ class
   }
 
   friend constexpr std::complex<RealType>& operator/=(
-      std::complex<RealType>& lhs, const complex& rhs) {
+      std::complex<RealType>& lhs,
+      const complex& rhs) noexcept(noexcept(RealType{} / RealType{})) {
     return lhs = lhs / rhs;
   }
 
@@ -277,68 +278,70 @@ class
   // These can be hidden friends because they are not specified by the C++
   // standard.
 
-  friend constexpr complex operator+(const complex& lhs,
-                                     const std::complex<RealType>& rhs) {
+  friend constexpr complex operator+(
+      const complex& lhs, const std::complex<RealType>& rhs) noexcept {
     return complex(lhs.real() + rhs.real(), lhs.imag() + rhs.imag());
   }
 
   friend constexpr complex operator+(const std::complex<RealType>& lhs,
-                                     const complex& rhs) {
+                                     const complex& rhs) noexcept {
     return complex(lhs.real() + rhs.real(), lhs.imag() + rhs.imag());
   }
 
-  friend constexpr complex operator-(const complex& lhs,
-                                     const std::complex<RealType>& rhs) {
+  friend constexpr complex operator-(
+      const complex& lhs, const std::complex<RealType>& rhs) noexcept {
     return complex(lhs.real() - rhs.real(), lhs.imag() - rhs.imag());
   }
 
   friend constexpr complex operator-(const std::complex<RealType>& lhs,
-                                     const complex& rhs) {
+                                     const complex& rhs) noexcept {
     return complex(lhs.real() - rhs.real(), lhs.imag() - rhs.imag());
   }
 
-  friend constexpr complex operator*(const complex& lhs,
-                                     const std::complex<RealType>& rhs) {
+  friend constexpr complex operator*(
+      const complex& lhs, const std::complex<RealType>& rhs) noexcept {
     return complex(lhs.real() * rhs.real() - lhs.imag() * rhs.imag(),
                    lhs.real() * rhs.imag() + lhs.imag() * rhs.real());
   }
 
   friend constexpr complex operator*(const std::complex<RealType>& lhs,
-                                     const complex& rhs) {
+                                     const complex& rhs) noexcept {
     return complex(lhs.real() * rhs.real() - lhs.imag() * rhs.imag(),
                    lhs.real() * rhs.imag() + lhs.imag() * rhs.real());
   }
 
-  friend constexpr complex operator/(const complex& lhs,
-                                     const std::complex<RealType>& rhs) {
+  friend constexpr complex operator/(
+      const complex& lhs,
+      const std::complex<RealType>& rhs) noexcept(noexcept(RealType{} /
+                                                           RealType{})) {
     return lhs / complex(rhs);
   }
 
-  friend constexpr complex operator/(const std::complex<RealType>& lhs,
-                                     const complex& rhs) {
+  friend constexpr complex operator/(
+      const std::complex<RealType>& lhs,
+      const complex& rhs) noexcept(noexcept(RealType{} / RealType{})) {
     return complex(lhs) / rhs;
   }
 
   friend constexpr bool operator==(const complex& lhs,
-                                   const std::complex<RealType>& rhs) {
+                                   const std::complex<RealType>& rhs) noexcept {
     return lhs.real() == rhs.real() && lhs.imag() == rhs.imag();
   }
 
   friend constexpr bool operator==(const std::complex<RealType>& lhs,
-                                   const complex& rhs) {
+                                   const complex& rhs) noexcept {
     return lhs.real() == rhs.real() && lhs.imag() == rhs.imag();
   }
 
   friend constexpr bool operator!=(const complex& lhs,
-                                   const std::complex<RealType>& rhs) {
+                                   const std::complex<RealType>& rhs) noexcept {
     return !(lhs == rhs);
   }
 
   friend constexpr bool operator!=(const std::complex<RealType>& lhs,
-                                   const complex& rhs) {
+                                   const complex& rhs) noexcept {
     return !(lhs == rhs);
   }
-
 };
 
 }  // namespace Kokkos
@@ -412,17 +415,19 @@ KOKKOS_FUNCTION constexpr const RealType&& get(
 //      complex(lhs).imag() == complex(rhs).imag()
 template <class T>
 KOKKOS_FUNCTION constexpr bool operator==(const complex<T>& lhs,
-                                          const complex<T>& rhs) {
+                                          const complex<T>& rhs) noexcept {
   return lhs.real() == rhs.real() && lhs.imag() == rhs.imag();
 }
 
 template <class T>
-KOKKOS_FUNCTION constexpr bool operator==(const complex<T>& lhs, const T& rhs) {
+KOKKOS_FUNCTION constexpr bool operator==(const complex<T>& lhs,
+                                          const T& rhs) noexcept {
   return lhs.real() == rhs && lhs.imag() == T();
 }
 
 template <class T>
-KOKKOS_FUNCTION constexpr bool operator==(const T& lhs, const complex<T>& rhs) {
+KOKKOS_FUNCTION constexpr bool operator==(const T& lhs,
+                                          const complex<T>& rhs) noexcept {
   return lhs == rhs.real() && T() == rhs.imag();
 }
 
@@ -441,7 +446,7 @@ KOKKOS_DEPRECATED KOKKOS_FUNCTION bool operator==(
 //! Binary == operator for std::complex complex.
 template <class RealType1, class RealType2>
 KOKKOS_DEPRECATED bool operator==(std::complex<RealType1> const& x,
-                       complex<RealType2> const& y) noexcept {
+                                  complex<RealType2> const& y) noexcept {
   using common_type = std::common_type_t<RealType1, RealType2>;
   return common_type(x.real()) == common_type(y.real()) &&
          common_type(x.imag()) == common_type(y.imag());
@@ -450,7 +455,7 @@ KOKKOS_DEPRECATED bool operator==(std::complex<RealType1> const& x,
 //! Binary == operator for complex std::complex.
 template <class RealType1, class RealType2>
 KOKKOS_DEPRECATED bool operator==(complex<RealType1> const& x,
-                       std::complex<RealType2> const& y) noexcept {
+                                  std::complex<RealType2> const& y) noexcept {
   using common_type = std::common_type_t<RealType1, RealType2>;
   return common_type(x.real()) == common_type(y.real()) &&
          common_type(x.imag()) == common_type(y.imag());
@@ -462,7 +467,7 @@ template <
     // Constraints to avoid participation in oparator==() for every possible RHS
     std::enable_if_t<std::is_convertible_v<RealType2, RealType1>, int> = 0>
 KOKKOS_DEPRECATED KOKKOS_FUNCTION bool operator==(complex<RealType1> const& x,
-                                                 RealType2 const& y) noexcept {
+                                                  RealType2 const& y) noexcept {
   using common_type = std::common_type_t<RealType1, RealType2>;
   return common_type(x.real()) == common_type(y) &&
          common_type(x.imag()) == common_type(0);
@@ -485,17 +490,19 @@ KOKKOS_DEPRECATED KOKKOS_FUNCTION bool operator==(
 //      Returns: !(lhs == rhs)
 template <class T>
 KOKKOS_FUNCTION constexpr bool operator!=(const complex<T>& lhs,
-                                          const complex<T>& rhs) {
+                                          const complex<T>& rhs) noexcept {
   return !(lhs == rhs);
 }
 
 template <class T>
-KOKKOS_FUNCTION constexpr bool operator!=(const complex<T>& lhs, const T& rhs) {
+KOKKOS_FUNCTION constexpr bool operator!=(const complex<T>& lhs,
+                                          const T& rhs) noexcept {
   return !(lhs == rhs);
 }
 
 template <class T>
-KOKKOS_FUNCTION constexpr bool operator!=(const T& lhs, const complex<T>& rhs) {
+KOKKOS_FUNCTION constexpr bool operator!=(const T& lhs,
+                                          const complex<T>& rhs) noexcept {
   return !(lhs == rhs);
 }
 
@@ -512,7 +519,7 @@ KOKKOS_DEPRECATED KOKKOS_FUNCTION bool operator!=(
 //! Binary != operator for std::complex complex.
 template <class RealType1, class RealType2>
 KOKKOS_DEPRECATED bool operator!=(std::complex<RealType1> const& x,
-                       complex<RealType2> const& y) noexcept {
+                                  complex<RealType2> const& y) noexcept {
   using common_type = std::common_type_t<RealType1, RealType2>;
   return common_type(x.real()) != common_type(y.real()) ||
          common_type(x.imag()) != common_type(y.imag());
@@ -521,7 +528,7 @@ KOKKOS_DEPRECATED bool operator!=(std::complex<RealType1> const& x,
 //! Binary != operator for complex std::complex.
 template <class RealType1, class RealType2>
 KOKKOS_DEPRECATED bool operator!=(complex<RealType1> const& x,
-                       std::complex<RealType2> const& y) noexcept {
+                                  std::complex<RealType2> const& y) noexcept {
   using common_type = std::common_type_t<RealType1, RealType2>;
   return common_type(x.real()) != common_type(y.real()) ||
          common_type(x.imag()) != common_type(y.imag());
@@ -533,7 +540,7 @@ template <
     // Constraints to avoid participation in oparator==() for every possible RHS
     std::enable_if_t<std::is_convertible_v<RealType2, RealType1>, int> = 0>
 KOKKOS_DEPRECATED KOKKOS_FUNCTION bool operator!=(complex<RealType1> const& x,
-                                                 RealType2 const& y) noexcept {
+                                                  RealType2 const& y) noexcept {
   using common_type = std::common_type_t<RealType1, RealType2>;
   return common_type(x.real()) != common_type(y) ||
          common_type(x.imag()) != common_type(0);
@@ -560,19 +567,19 @@ KOKKOS_DEPRECATED KOKKOS_FUNCTION bool operator!=(
 
 template <class T>
 KOKKOS_FUNCTION constexpr complex<T> operator+(const complex<T>& lhs,
-                                               const complex<T>& rhs) {
+                                               const complex<T>& rhs) noexcept {
   return complex<T>(lhs.real() + rhs.real(), lhs.imag() + rhs.imag());
 }
 
 template <class T>
 KOKKOS_FUNCTION constexpr complex<T> operator+(const complex<T>& lhs,
-                                               const T& rhs) {
+                                               const T& rhs) noexcept {
   return complex<T>(lhs.real() + rhs, lhs.imag());
 }
 
 template <class T>
 KOKKOS_FUNCTION constexpr complex<T> operator+(const T& lhs,
-                                               const complex<T>& rhs) {
+                                               const complex<T>& rhs) noexcept {
   return complex<T>(lhs + rhs.real(), rhs.imag());
 }
 
@@ -623,19 +630,19 @@ KOKKOS_FUNCTION constexpr complex<RealType> operator+(
 //      Returns: complex<T>(lhs) -= rhs
 template <class T>
 KOKKOS_FUNCTION constexpr complex<T> operator-(const complex<T>& lhs,
-                                               const complex<T>& rhs) {
+                                               const complex<T>& rhs) noexcept {
   return complex<T>(lhs.real() - rhs.real(), lhs.imag() - rhs.imag());
 }
 
 template <class T>
 KOKKOS_FUNCTION constexpr complex<T> operator-(const complex<T>& lhs,
-                                               const T& rhs) {
+                                               const T& rhs) noexcept {
   return complex<T>(lhs.real() - rhs, lhs.imag());
 }
 
 template <class T>
 KOKKOS_FUNCTION constexpr complex<T> operator-(const T& lhs,
-                                               const complex<T>& rhs) {
+                                               const complex<T>& rhs) noexcept {
   return complex<T>(lhs - rhs.real(), -rhs.imag());
 }
 
@@ -686,20 +693,20 @@ KOKKOS_FUNCTION constexpr complex<RealType> operator-(
 //      Returns: complex<T>(lhs) *= rhs.
 template <class T>
 KOKKOS_FUNCTION constexpr complex<T> operator*(const complex<T>& lhs,
-                                               const complex<T>& rhs) {
+                                               const complex<T>& rhs) noexcept {
   return complex<T>(lhs.real() * rhs.real() - lhs.imag() * rhs.imag(),
                     lhs.real() * rhs.imag() + lhs.imag() * rhs.real());
 }
 
 template <class T>
 KOKKOS_FUNCTION constexpr complex<T> operator*(const complex<T>& lhs,
-                                               const T& rhs) {
+                                               const T& rhs) noexcept {
   return complex<T>(lhs.real() * rhs, lhs.imag() * rhs);
 }
 
 template <class T>
 KOKKOS_FUNCTION constexpr complex<T> operator*(const T& lhs,
-                                               const complex<T>& rhs) {
+                                               const complex<T>& rhs) noexcept {
   return complex<T>(lhs * rhs.real(), lhs * rhs.imag());
 }
 
@@ -1038,8 +1045,9 @@ inline complex<RealType> exp(const std::complex<RealType>& c) {
 //
 //  Note: not constexpr until C++23 (because fabs is not constexpr until C++23)
 template <class T>
-KOKKOS_FUNCTION constexpr complex<T> operator/(const complex<T>& lhs,
-                                               const complex<T>& rhs) {
+KOKKOS_FUNCTION constexpr complex<T> operator/(
+    const complex<T>& lhs,
+    const complex<T>& rhs) noexcept(noexcept(T{} / T{})) {
   // Scale (by the "1-norm" of rhs) to avoid unwarranted overflow.
   // If the real part is +/-Inf and the imaginary part is -/+Inf,
   // this won't change the result.
@@ -1064,14 +1072,14 @@ KOKKOS_FUNCTION constexpr complex<T> operator/(const complex<T>& lhs,
 }
 
 template <class T>
-KOKKOS_FUNCTION constexpr complex<T> operator/(const complex<T>& lhs,
-                                               const T& rhs) {
+KOKKOS_FUNCTION constexpr complex<T> operator/(
+    const complex<T>& lhs, const T& rhs) noexcept(noexcept(T{} / T{})) {
   return complex<T>(real(lhs) / rhs, imag(lhs) / rhs);
 }
 
 template <class T>
-KOKKOS_FUNCTION constexpr complex<T> operator/(const T& lhs,
-                                               const complex<T>& rhs) {
+KOKKOS_FUNCTION constexpr complex<T> operator/(
+    const T& lhs, const complex<T>& rhs) noexcept(noexcept(T{} / T{})) {
   return complex<T>(lhs) / rhs;
 }
 
@@ -1096,8 +1104,8 @@ template <class RealType1, class RealType2,
 KOKKOS_DEPRECATED KOKKOS_FUNCTION
     complex<std::common_type_t<RealType1, RealType2>>
     operator/(const complex<RealType1>& x,
-          const complex<RealType2>& y) noexcept(noexcept(RealType1{} /
-                                                         RealType2{})) {
+              const complex<RealType2>& y) noexcept(noexcept(RealType1{} /
+                                                             RealType2{})) {
   // Scale (by the "1-norm" of y) to avoid unwarranted overflow.
   // If the real part is +/-Inf and the imaginary part is -/+Inf,
   // this won't change the result.
@@ -1128,8 +1136,8 @@ template <class RealType1, class RealType2,
 KOKKOS_DEPRECATED KOKKOS_FUNCTION
     complex<std::common_type_t<RealType1, RealType2>>
     operator/(const RealType1& x,
-          const complex<RealType2>& y) noexcept(noexcept(RealType1{} /
-                                                         RealType2{})) {
+              const complex<RealType2>& y) noexcept(noexcept(RealType1{} /
+                                                             RealType2{})) {
   return complex<std::common_type_t<RealType1, RealType2>>(x) / y;
 }
 #endif  // KOKKOS_ENABLE_DEPRECATED_CODE_5
