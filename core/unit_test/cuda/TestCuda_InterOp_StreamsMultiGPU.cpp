@@ -109,7 +109,7 @@ TEST(TEST_CATEGORY, create_instance_per_device) {
   auto const &visible = Kokkos::Impl::get_visible_devices();
   ASSERT_EQ(static_cast<int>(execs.size()), Kokkos::num_devices());
   for (std::size_t i = 0; i < execs.size(); i++) {
-    // Check that device order matches KOKKKOS+VISIBLE_DEVICES
+    // Check that device order matches KOKKOS_VISIBLE_DEVICES
     ASSERT_EQ(execs[i].cuda_device(), visible[i]);
     // Check that streams are new
     ASSERT_NE(execs[i].cuda_stream(), Kokkos::Cuda{}.cuda_stream());
