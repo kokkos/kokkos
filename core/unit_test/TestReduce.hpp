@@ -775,6 +775,8 @@ TEST(TEST_CATEGORY, reduction_with_large_iteration_count) {
 
 // Value types larger than 16 bytes take a different reduction path on Cuda,
 // which needs to support blocks smaller than a warp.
+// FIXME_OPENACC: OpenACC does not support these custom reduction types
+#ifndef KOKKOS_ENABLE_OPENACC
 template <int N>
 struct LargeReductionValue {
   double data[N];
@@ -825,6 +827,7 @@ TEST(TEST_CATEGORY, reduction_large_value_type_with_small_launch_bounds) {
     test_large_value_reduction_with_launch_bounds<6, 16>(n);
   }
 }
+#endif
 
 /* Test that searching the Max of a View containing only -inf returns -inf and
    the Min of a View containing only +inf returns +inf. */
