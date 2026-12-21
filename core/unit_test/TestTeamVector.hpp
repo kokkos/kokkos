@@ -1205,8 +1205,8 @@ TEST(TEST_CATEGORY, thread_vector_scan_return_value) {
       TEST_EXECSPACE, Kokkos::Max<T, TEST_EXECSPACE>>();
 }
 
-// ThreadVectorRange operations and single(PerThread) under each
-// StaticVectorLength, with the run-time vector length as a baseline.
+// Vector and team-level operations under each StaticVectorLength, with the
+// run-time vector length as a baseline.
 namespace {
 
 using runtime_policy = Kokkos::TeamPolicy<TEST_EXECSPACE>;
@@ -1319,8 +1319,9 @@ constexpr const char *vector_operation_check_names[] = {
 static_assert(std::size(vector_operation_check_names) ==
               static_cast<std::size_t>(VectorOperationCheck::count));
 
-/// Every vector operation of a team thread not covered by run_reducers, over
-/// [begin, end). Each lane checks every result it receives.
+/// single(PerThread), and the ThreadVectorRange, TeamVectorRange and
+/// TeamThreadRange operations not covered by run_reducers, over [begin, end).
+/// Each lane checks every result it receives.
 template <class Policy>
 void run_vector_operations(int begin, int end) {
   using member_t = typename Policy::member_type;
@@ -1415,8 +1416,7 @@ void run_vector_operations(int begin, int end) {
 }
 }  // namespace
 
-/// ThreadVectorRange parallel_for, single(PerThread), complex parallel_reduce
-/// and parallel_scan, and team-level reductions under each StaticVectorLength.
+/// The operations of run_vector_operations under each StaticVectorLength.
 TEST(TEST_CATEGORY, thread_vector_static_vector_length) {
   for_each_range<runtime_policy>(run_vector_operations<runtime_policy>);
   for_each_range<static_policy<1>>(run_vector_operations<static_policy<1>>);
