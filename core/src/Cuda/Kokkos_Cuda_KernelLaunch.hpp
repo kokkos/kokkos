@@ -265,6 +265,12 @@ inline void configure_max_dynamic_shmem(const CudaInternal* cuda_instance,
   cached_max = shmem;
 }
 
+inline int get_current_cuda_device() {
+  int current_device;
+  KOKKOS_IMPL_CUDA_SAFE_CALL(cudaGetDevice(&current_device));
+  return current_device;
+}
+
 // </editor-fold> end Some helper functions for launch code readability }}}1
 //==============================================================================
 
@@ -534,8 +540,9 @@ struct CudaParallelLaunchKernelInvoker<DriverType, LaunchBounds,
     KOKKOS_IMPL_CUDA_SAFE_CALL((cuda_instance->cuda_memcpy_async_wrapper(
         driver_ptr, &driver, sizeof(DriverType), cudaMemcpyDefault)));
 
-    // Set cuda device before launching kernel
-    cuda_instance->set_cuda_device();
+    // Relies on device being set by previous wrapper call.
+    KOKKOS_ASSERT(get_current_cuda_device() == cuda_instance->m_cudaDev);
+
     Impl::configure_max_dynamic_shmem<DriverType, LaunchBounds>(
         cuda_instance, base_t::get_kernel_func(), shmem);
 
@@ -673,8 +680,9 @@ struct CudaParallelLaunchKernelInvoker<DriverType, LaunchBounds,
             kokkos_impl_cuda_constant_memory_buffer, staging,
             sizeof(DriverType), 0, cudaMemcpyHostToDevice)));
 
-    // Set cuda device before launching kernel
-    cuda_instance->set_cuda_device();
+    // Relies on device being set by previous wrapper call.
+    KOKKOS_ASSERT(get_current_cuda_device() == cuda_instance->m_cudaDev);
+
     Impl::configure_max_dynamic_shmem<DriverType, LaunchBounds>(
         cuda_instance, base_t::get_kernel_func(), shmem);
 

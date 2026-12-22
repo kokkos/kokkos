@@ -1,4 +1,4 @@
-# Kokkos Copilot Instructions
+# Kokkos Instructions for Coding Agents
 
 ## What is Kokkos?
 C++ performance portability library for HPC with parallel execution abstractions. Supports CUDA, HIP, SYCL, OpenMP, Threads, Serial backends. ~12MB codebase, C++20 minimum, CMake 3.22+. **Primary branch: `develop`** (not main).
@@ -45,6 +45,11 @@ ctest --test-dir builddir --timeout 2000 --output-on-failure
 cmake -DCMAKE_CXX_CLANG_TIDY="clang-tidy;-warnings-as-errors=*" ..
 ```
 Checks: bugprone-*, modernize-use-nullptr/using, kokkos-* (config: `.clang-tidy`)
+
+
+### AI-Assisted Commits
+
+For commits containing significant AI-generated or AI-modified code, add an Assisted-By: <tool>:<model> trailer. Do not add or alter Signed-off-by; it must come from the human contributor. See the [contribution guide](https://kokkos.org/kokkos-core-wiki/contributing.html).
 
 ### Naming Style Guidelines for Kokkos Development
 

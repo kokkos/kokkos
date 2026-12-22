@@ -53,7 +53,8 @@ bool error_range_policy_config() {
   return (blockDim.x != 1 || blockDim.z != 1 || gridDim.y != 1 ||
           gridDim.z != 1);
 #endif
-#if defined(__SYCL_DEVICE_ONLY__)
+#if defined(__SYCL_DEVICE_ONLY__) && \
+    defined(SYCL_EXT_ONEAPI_FREE_FUNCTION_QUERIES)
 #if defined(KOKKOS_COMPILER_INTEL_LLVM) && \
     KOKKOS_COMPILER_INTEL_LLVM >= 20250000
   auto nd_item = sycl::ext::oneapi::this_work_item::get_nd_item<2>();
@@ -116,7 +117,8 @@ bool error_team_policy_config() {
   return (blockDim.x != vector_length || blockDim.y != team_size ||
           blockDim.z != 1 || gridDim.y != 1 || gridDim.z != 1);
 #endif
-#if defined(__SYCL_DEVICE_ONLY__)
+#if defined(__SYCL_DEVICE_ONLY__) && \
+    defined(SYCL_EXT_ONEAPI_FREE_FUNCTION_QUERIES)
 #if defined(KOKKOS_COMPILER_INTEL_LLVM) && \
     KOKKOS_COMPILER_INTEL_LLVM >= 20250000
   auto nd_item = sycl::ext::oneapi::this_work_item::get_nd_item<2>();
@@ -173,6 +175,12 @@ TEST(defaultdevicetype, kernel_shape_check) {
 #if !(defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP) || \
       defined(KOKKOS_ENABLE_SYCL))
   GTEST_SKIP() << "KernelConfig test is only meaningful for CUDA, HIP and SYCL";
+  KOKKOS_IMPL_UNREACHABLE();
+#endif
+#if defined(KOKKOS_ENABLE_SYCL) && \
+    !defined(SYCL_EXT_ONEAPI_FREE_FUNCTION_QUERIES)
+  GTEST_SKIP() << "KernelConfig test requires the oneAPI free function query "
+                  "extension with SYCL";
   KOKKOS_IMPL_UNREACHABLE();
 #endif
 
