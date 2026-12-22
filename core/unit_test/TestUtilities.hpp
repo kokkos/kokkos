@@ -9,6 +9,7 @@
 import kokkos.core;
 #else
 #include <Kokkos_Core.hpp>
+#include <impl/Kokkos_Utilities.hpp>
 #endif
 
 namespace Test {
