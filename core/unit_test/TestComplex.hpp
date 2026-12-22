@@ -405,8 +405,10 @@ TEST(TEST_CATEGORY, complex_special_funtions) {
 
 template <class ExecSpace, class RealType>
 void testComplexTanLargeArguments() {
+  // At the moderate magnitude, the tolerance of the small component must be a
+  // normal number, since some builds flush subnormals to zero.
   const RealType large    = sizeof(RealType) == sizeof(float) ? 100 : 1000;
-  const RealType moderate = sizeof(RealType) == sizeof(float) ? 40 : 350;
+  const RealType moderate = sizeof(RealType) == sizeof(float) ? 30 : 300;
   const Kokkos::Array<RealType, 3> magnitudes = {
       moderate, large, Kokkos::finite_max_v<RealType>};
   Kokkos::View<Kokkos::complex<RealType> **, ExecSpace> results(
@@ -472,7 +474,8 @@ void testComplexSinCosLargeArguments() {
                                              Kokkos::finite_min_v<RealType>};
   constexpr int n = 2 * magnitudes.size() * angles.size();
   Kokkos::View<Kokkos::complex<RealType> **, ExecSpace> results(
-      "TestComplexSinCosLargeArguments", n, 4);
+      "TestComplexSinCosLargeArguments", n, 5);
+  constexpr int subnormal_angle = 5;  // index in angles
   Kokkos::parallel_for(
       Kokkos::RangePolicy<ExecSpace>(0, n), KOKKOS_LAMBDA(int i) {
         const RealType a = (i % 2 == 0 ? 1 : -1) * magnitudes[i / 14];
@@ -481,6 +484,11 @@ void testComplexSinCosLargeArguments() {
         results(i, 1)    = Kokkos::cos(Kokkos::complex<RealType>(b, a));
         results(i, 2)    = Kokkos::sinh(Kokkos::complex<RealType>(a, b));
         results(i, 3)    = Kokkos::cosh(Kokkos::complex<RealType>(a, b));
+        if (i / 2 % 7 == subnormal_angle) {
+          volatile RealType denorm = b;
+          volatile RealType min    = Kokkos::norm_min_v<RealType>;
+          results(i, 4)            = RealType(denorm == 0 || min / 2 == 0);
+        }
       });
   auto h_results =
       Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), results);
@@ -511,8 +519,11 @@ void testComplexSinCosLargeArguments() {
         {component(c), component(-sign * s)},
         {component(sign * c), component(s)},
         {component(c), component(sign * s)}};
+    const bool flushed = h_results(i, 4).real() != 0;
     for (int j = 0; j < 4; ++j) {
       for (int k = 0; k < 2; ++k) {
+        // Flushing subnormals to zero loses the components scaled by sin(b).
+        if (flushed && (j == 0) == (k == 0)) continue;
         SCOPED_TRACE(::testing::Message()
                      << "function " << j << ", component " << k);
         const RealType ref = k == 0 ? expected[j].real() : expected[j].imag();
