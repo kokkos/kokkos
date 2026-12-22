@@ -12,7 +12,9 @@ static_assert(false,
 #include <Kokkos_Macros.hpp>
 #include <desul/atomics.hpp>
 
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
 #include <impl/Kokkos_Volatile_Load.hpp>
+#endif
 
 #include <type_traits>
 
