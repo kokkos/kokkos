@@ -1046,9 +1046,9 @@ constexpr bool test_complex_conj() {
 static_assert(test_complex_conj());
 
 constexpr bool test_complex_noexcept_operators() {
-  Kokkos::complex<double> z{};
-  std::complex<double> sz{};
-  double d{};
+  [[maybe_unused]] Kokkos::complex<double> z{};
+  [[maybe_unused]] std::complex<double> sz{};
+  [[maybe_unused]] double d{};
 
   static_assert(noexcept(z + z));
   static_assert(noexcept(z + d));
