@@ -7,23 +7,20 @@
 
 namespace {
 
-std::array<TEST_EXECSPACE, 2> get_execution_spaces() {
-  auto execs =
-      Kokkos::Experimental::create_instance_per_device<TEST_EXECSPACE>();
-  return {execs.front(), execs.back()};
-}
-
 struct TEST_CATEGORY_FIXTURE(multi_gpu) : public ::testing::Test {
+  std::array<TEST_EXECSPACE, 2> execs;
+
   void SetUp() override {
-    if (Kokkos::num_devices() < 2)
+    auto all =
+        Kokkos::Experimental::create_instance_per_device<TEST_EXECSPACE>();
+    if (all.size() < 2)
       GTEST_SKIP() << "Skipping Cuda multi-gpu testing since current machine "
                       "only contains a single GPU.\n";
+    execs = {all.front(), all.back()};
   }
 };
 
 TEST_F(TEST_CATEGORY_FIXTURE(multi_gpu), managed_views) {
-  std::array<TEST_EXECSPACE, 2> execs = get_execution_spaces();
-
   Kokkos::View<int *, TEST_EXECSPACE> view0(Kokkos::view_alloc("v0", execs[0]),
                                             100);
   Kokkos::View<int *, TEST_EXECSPACE> view(Kokkos::view_alloc("v", execs[1]),
@@ -33,8 +30,6 @@ TEST_F(TEST_CATEGORY_FIXTURE(multi_gpu), managed_views) {
 }
 
 TEST_F(TEST_CATEGORY_FIXTURE(multi_gpu), unmanaged_views) {
-  std::array<TEST_EXECSPACE, 2> execs = get_execution_spaces();
-
   KOKKOS_IMPL_CUDA_SAFE_CALL(cudaSetDevice(execs[0].cuda_device()));
   int *p0;
   void *p0_void_ptr = nullptr;
@@ -55,8 +50,6 @@ TEST_F(TEST_CATEGORY_FIXTURE(multi_gpu), unmanaged_views) {
 }
 
 TEST_F(TEST_CATEGORY_FIXTURE(multi_gpu), scratch_space) {
-  std::array<TEST_EXECSPACE, 2> execs = get_execution_spaces();
-
   test_scratch(execs[0], execs[1]);
 }
 
@@ -65,9 +58,8 @@ TEST_F(TEST_CATEGORY_FIXTURE(multi_gpu), stream_sync_semantics_raw_cuda) {
   // assumptions made in Kokkos for multi gpu support, namely, that any stream
   // (no matter which device it is created on) can be synced from any device.
 
-  auto execs = get_execution_spaces();
   std::array<cudaStream_t, 2> streams{execs[0].cuda_stream(),
-                                      execs[1].cuda_steam()};
+                                      execs[1].cuda_stream()};
   std::array<int, 2> devices{execs[0].cuda_device(), execs[1].cuda_device()};
 
   // Allocate data.
