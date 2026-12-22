@@ -10,6 +10,7 @@ TEST(TEST_CATEGORY, mdrange_3d) {
   TestMDRange_3D<TEST_EXECSPACE>::test_for3(100, 10, 100);
   TestMDRange_3D<TEST_EXECSPACE>::test_reduce3(1, 10, 100);
   TestMDRange_3D<TEST_EXECSPACE>::test_reduce3(100, 10, 100);
+  TestMDRange_3D<TEST_EXECSPACE>::test_construct_policies();
 }
 
 TEST(TEST_CATEGORY, mdrange_neg_idx) {
