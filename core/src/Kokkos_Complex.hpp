@@ -278,47 +278,63 @@ class
   // These can be hidden friends because they are not specified by the C++
   // standard.
 
+  template <class OtherRealType,
+            std::enable_if_t<std::is_same_v<OtherRealType, RealType>, int> = 0>
   friend constexpr complex operator+(
-      const complex& lhs, const std::complex<RealType>& rhs) noexcept {
+      const complex& lhs, const std::complex<OtherRealType>& rhs) noexcept {
     return complex(lhs.real() + rhs.real(), lhs.imag() + rhs.imag());
   }
 
-  friend constexpr complex operator+(const std::complex<RealType>& lhs,
+  template <class OtherRealType,
+            std::enable_if_t<std::is_same_v<OtherRealType, RealType>, int> = 0>
+  friend constexpr complex operator+(const std::complex<OtherRealType>& lhs,
                                      const complex& rhs) noexcept {
     return complex(lhs.real() + rhs.real(), lhs.imag() + rhs.imag());
   }
 
+  template <class OtherRealType,
+            std::enable_if_t<std::is_same_v<OtherRealType, RealType>, int> = 0>
   friend constexpr complex operator-(
-      const complex& lhs, const std::complex<RealType>& rhs) noexcept {
+      const complex& lhs, const std::complex<OtherRealType>& rhs) noexcept {
     return complex(lhs.real() - rhs.real(), lhs.imag() - rhs.imag());
   }
 
-  friend constexpr complex operator-(const std::complex<RealType>& lhs,
+  template <class OtherRealType,
+            std::enable_if_t<std::is_same_v<OtherRealType, RealType>, int> = 0>
+  friend constexpr complex operator-(const std::complex<OtherRealType>& lhs,
                                      const complex& rhs) noexcept {
     return complex(lhs.real() - rhs.real(), lhs.imag() - rhs.imag());
   }
 
+  template <class OtherRealType,
+            std::enable_if_t<std::is_same_v<OtherRealType, RealType>, int> = 0>
   friend constexpr complex operator*(
-      const complex& lhs, const std::complex<RealType>& rhs) noexcept {
+      const complex& lhs, const std::complex<OtherRealType>& rhs) noexcept {
     return complex(lhs.real() * rhs.real() - lhs.imag() * rhs.imag(),
                    lhs.real() * rhs.imag() + lhs.imag() * rhs.real());
   }
 
-  friend constexpr complex operator*(const std::complex<RealType>& lhs,
+  template <class OtherRealType,
+            std::enable_if_t<std::is_same_v<OtherRealType, RealType>, int> = 0>
+  friend constexpr complex operator*(const std::complex<OtherRealType>& lhs,
                                      const complex& rhs) noexcept {
     return complex(lhs.real() * rhs.real() - lhs.imag() * rhs.imag(),
                    lhs.real() * rhs.imag() + lhs.imag() * rhs.real());
   }
 
+  template <class OtherRealType,
+            std::enable_if_t<std::is_same_v<OtherRealType, RealType>, int> = 0>
   friend constexpr complex operator/(
       const complex& lhs,
-      const std::complex<RealType>& rhs) noexcept(noexcept(RealType{} /
-                                                           RealType{})) {
+      const std::complex<OtherRealType>& rhs) noexcept(noexcept(RealType{} /
+                                                                RealType{})) {
     return lhs / complex(rhs.real(), rhs.imag());
   }
 
+  template <class OtherRealType,
+            std::enable_if_t<std::is_same_v<OtherRealType, RealType>, int> = 0>
   friend constexpr complex operator/(
-      const std::complex<RealType>& lhs,
+      const std::complex<OtherRealType>& lhs,
       const complex& rhs) noexcept(noexcept(RealType{} / RealType{})) {
     return complex(lhs.real(), lhs.imag()) / rhs;
   }
@@ -614,6 +630,32 @@ KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>> operator+(
                                                            x.imag() + y.imag());
 }
 
+//! Binary + operator for std::complex complex.
+template <
+    class RealType1, class RealType2,
+    class = std::enable_if_t<Impl::is_noncv_floating_point_v<
+                                 std::common_type_t<RealType1, RealType2>> &&
+                             !std::is_same_v<RealType1, RealType2>>>
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
+complex<std::common_type_t<RealType1, RealType2>> operator+(
+    const std::complex<RealType1>& x, const complex<RealType2>& y) {
+  return complex<std::common_type_t<RealType1, RealType2>>(x.real() + y.real(),
+                                                           x.imag() + y.imag());
+}
+
+//! Binary + operator for complex std::complex.
+template <
+    class RealType1, class RealType2,
+    class = std::enable_if_t<Impl::is_noncv_floating_point_v<
+                                 std::common_type_t<RealType1, RealType2>> &&
+                             !std::is_same_v<RealType1, RealType2>>>
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
+complex<std::common_type_t<RealType1, RealType2>> operator+(
+    const complex<RealType1>& x, const std::complex<RealType2>& y) {
+  return complex<std::common_type_t<RealType1, RealType2>>(x.real() + y.real(),
+                                                           x.imag() + y.imag());
+}
+
 //! Binary + operator for complex scalar.
 template <class RealType1, class RealType2,
           class = std::enable_if_t<Impl::is_noncv_floating_point_v<
@@ -675,6 +717,32 @@ template <class RealType1, class RealType2,
 KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
 KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>> operator-(
     const complex<RealType1>& x, const complex<RealType2>& y) noexcept {
+  return complex<std::common_type_t<RealType1, RealType2>>(x.real() - y.real(),
+                                                           x.imag() - y.imag());
+}
+
+//! Binary - operator for std::complex complex.
+template <
+    class RealType1, class RealType2,
+    class = std::enable_if_t<Impl::is_noncv_floating_point_v<
+                                 std::common_type_t<RealType1, RealType2>> &&
+                             !std::is_same_v<RealType1, RealType2>>>
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
+complex<std::common_type_t<RealType1, RealType2>> operator-(
+    const std::complex<RealType1>& x, const complex<RealType2>& y) {
+  return complex<std::common_type_t<RealType1, RealType2>>(x.real() - y.real(),
+                                                           x.imag() - y.imag());
+}
+
+//! Binary - operator for complex std::complex.
+template <
+    class RealType1, class RealType2,
+    class = std::enable_if_t<Impl::is_noncv_floating_point_v<
+                                 std::common_type_t<RealType1, RealType2>> &&
+                             !std::is_same_v<RealType1, RealType2>>>
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
+complex<std::common_type_t<RealType1, RealType2>> operator-(
+    const complex<RealType1>& x, const std::complex<RealType2>& y) {
   return complex<std::common_type_t<RealType1, RealType2>>(x.real() - y.real(),
                                                            x.imag() - y.imag());
 }
@@ -753,12 +821,32 @@ KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>> operator*(
 /// This function cannot be called in a CUDA device function, because
 /// std::complex's methods and nonmember functions are not marked as
 /// CUDA device functions.
-template <class RealType1, class RealType2,
-          class = std::enable_if_t<Impl::is_noncv_floating_point_v<
-              std::common_type_t<RealType1, RealType2>>>>
+template <
+    class RealType1, class RealType2,
+    class = std::enable_if_t<Impl::is_noncv_floating_point_v<
+                                 std::common_type_t<RealType1, RealType2>> &&
+                             !std::is_same_v<RealType1, RealType2>>>
 KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
 complex<std::common_type_t<RealType1, RealType2>> operator*(
     const std::complex<RealType1>& x, const complex<RealType2>& y) {
+  return complex<std::common_type_t<RealType1, RealType2>>(
+      x.real() * y.real() - x.imag() * y.imag(),
+      x.real() * y.imag() + x.imag() * y.real());
+}
+
+/// \brief Binary * operator for complex and std::complex.
+///
+/// This function cannot be called in a CUDA device function, because
+/// std::complex's methods and nonmember functions are not marked as
+/// CUDA device functions.
+template <
+    class RealType1, class RealType2,
+    class = std::enable_if_t<Impl::is_noncv_floating_point_v<
+                                 std::common_type_t<RealType1, RealType2>> &&
+                             !std::is_same_v<RealType1, RealType2>>>
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
+complex<std::common_type_t<RealType1, RealType2>> operator*(
+    const complex<RealType1>& x, const std::complex<RealType2>& y) {
   return complex<std::common_type_t<RealType1, RealType2>>(
       x.real() * y.real() - x.imag() * y.imag(),
       x.real() * y.imag() + x.imag() * y.real());
@@ -1120,6 +1208,37 @@ KOKKOS_FUNCTION complex<std::common_type_t<RealType1, RealType2>> operator/(
     const RealType2& y) noexcept(noexcept(RealType1{} / RealType2{})) {
   return complex<std::common_type_t<RealType1, RealType2>>(real(x) / y,
                                                            imag(x) / y);
+}
+
+//! Binary operator / for std::complex and complex
+template <
+    class RealType1, class RealType2,
+    class = std::enable_if_t<Impl::is_noncv_floating_point_v<
+                                 std::common_type_t<RealType1, RealType2>> &&
+                             !std::is_same_v<RealType1, RealType2>>>
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
+complex<std::common_type_t<RealType1, RealType2>> operator/(
+    const std::complex<RealType1>& x,
+    const complex<RealType2>& y) noexcept(noexcept(RealType1{} / RealType2{})) {
+  using common_real_type = std::common_type_t<RealType1, RealType2>;
+  return complex<common_real_type>(x.real(), x.imag()) /
+         complex<common_real_type>(y);
+}
+
+//! Binary operator / for complex and std::complex
+template <
+    class RealType1, class RealType2,
+    class = std::enable_if_t<Impl::is_noncv_floating_point_v<
+                                 std::common_type_t<RealType1, RealType2>> &&
+                             !std::is_same_v<RealType1, RealType2>>>
+KOKKOS_DEPRECATED_WITH_COMMENT("Use same-type operands.")
+complex<std::common_type_t<RealType1, RealType2>> operator/(
+    const complex<RealType1>& x,
+    const std::complex<RealType2>& y) noexcept(noexcept(RealType1{} /
+                                                        RealType2{})) {
+  using common_real_type = std::common_type_t<RealType1, RealType2>;
+  return complex<common_real_type>(x) /
+         complex<common_real_type>(y.real(), y.imag());
 }
 
 //! Binary operator / for complex.
