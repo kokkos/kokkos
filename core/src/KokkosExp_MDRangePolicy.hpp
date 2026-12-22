@@ -172,7 +172,7 @@ auto TileSizeRecommended<ExecutionSpace>::get(Policy const& policy) {
       policy.upper()[inner_rank] - policy.lower()[inner_rank];
 
   // index_type may not be enough to fit policy.max_total_tile_size()
-  auto max_total_tile_size  = static_cast<index_type>(std::clamp<std::size_t>(
+  auto max_total_tile_size  = static_cast<index_type>(std::clamp<std::uint64_t>(
       policy.max_total_tile_size(), 1, std::numeric_limits<index_type>::max()));
   index_type prod_tile_size = 1;
   index_type default_tile_size = 2;
@@ -444,7 +444,7 @@ class MDRangePolicy<P, Properties...>
   void check_bounds_and_flat_extent(int inner_rank, int outer_bound,
                                     int iter_step) const {
     // widest possible unsigned integer type
-    using flat_extent_type = std::size_t;
+    using flat_extent_type = std::uint64_t;
 
     flat_extent_type total_flat_extent = 1;
 
