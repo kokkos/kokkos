@@ -413,19 +413,22 @@ KOKKOS_FUNCTION constexpr const RealType&& get(
 //! Binary == operator for complex complex.
 //      Returns: complex(lhs).real() == complex(rhs).real() &&
 //      complex(lhs).imag() == complex(rhs).imag()
-template <class T>
+template <class T,
+          std::enable_if_t<Impl::is_noncv_floating_point_v<T>, int> = 0>
 KOKKOS_FUNCTION constexpr bool operator==(const complex<T>& lhs,
                                           const complex<T>& rhs) noexcept {
   return lhs.real() == rhs.real() && lhs.imag() == rhs.imag();
 }
 
-template <class T>
+template <class T,
+          std::enable_if_t<Impl::is_noncv_floating_point_v<T>, int> = 0>
 KOKKOS_FUNCTION constexpr bool operator==(const complex<T>& lhs,
                                           const T& rhs) noexcept {
   return lhs.real() == rhs && lhs.imag() == T();
 }
 
-template <class T>
+template <class T,
+          std::enable_if_t<Impl::is_noncv_floating_point_v<T>, int> = 0>
 KOKKOS_FUNCTION constexpr bool operator==(const T& lhs,
                                           const complex<T>& rhs) noexcept {
   return lhs == rhs.real() && T() == rhs.imag();
@@ -493,19 +496,22 @@ KOKKOS_FUNCTION bool operator==(RealType1 const& x,
 
 //! Binary != operator for complex complex.
 //      Returns: !(lhs == rhs)
-template <class T>
+template <class T,
+          std::enable_if_t<Impl::is_noncv_floating_point_v<T>, int> = 0>
 KOKKOS_FUNCTION constexpr bool operator!=(const complex<T>& lhs,
                                           const complex<T>& rhs) noexcept {
   return !(lhs == rhs);
 }
 
-template <class T>
+template <class T,
+          std::enable_if_t<Impl::is_noncv_floating_point_v<T>, int> = 0>
 KOKKOS_FUNCTION constexpr bool operator!=(const complex<T>& lhs,
                                           const T& rhs) noexcept {
   return !(lhs == rhs);
 }
 
-template <class T>
+template <class T,
+          std::enable_if_t<Impl::is_noncv_floating_point_v<T>, int> = 0>
 KOKKOS_FUNCTION constexpr bool operator!=(const T& lhs,
                                           const complex<T>& rhs) noexcept {
   return !(lhs == rhs);
@@ -575,19 +581,22 @@ KOKKOS_FUNCTION bool operator!=(RealType1 const& x,
 //! Binary + operator for complex complex.
 //      Returns: complex<T>(lhs) += rhs
 
-template <class T>
+template <class T,
+          std::enable_if_t<Impl::is_noncv_floating_point_v<T>, int> = 0>
 KOKKOS_FUNCTION constexpr complex<T> operator+(const complex<T>& lhs,
                                                const complex<T>& rhs) noexcept {
   return complex<T>(lhs.real() + rhs.real(), lhs.imag() + rhs.imag());
 }
 
-template <class T>
+template <class T,
+          std::enable_if_t<Impl::is_noncv_floating_point_v<T>, int> = 0>
 KOKKOS_FUNCTION constexpr complex<T> operator+(const complex<T>& lhs,
                                                const T& rhs) noexcept {
   return complex<T>(lhs.real() + rhs, lhs.imag());
 }
 
-template <class T>
+template <class T,
+          std::enable_if_t<Impl::is_noncv_floating_point_v<T>, int> = 0>
 KOKKOS_FUNCTION constexpr complex<T> operator+(const T& lhs,
                                                const complex<T>& rhs) noexcept {
   return complex<T>(lhs + rhs.real(), rhs.imag());
@@ -637,19 +646,22 @@ KOKKOS_FUNCTION constexpr complex<RealType> operator+(
 
 //! Binary - operator for complex.
 //      Returns: complex<T>(lhs) -= rhs
-template <class T>
+template <class T,
+          std::enable_if_t<Impl::is_noncv_floating_point_v<T>, int> = 0>
 KOKKOS_FUNCTION constexpr complex<T> operator-(const complex<T>& lhs,
                                                const complex<T>& rhs) noexcept {
   return complex<T>(lhs.real() - rhs.real(), lhs.imag() - rhs.imag());
 }
 
-template <class T>
+template <class T,
+          std::enable_if_t<Impl::is_noncv_floating_point_v<T>, int> = 0>
 KOKKOS_FUNCTION constexpr complex<T> operator-(const complex<T>& lhs,
                                                const T& rhs) noexcept {
   return complex<T>(lhs.real() - rhs, lhs.imag());
 }
 
-template <class T>
+template <class T,
+          std::enable_if_t<Impl::is_noncv_floating_point_v<T>, int> = 0>
 KOKKOS_FUNCTION constexpr complex<T> operator-(const T& lhs,
                                                const complex<T>& rhs) noexcept {
   return complex<T>(lhs - rhs.real(), -rhs.imag());
@@ -699,20 +711,23 @@ KOKKOS_FUNCTION constexpr complex<RealType> operator-(
 
 //! Binary * operator for complex.
 //      Returns: complex<T>(lhs) *= rhs.
-template <class T>
+template <class T,
+          std::enable_if_t<Impl::is_noncv_floating_point_v<T>, int> = 0>
 KOKKOS_FUNCTION constexpr complex<T> operator*(const complex<T>& lhs,
                                                const complex<T>& rhs) noexcept {
   return complex<T>(lhs.real() * rhs.real() - lhs.imag() * rhs.imag(),
                     lhs.real() * rhs.imag() + lhs.imag() * rhs.real());
 }
 
-template <class T>
+template <class T,
+          std::enable_if_t<Impl::is_noncv_floating_point_v<T>, int> = 0>
 KOKKOS_FUNCTION constexpr complex<T> operator*(const complex<T>& lhs,
                                                const T& rhs) noexcept {
   return complex<T>(lhs.real() * rhs, lhs.imag() * rhs);
 }
 
-template <class T>
+template <class T,
+          std::enable_if_t<Impl::is_noncv_floating_point_v<T>, int> = 0>
 KOKKOS_FUNCTION constexpr complex<T> operator*(const T& lhs,
                                                const complex<T>& rhs) noexcept {
   return complex<T>(lhs * rhs.real(), lhs * rhs.imag());
@@ -1052,7 +1067,8 @@ inline complex<RealType> exp(const std::complex<RealType>& c) {
 //      Returns: complex<T>(lhs) /= rhs
 //
 //  Note: not constexpr until C++23 (because fabs is not constexpr until C++23)
-template <class T>
+template <class T,
+          std::enable_if_t<Impl::is_noncv_floating_point_v<T>, int> = 0>
 KOKKOS_FUNCTION constexpr complex<T> operator/(
     const complex<T>& lhs,
     const complex<T>& rhs) noexcept(noexcept(T{} / T{})) {
@@ -1079,13 +1095,15 @@ KOKKOS_FUNCTION constexpr complex<T> operator/(
   }
 }
 
-template <class T>
+template <class T,
+          std::enable_if_t<Impl::is_noncv_floating_point_v<T>, int> = 0>
 KOKKOS_FUNCTION constexpr complex<T> operator/(
     const complex<T>& lhs, const T& rhs) noexcept(noexcept(T{} / T{})) {
   return complex<T>(real(lhs) / rhs, imag(lhs) / rhs);
 }
 
-template <class T>
+template <class T,
+          std::enable_if_t<Impl::is_noncv_floating_point_v<T>, int> = 0>
 KOKKOS_FUNCTION constexpr complex<T> operator/(
     const T& lhs, const complex<T>& rhs) noexcept(noexcept(T{} / T{})) {
   return complex<T>(lhs) / rhs;
