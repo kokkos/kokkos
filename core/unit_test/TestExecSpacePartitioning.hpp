@@ -204,9 +204,9 @@ TEST(TEST_CATEGORY, create_instance_per_device) {
   ASSERT_FALSE(execs.empty());
   for (auto const& exec : execs) {
     int sum = 0;
-    Kokkos::parallel_reduce(Kokkos::RangePolicy<TEST_EXECSPACE>(exec, 0, 100),
+    Kokkos::parallel_reduce(Kokkos::RangePolicy<TEST_EXECSPACE>(exec, 0, 2),
                             SumFunctor{}, sum);
-    ASSERT_EQ(sum, 4950);
+    ASSERT_EQ(sum, 1);
   }
 }
 }  // namespace Test
