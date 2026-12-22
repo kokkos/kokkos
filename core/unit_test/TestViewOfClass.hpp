@@ -73,6 +73,14 @@ struct NestedViewFunctor {
 
 template <class Space>
 void view_nested_view() {
+#ifdef KOKKOS_ENABLE_NEXTSILICON
+  if (std::is_same_v<Space, Kokkos::Experimental::NextSilicon>) {
+    GTEST_SKIP()
+        << "1.4.0-202: hangs with diagnostic \"Atomic operations from device "
+           "to host are still not supported, this may result in a hang\"";
+  }
+#endif
+
   Kokkos::View<int *, Space> tracking("tracking", 1);
 
   typename Kokkos::View<int *, Space>::host_mirror_type host_tracking =
