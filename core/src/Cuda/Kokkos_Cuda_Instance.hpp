@@ -6,6 +6,7 @@
 
 #include <vector>
 #include <impl/Kokkos_HostSharedPtr.hpp>
+#include <impl/Kokkos_PartitionSpace.hpp>
 #include <impl/Kokkos_Tools.hpp>
 #include <atomic>
 #include <Cuda/Kokkos_Cuda_Error.hpp>
@@ -354,9 +355,6 @@ std::vector<Cuda> impl_partition_space(const Cuda& base_instance,
 
   return instances;
 }
-
-template <class ExecSpace>
-std::vector<ExecSpace> impl_create_instance_per_device();
 
 template <>
 std::vector<Cuda> impl_create_instance_per_device<Cuda>();

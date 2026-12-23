@@ -18,6 +18,7 @@ static_assert(false,
 #include <Kokkos_ScratchSpace.hpp>
 #include <impl/Kokkos_Profiling_Interface.hpp>
 #include <impl/Kokkos_HostSharedPtr.hpp>
+#include <impl/Kokkos_PartitionSpace.hpp>
 #include <impl/Kokkos_InitializationSettings.hpp>
 
 namespace Kokkos {
@@ -137,9 +138,6 @@ std::vector<SYCL> impl_partition_space(const SYCL& base_instance,
 
   return instances;
 }
-
-template <class ExecSpace>
-std::vector<ExecSpace> impl_create_instance_per_device();
 
 template <>
 std::vector<SYCL> impl_create_instance_per_device<SYCL>();
