@@ -667,7 +667,7 @@ KOKKOS_IMPL_EXPORT std::map<int, std::mutex>
 
 namespace Experimental::Impl {
 template <>
-std::vector<Cuda> impl_create_instance_per_device<Cuda>() {
+std::vector<Cuda> create_instance_per_device<Cuda>() {
   // Restore the caller's current device on every exit path
   struct RestoreDevice {
     int device;

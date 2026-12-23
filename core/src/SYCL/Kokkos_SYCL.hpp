@@ -140,7 +140,7 @@ std::vector<SYCL> impl_partition_space(const SYCL& base_instance,
 }
 
 template <>
-std::vector<SYCL> impl_create_instance_per_device<SYCL>();
+std::vector<SYCL> create_instance_per_device<SYCL>();
 }  // namespace Experimental::Impl
 
 namespace Impl {

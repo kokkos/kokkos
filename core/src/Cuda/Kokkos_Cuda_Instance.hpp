@@ -357,7 +357,7 @@ std::vector<Cuda> impl_partition_space(const Cuda& base_instance,
 }
 
 template <>
-std::vector<Cuda> impl_create_instance_per_device<Cuda>();
+std::vector<Cuda> create_instance_per_device<Cuda>();
 
 }  // namespace Experimental::Impl
 

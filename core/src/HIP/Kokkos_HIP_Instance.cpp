@@ -384,7 +384,7 @@ Kokkos::HIP::size_type *hip_internal_scratch_flags(const HIP &instance,
 
 namespace Experimental::Impl {
 template <>
-std::vector<Kokkos::HIP> impl_create_instance_per_device<Kokkos::HIP>() {
+std::vector<Kokkos::HIP> create_instance_per_device<Kokkos::HIP>() {
   // Restore the caller's current device on every exit path
   struct RestoreDevice {
     int device;

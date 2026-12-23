@@ -323,7 +323,7 @@ int g_sycl_space_factory_initialized =
 
 namespace Experimental::Impl {
 template <>
-std::vector<SYCL> impl_create_instance_per_device<SYCL>() {
+std::vector<SYCL> create_instance_per_device<SYCL>() {
   std::vector<sycl::device> sycl_devices = Kokkos::Impl::get_sycl_devices();
   auto const& devices                    = Kokkos::Impl::get_visible_devices();
   std::vector<SYCL> instances;
