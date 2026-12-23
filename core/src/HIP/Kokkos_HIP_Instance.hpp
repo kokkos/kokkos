@@ -359,7 +359,7 @@ template <class ExecSpace>
 std::vector<ExecSpace> impl_create_instance_per_device();
 
 template <>
-std::vector<HIP> impl_create_instance_per_device<HIP>();
+std::vector<Kokkos::HIP> impl_create_instance_per_device<Kokkos::HIP>();
 }  // namespace Experimental::Impl
 }  // namespace Kokkos
 
