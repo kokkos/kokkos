@@ -260,7 +260,12 @@ TEST(TEST_CATEGORY, basic_view_atomic_accessor_complex_double) {
   }
 #endif
 
+// This now can fail at link time with an error on unavailable
+// atomics. Depending on optimization it might also have
+// not compiled this because we assert its unreachable.
+#ifndef KOKKOS_ENABLE_OPENACC
   test_atomic_accessor<Kokkos::complex<double>>();
+#endif
 }
 
 }  // namespace
