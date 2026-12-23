@@ -43,8 +43,8 @@ class OpenACCInternal {
 
 // For each space in partition, assign a new async ID, ignoring weights
 template <class T>
-std::vector<OpenACC> impl_partition_space(const OpenACC& base_instance,
-                                          const std::vector<T>& weights) {
+std::vector<OpenACC> partition_space(const OpenACC& base_instance,
+                                     const std::vector<T>& weights) {
   constexpr int KOKKOS_IMPL_ACC_ASYNC_RANGE_BEGIN  = 64;
   constexpr int KOKKOS_IMPL_ACC_ASYNC_RANGE_LENGTH = 128;
   std::vector<OpenACC> instances;

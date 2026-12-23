@@ -340,8 +340,8 @@ namespace Experimental::Impl {
 // For each space in partition, create new hipStream_t on the same device as
 // base_instance, ignoring weights
 template <class T>
-std::vector<HIP> impl_partition_space(const HIP &base_instance,
-                                      const std::vector<T> &weights) {
+std::vector<HIP> partition_space(const HIP &base_instance,
+                                 const std::vector<T> &weights) {
   std::vector<HIP> instances;
   instances.reserve(weights.size());
   std::generate_n(
