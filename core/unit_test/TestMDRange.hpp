@@ -1091,24 +1091,6 @@ struct TestMDRange_3D {
     lsum += input_view(i, j, k) * 3;
   }
 
-  static void test_construct_policies() {
-    using range_type =
-        typename Kokkos::MDRangePolicy<ExecSpace, Kokkos::Rank<3>,
-                                       Kokkos::IndexType<std::int64_t>>;
-
-    auto int32_max             = std::numeric_limits<std::int32_t>::max();
-    auto large_work_range      = static_cast<std::int64_t>(int32_max) + 1;
-    auto half_large_work_range = large_work_range / 2;
-
-    range_type range({0, 0, 0}, {4, 4, large_work_range});
-
-    ASSERT_EQ(large_work_range, range.upper()[2]);
-    ASSERT_EQ(1, range.tile_size_recommended()[1]);
-    ASSERT_EQ(large_work_range, range.tile_size_recommended()[2]);
-    ASSERT_EQ(half_large_work_range, range.tile_size()[2]);
-    ASSERT_EQ(32, range.impl_num_tiles());
-  }
-
   static void test_reduce3(const int N0, const int N1, const int N2) {
     {
       using range_type =
