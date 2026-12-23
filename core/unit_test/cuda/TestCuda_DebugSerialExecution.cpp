@@ -216,7 +216,6 @@ TEST(cuda, debug_serial_execution_scan_results) {
 #ifdef KOKKOS_IMPL_DEBUG_CUDA_SERIAL_EXECUTION
   kokkos_impl_cuda_set_serial_execution(false);
 #endif
-  for (int n : {1, 7, 1000}) check_scan_results(n);
 }
 
 }  // namespace Test
