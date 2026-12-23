@@ -111,9 +111,9 @@ KOKKOS_FORCEINLINE_FUNCTION bool bitwise_equal(T const* const a_ptr,
 
   enum {
     NUM_8  = sizeof(T),
-    NUM_16 = NUM_8 / 2,
-    NUM_32 = NUM_8 / 4,
-    NUM_64 = NUM_8 / 8
+    NUM_16 = (alignof(T) % 2 == 0) ? (NUM_8 / 2) : 0,
+    NUM_32 = (alignof(T) % 4 == 0) ? (NUM_8 / 4) : 0,
+    NUM_64 = (alignof(T) % 8 == 0) ? (NUM_8 / 8) : 0
   };
 
   union {
@@ -130,16 +130,16 @@ KOKKOS_FORCEINLINE_FUNCTION bool bitwise_equal(T const* const a_ptr,
     result = result && a.ptr64[i] == b.ptr64[i];
   }
 
-  if (NUM_64 * 2 < NUM_32) {
-    result = result && a.ptr32[NUM_64 * 2] == b.ptr32[NUM_64 * 2];
+  for (int i = NUM_64 * 2; i < NUM_32; i++) {
+    result = result && a.ptr32[i] == b.ptr32[i];
   }
 
-  if (NUM_32 * 2 < NUM_16) {
-    result = result && a.ptr16[NUM_32 * 2] == b.ptr16[NUM_32 * 2];
+  for (int i = NUM_32 * 2; i < NUM_16; i++) {
+    result = result && a.ptr16[i] == b.ptr16[i];
   }
 
-  if (NUM_16 * 2 < NUM_8) {
-    result = result && a.ptr8[NUM_16 * 2] == b.ptr8[NUM_16 * 2];
+  for (int i = NUM_16 * 2; i < NUM_8; i++) {
+    result = result && a.ptr8[i] == b.ptr8[i];
   }
 
   return result;
