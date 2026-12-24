@@ -171,10 +171,13 @@ auto TileSizeRecommended<ExecutionSpace>::get(Policy const& policy) {
   auto inner_work_range =
       policy.upper()[inner_rank] - policy.lower()[inner_rank];
 
-  // index_type may not be enough to fit policy.max_total_tile_size()
-  auto max_total_tile_size  = static_cast<index_type>(std::clamp<std::uint64_t>(
+  // FIXME: index_type may not be enough to fit policy.max_total_tile_size().
+  // Once get_tile_size_properties() is based on index_type this clamping
+  // will go away.
+  auto max_total_tile_size = static_cast<index_type>(std::clamp<std::uint64_t>(
       policy.max_total_tile_size(), 1, std::numeric_limits<index_type>::max()));
-  index_type prod_tile_size = 1;
+
+  index_type prod_tile_size    = 1;
   index_type default_tile_size = 2;
   for (int i = inner_rank; i != outer_bound; i += iter_step) {
     index_type rank_tile_size = 1;
@@ -424,7 +427,7 @@ class MDRangePolicy<P, Properties...>
     return m_num_tiles;
   }
 
-  KOKKOS_INLINE_FUNCTION auto impl_prod_tile_dims() const {
+  KOKKOS_INLINE_FUNCTION int impl_prod_tile_dims() const {
     return m_prod_tile_dims;
   }
 
@@ -438,12 +441,13 @@ class MDRangePolicy<P, Properties...>
     return Kokkos::Impl::TileSizeRecommended<execution_space>::get(*this);
   }
 
-  auto max_total_tile_size() const { return m_max_total_tile_size; }
+  int max_total_tile_size() const { return m_max_total_tile_size; }
 
  private:
   void check_bounds_and_flat_extent(int inner_rank, int outer_bound,
                                     int iter_step) const {
-    // widest possible unsigned integer type
+    // 64-bit unsigned: wide enough for any index_type, including on
+    // 32-bit platforms where std::size_t is only 32 bits
     using flat_extent_type = std::uint64_t;
 
     flat_extent_type total_flat_extent = 1;
@@ -503,9 +507,10 @@ class MDRangePolicy<P, Properties...>
     this->m_max_total_tile_size    = properties.max_total_tile_size;
     this->m_max_threads_dimensions = properties.max_threads_dimensions;
 
-    // Note: m_max_total_tile_size and m_prod_tile_dims are int
+    // FIXME: m_max_total_tile_size and m_prod_tile_dims are int
     // because get_tile_size_properties uses int internally.
-    // Thus, a few static_casts are needed.
+    // Thus, a few static_casts are needed. Consider parameterizing
+    // get_tile_size_properties on index_type.
 
     // Effective cap on the product of tile sizes: starts at the device limit,
     // then tightened below by LaunchBounds when applicable
