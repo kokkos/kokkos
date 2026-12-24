@@ -98,9 +98,10 @@ IteratorType search_n_exespace_impl(const std::string& label,
 
   // special case where num elements in [first, last) == count
   if ((std::size_t)num_elements == (std::size_t)count) {
-    using equal_to_value = StdAlgoEqualsValUnaryPredicate<ValueType>;
+    using unary_pred_t =
+        StdAlgoBindSecondArgUnaryPredicate<ValueType, BinaryPredicateType>;
     const auto satisfies =
-        all_of_exespace_impl(label, ex, first, last, equal_to_value(value));
+        all_of_exespace_impl(label, ex, first, last, unary_pred_t(pred, value));
     return (satisfies) ? first : last;
   } else {
     // aliases
@@ -196,9 +197,10 @@ KOKKOS_FUNCTION IteratorType search_n_team_impl(
 
   // special case where num elements in [first, last) == count
   if ((std::size_t)num_elements == (std::size_t)count) {
-    using equal_to_value = StdAlgoEqualsValUnaryPredicate<ValueType>;
+    using unary_pred_t =
+        StdAlgoBindSecondArgUnaryPredicate<ValueType, BinaryPredicateType>;
     const auto satisfies =
-        all_of_team_impl(teamHandle, first, last, equal_to_value(value));
+        all_of_team_impl(teamHandle, first, last, unary_pred_t(pred, value));
     return (satisfies) ? first : last;
   } else {
     // aliases

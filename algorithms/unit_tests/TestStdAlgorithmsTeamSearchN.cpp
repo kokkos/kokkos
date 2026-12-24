@@ -278,6 +278,47 @@ TEST(std_algorithms_search_n_team_test,
   run_all_scenarios<StridedThreeRowsTag, unsigned>(sequencesExist);
 }
 
+template <class ValueType>
+struct GreaterFunctor {
+  KOKKOS_INLINE_FUNCTION
+  bool operator()(const ValueType& lhs, const ValueType& rhs) const {
+    return lhs > rhs;
+  }
+};
+
+// The implementation has a dedicated code path for count == number of elements.
+void test_count_equals_num_cols(int numTeams, int numCols) {
+  Kokkos::View<int**> dataView("dataView", numTeams, numCols);
+  Kokkos::deep_copy(dataView, 15);
+  Kokkos::View<std::ptrdiff_t*> distancesView("distancesView", numTeams);
+
+  using policy_t = Kokkos::TeamPolicy<Kokkos::DefaultExecutionSpace>;
+  Kokkos::parallel_for(
+      policy_t(numTeams, Kokkos::AUTO()),
+      KOKKOS_LAMBDA(const policy_t::member_type& member) {
+        const int row = member.league_rank();
+        auto rowView  = Kokkos::subview(dataView, row, Kokkos::ALL());
+        const auto it =
+            KE::search_n(member, rowView, numCols, 3, GreaterFunctor<int>());
+        const std::ptrdiff_t dist = KE::distance(KE::begin(rowView), it);
+        Kokkos::single(Kokkos::PerTeam(member),
+                       [=]() { distancesView(row) = dist; });
+      });
+
+  auto distancesView_h = create_host_space_copy(distancesView);
+  for (int i = 0; i < numTeams; ++i) {
+    ASSERT_EQ(distancesView_h(i), 0);
+  }
+}
+
+TEST(std_algorithms_search_n_team_test, count_equals_num_cols) {
+  for (int numTeams : teamSizesToTest) {
+    for (int numCols : {1, 13, 101}) {
+      test_count_equals_num_cols(numTeams, numCols);
+    }
+  }
+}
+
 }  // namespace TeamSearchN
 }  // namespace stdalgos
 }  // namespace Test
