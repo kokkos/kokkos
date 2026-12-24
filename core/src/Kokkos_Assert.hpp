@@ -16,7 +16,8 @@
     defined(KOKKOS_ENABLE_DEBUG)
 
 template <typename... Args>
-void abort_with_error(const char *const msg_format, Args... args) {
+KOKKOS_FUNCTION void abort_with_error(const char *const msg_format,
+                                      Args... args) {
   Kokkos::printf(msg_format, args...);
   ::Kokkos::abort(msg_format);
 }

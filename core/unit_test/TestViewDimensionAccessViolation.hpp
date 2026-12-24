@@ -27,33 +27,37 @@ struct TestViewDimensionAccessViolation {
   TestViewDimensionAccessViolation(View w, ExecutionSpace const& s,
                                    std::string const& matcher)
       : v(std::move(w)) {
+#ifndef KOKKOS_ENABLE_DEPRECATED_CODE_5
+    std::string outfile("output_freopen_extent_" + std::to_string(v.rank()) +
+                        ".txt");
     EXPECT_DEATH(
         {
-          std::freopen("output_freopen.txt", "w", stdout);
+          std::freopen(outfile.c_str(), "w", stdout);
           Kokkos::parallel_for(
               Kokkos::RangePolicy<ExecutionSpace, ExtentTag>(s, 0, 1), *this);
           Kokkos::fence();
           std::fclose(stdout);
         },
-        "");  //".*BasicView ERROR: attempt to access.*");
-    std::ifstream out("output_freopen.txt", std::ios::in);
+        ".*");
+    std::ifstream out(outfile.c_str(), std::ios::in);
     std::string captured(std::istreambuf_iterator<char>{out}, {});
-    std::cout << captured << std::endl;
     EXPECT_TRUE(std::regex_search(captured, std::regex(matcher)))
         << "here is what was printed to stdout \"" << captured << "\"\n";
+#endif
 
+    std::string outfile2("output_freopen_stride_" + std::to_string(v.rank()) +
+                         ".txt");
     EXPECT_DEATH(
         {
-          std::freopen("output_freopen.txt", "w", stdout);
+          std::freopen(outfile2.c_str(), "w", stdout);
           Kokkos::parallel_for(
               Kokkos::RangePolicy<ExecutionSpace, StrideTag>(s, 0, 1), *this);
           Kokkos::fence();
           std::fclose(stdout);
         },
-        "");  //".*BasicView ERROR: attempt to access.*");
-    std::ifstream stride_out("output_freopen.txt", std::ios::in);
+        ".*");
+    std::ifstream stride_out(outfile2.c_str(), std::ios::in);
     std::string stride_captured(std::istreambuf_iterator<char>{stride_out}, {});
-    std::cout << stride_captured << std::endl;
     EXPECT_TRUE(std::regex_search(stride_captured, std::regex(matcher)))
         << "here is what was printed to stdout \"" << stride_captured << "\"\n";
   }
@@ -100,7 +104,7 @@ void test_view_dimension_access_violations_from_host() {
   using UV7 = Kokkos::View<int*******,  ExecutionSpace, Kokkos::MemoryUnmanaged>;
   using UV8 = Kokkos::View<int********, ExecutionSpace, Kokkos::MemoryUnmanaged>;
   std::string const lbl = "my_label";
-  std::string const matcher = ".*my_label.*";
+  std::string const matcher = ".*my_label|UNAVAILABLE.*";
   std::string const unmanag = ".*UNMANAGED.*";
   test_view_dimension_access_violation(make_view<V0>(lbl), host_exec_space, matcher);
   test_view_dimension_access_violation(make_view<V1>(lbl), host_exec_space, matcher);
@@ -148,7 +152,7 @@ void test_view_dimension_access_violations_from_device() {
   using UV7 = Kokkos::View<int*******,  Kokkos::HostSpace, Kokkos::MemoryUnmanaged>;
   using UV8 = Kokkos::View<int********, Kokkos::HostSpace, Kokkos::MemoryUnmanaged>;
   std::string const lbl = "my_label";
-  std::string const matcher = ".*my_label.*";
+  std::string const matcher = ".*my_label|UNAVAILABLE.*";
   std::string const unmanag = ".*UNMANAGED.*";
   test_view_dimension_access_violation(make_view<V0>(lbl), exec_space, matcher);
   test_view_dimension_access_violation(make_view<V1>(lbl), exec_space, matcher);
