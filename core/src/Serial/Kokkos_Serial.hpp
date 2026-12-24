@@ -234,8 +234,8 @@ namespace Kokkos::Experimental::Impl {
 // Create new instance of Serial execution space for each partition, ignoring
 // weights
 template <class T>
-std::vector<Serial> impl_partition_space(const Serial&,
-                                         const std::vector<T>& weights) {
+std::vector<Serial> partition_space(const Serial&,
+                                    const std::vector<T>& weights) {
   std::vector<Serial> instances;
   instances.reserve(weights.size());
   std::generate_n(std::back_inserter(instances), weights.size(),
