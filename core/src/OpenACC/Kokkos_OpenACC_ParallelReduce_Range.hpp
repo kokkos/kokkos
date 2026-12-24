@@ -221,6 +221,27 @@ KOKKOS_IMPL_ACC_PRAGMA(parallel num_gangs(1) num_workers(1) vector_length(chunk_
       tSize = tStep;
     }
     reducer.final(&KOKKOS_IMPL_OPENACC_VECTOR_RED_TEMP_ACCESS2(0));
+#if defined(KOKKOS_COMPILER_NVHPC) && KOKKOS_COMPILER_NVHPC <= 230799
+    // Referencing m_result_ptr (possibly a host pointer) inside the
+    // kernel makes NVHPC <= 23.7 implicitly copy its pointee and
+    // segfault.  Work around by keeping it out of the kernel and
+    // copying the result afterwards.  The extra device-device copy
+    // has a cost, so we don't do it with later NVHPC versions.
+    m_result_view() = KOKKOS_IMPL_OPENACC_VECTOR_RED_TEMP_ACCESS2(0);
+  }
+
+  if (m_result_on_device) {
+    // Extra device-device copy, as explained above.
+    Kokkos::Impl::DeepCopy<Kokkos::Experimental::OpenACCSpace,
+                           Kokkos::Experimental::OpenACCSpace,
+                           Kokkos::Experimental::OpenACC>(
+        policy.space(), m_result_ptr, m_result_view.data(), sizeof(ValueType));
+  } else {
+    Kokkos::Impl::DeepCopy<HostSpace, Kokkos::Experimental::OpenACCSpace,
+                           Kokkos::Experimental::OpenACC>(
+        policy.space(), m_result_ptr, m_result_view.data(), sizeof(ValueType));
+  }
+#else
     if (m_result_on_device) {
       *m_result_ptr = KOKKOS_IMPL_OPENACC_VECTOR_RED_TEMP_ACCESS2(0);
     } else {
@@ -233,6 +254,7 @@ KOKKOS_IMPL_ACC_PRAGMA(parallel num_gangs(1) num_workers(1) vector_length(chunk_
                            Kokkos::Experimental::OpenACC>(
         policy.space(), m_result_ptr, m_result_view.data(), sizeof(ValueType));
   }
+#endif
 
   acc_wait(async_arg);
 #pragma acc exit data delete (functor, reducer, gang_red_temp)

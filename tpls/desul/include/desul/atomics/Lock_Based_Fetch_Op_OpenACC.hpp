@@ -19,6 +19,16 @@ SPDX-License-Identifier: (BSD-3-Clause)
 namespace desul {
 namespace Impl {
 
+// `if(acc_on_device(...))` doesn't work like `if constexpr`; you
+// can't put `static_assert(false)` inside it.  One way to trigger a
+// build-time error inside `if(acc_on_device(...))` is to call a
+// declared but undefined function, such as one of the functions
+// below.  Build errors will show up at link time (not at compile
+// time) with the name of the function.
+
+#pragma acc routine seq
+void device_atomic_fetch_oper_is_unsupported_in_OpenACC_backend();
+
 template <class Oper,
           class T,
           class MemoryOrder,
@@ -30,9 +40,9 @@ inline T device_atomic_fetch_oper(const Oper& op,
                                   MemoryOrder /*order*/,
                                   MemoryScope scope) {
   if (acc_on_device(acc_device_not_host)) {
-    printf(
-        "DESUL error in device_atomic_fetch_oper(): Not supported atomic operation in "
-        "the OpenACC backend\n");
+    // FIXME_OPENACC DESUL's OpenACC backend does not currently
+    // support device_atomic_fetch_oper.
+    device_atomic_fetch_oper_is_unsupported_in_OpenACC_backend();
   }
   // Acquire a lock for the address
   while (!lock_address((void*)dest, scope)) {
