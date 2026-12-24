@@ -79,7 +79,8 @@ struct HIPReductionsFunctor<FunctorType, true> {
            i < num_warps; i += warp_size) {
         functor.join(&value, &shared_team_buffer_element[i]);
       }
-      scalar_intra_warp_reduction(functor, value, false, warp_size,
+      scalar_intra_warp_reduction(functor, value, false,
+                                  Kokkos::min(warp_size, num_threads),
                                   *my_global_team_buffer_element);
       __threadfence();
     }
