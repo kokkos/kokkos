@@ -1,0 +1,34 @@
+load("@rattle//bazel:rules.bzl", "rattle_exports", "rattle_join", "rattle_library")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+
+rattle_library(
+    name = "kokkos_bridge",
+    deps = [
+        "//complex_simd:kokkos_complex_simd",
+        "//scan_reduce_prng:kokkos_scan_reduce_prng",
+        "//simd_exp_tanh:kokkos_simd_exp_tanh",
+        "//simd_hypot_log:kokkos_simd_hypot_log",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_exports(
+    name = "exports",
+    crate = ":kokkos_bridge",
+)
+
+cc_binary(
+    name = "image",
+    linkshared = True,
+    linkopts = ["-fuse-ld=bfd"],
+    tags = ["manual"],
+    deps = [":exports"],
+)
+
+rattle_join(
+    name = "libkokkos_rattle.so",
+    crate = ":kokkos_bridge",
+    image = ":image",
+    o3 = True,
+    whole_program = True,
+)

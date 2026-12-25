@@ -1,0 +1,569 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_set_other, at_set_same, take_next, written_next
+from Rattle.kokkos_scan_reduce_prng.crate.needs use
+    exscan_u64_opt-exscan_opt_main-preserved-goal,
+    inscan_u64_opt-inscan_opt_main-preserved-goal,
+    reduce_sum_u64_opt-sum_opt_main-preserved-goal,
+    xorshift64_batch_opt-rng_opt_main-preserved-goal
+from Rattle.kokkos_scan_reduce_prng.specs use
+    U64_MOD, add_u64, sum_nat, sum_u64, xorshift64_init, xorshift64_output, xorshift64_seq,
+    xorshift64_state_after, xorshift64_step_state
+from RattleGenerated.Prelude use
+    List, Some, [], inl, inr, length, refl, take, ℕ, ◌%◌, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use get_elem?, length-set, set, take-length
+from native.Nat use add-mod-mod, mod-add-mod
+from std.List use append-nil, append_assoc
+from std.Path use ap, sym, ◌∙◌
+
+-- Modular addition congruence laws for U64_MOD = 2^64
+
+pub sum_nat-append : (xs ys : List ℕ) → sum_nat (xs ++ ys) ≡ sum_nat xs + sum_nat ys
+sum_nat-append [] _ = omega
+sum_nat-append (x ∷ xs) ys = omega (sum_nat-append xs ys)
+
+pub sum_u64-snoc : (xs : List ℕ) (x : ℕ) → sum_u64 (xs ++ [ x ]) ≡ (sum_u64 xs + x) % U64_MOD
+sum_u64-snoc xs x =
+    let s1 : sum_nat (xs ++ [ x ]) ≡ sum_nat xs + x =
+        sum_nat-append xs [ x ] ∙ omega in
+    ap (λ n. n % U64_MOD) s1 ∙ sym (mod-add-mod (sum_nat xs) U64_MOD x)
+
+pub sum_u64-take-len : (xs : List ℕ) (n : ℕ) → n ≡ length xs → sum_u64 (take n xs) ≡ sum_u64 xs
+sum_u64-take-len xs n eq = ap (λ k. sum_u64 (take k xs)) eq ∙ ap sum_u64 (take-length xs)
+
+pub sum_u64-take-next : (xs : List ℕ) (i x : ℕ)
+    → get_elem? xs i ≡ Some x
+    → sum_u64 (take (i + 1) xs) ≡ (sum_u64 (take i xs) + x) % U64_MOD
+sum_u64-take-next xs i x at_i =
+    ap sum_u64 (take_next xs i at_i) ∙ sum_u64-snoc (take i xs) x
+
+pub sum_u64-take-next2 : (xs : List ℕ) (i x0 x1 : ℕ)
+    → get_elem? xs i ≡ Some x0
+    → get_elem? xs (i + 1) ≡ Some x1
+    → sum_u64 (take (i + 2) xs) ≡ (sum_u64 (take i xs) + x0 + x1) % U64_MOD
+sum_u64-take-next2 xs i x0 x1 at0 at1 =
+    let e : i + 2 ≡ (i + 1) + 1 = omega in
+    let t1 = sum_u64-take-next xs i x0 at0 in
+    let t2 = sum_u64-take-next xs (i + 1) x1 at1 in
+    ap (λ k. sum_u64 (take k xs)) e
+    ∙ t2
+    ∙ ap (λ n. (n + x1) % U64_MOD) t1
+    ∙ mod-add-mod (sum_u64 (take i xs) + x0) U64_MOD x1
+
+pub sum_u64-take-next3 : (xs : List ℕ) (i x0 x1 x2 : ℕ)
+    → get_elem? xs i ≡ Some x0
+    → get_elem? xs (i + 1) ≡ Some x1
+    → get_elem? xs (i + 2) ≡ Some x2
+    → sum_u64 (take (i + 3) xs) ≡ (sum_u64 (take i xs) + x0 + x1 + x2) % U64_MOD
+sum_u64-take-next3 xs i x0 x1 x2 at0 at1 at2 =
+    let e : i + 3 ≡ (i + 2) + 1 = omega in
+    let t2 = sum_u64-take-next2 xs i x0 x1 at0 at1 in
+    let t3 = sum_u64-take-next xs (i + 2) x2 at2 in
+    ap (λ k. sum_u64 (take k xs)) e
+    ∙ t3
+    ∙ ap (λ n. (n + x2) % U64_MOD) t2
+    ∙ mod-add-mod (sum_u64 (take i xs) + x0 + x1) U64_MOD x2
+
+pub sum_u64-take-next4 : (xs : List ℕ) (i x0 x1 x2 x3 : ℕ)
+    → get_elem? xs i ≡ Some x0
+    → get_elem? xs (i + 1) ≡ Some x1
+    → get_elem? xs (i + 2) ≡ Some x2
+    → get_elem? xs (i + 3) ≡ Some x3
+    → sum_u64 (take (i + 4) xs) ≡ (sum_u64 (take i xs) + x0 + x1 + x2 + x3) % U64_MOD
+sum_u64-take-next4 xs i x0 x1 x2 x3 at0 at1 at2 at3 =
+    let e : i + 4 ≡ (i + 3) + 1 = omega in
+    let t3 = sum_u64-take-next3 xs i x0 x1 x2 at0 at1 at2 in
+    let t4 = sum_u64-take-next xs (i + 3) x3 at3 in
+    ap (λ k. sum_u64 (take k xs)) e
+    ∙ t4
+    ∙ ap (λ n. (n + x3) % U64_MOD) t3
+    ∙ mod-add-mod (sum_u64 (take i xs) + x0 + x1 + x2) U64_MOD x3
+
+pub mod_add_pair : (a b c d : ℕ)
+    → ((a + b) % U64_MOD + (c + d) % U64_MOD) % U64_MOD ≡ (a + b + c + d) % U64_MOD
+mod_add_pair a b c d =
+    let assoc : (a + b) + (c + d) ≡ a + b + c + d = omega in
+    mod-add-mod (a + b) U64_MOD ((c + d) % U64_MOD)
+    ∙ add-mod-mod (a + b) (c + d) U64_MOD
+    ∙ ap (λ n. n % U64_MOD) assoc
+
+pub mod_add_left_right : (a b c : ℕ)
+    → (a + (b + c) % U64_MOD) % U64_MOD ≡ (a + b + c) % U64_MOD
+mod_add_left_right a b c =
+    let assoc : a + (b + c) ≡ a + b + c = omega in
+    add-mod-mod a (b + c) U64_MOD ∙ ap (λ n. n % U64_MOD) assoc
+
+pub mod_add_p012 : (acc x0 x1 x2 : ℕ)
+    → (acc + ((x0 + x1) % U64_MOD + x2) % U64_MOD) % U64_MOD
+      ≡ (acc + x0 + x1 + x2) % U64_MOD
+mod_add_p012 acc x0 x1 x2 =
+    let inner : ((x0 + x1) % U64_MOD + x2) % U64_MOD ≡ (x0 + x1 + x2) % U64_MOD =
+        mod-add-mod (x0 + x1) U64_MOD x2 in
+    let assoc : acc + (x0 + x1 + x2) ≡ acc + x0 + x1 + x2 = omega in
+    ap (λ n. (acc + n) % U64_MOD) inner
+    ∙ add-mod-mod acc (x0 + x1 + x2) U64_MOD
+    ∙ ap (λ n. n % U64_MOD) assoc
+
+pub mod_add_block4 : (acc x0 x1 x2 x3 : ℕ)
+    → (acc + ((x0 + x1) % U64_MOD + (x2 + x3) % U64_MOD) % U64_MOD) % U64_MOD
+      ≡ (acc + x0 + x1 + x2 + x3) % U64_MOD
+mod_add_block4 acc x0 x1 x2 x3 =
+    let assoc : acc + (x0 + x1 + x2 + x3) ≡ acc + x0 + x1 + x2 + x3 = omega in
+    ap (λ n. (acc + n) % U64_MOD) (mod_add_pair x0 x1 x2 x3)
+    ∙ add-mod-mod acc (x0 + x1 + x2 + x3) U64_MOD
+    ∙ ap (λ n. n % U64_MOD) assoc
+
+pub mod_add4_step : (s0 s1 s2 s3 x0 x1 x2 x3 : ℕ)
+    → ((s0 + x0) % U64_MOD + (s1 + x1) % U64_MOD
+       + (s2 + x2) % U64_MOD + (s3 + x3) % U64_MOD) % U64_MOD
+      ≡ ((s0 + s1 + s2 + s3) % U64_MOD + x0 + x1 + x2 + x3) % U64_MOD
+mod_add4_step s0 s1 s2 s3 x0 x1 x2 x3 =
+    let a = s0 + x0 in
+    let b = s1 + x1 in
+    let c = s2 + x2 in
+    let d = s3 + x3 in
+    let p1 : ((a % U64_MOD + b % U64_MOD) + c % U64_MOD + d % U64_MOD) % U64_MOD
+           ≡ ((a % U64_MOD + b % U64_MOD) + c % U64_MOD + d) % U64_MOD =
+        add-mod-mod (a % U64_MOD + b % U64_MOD + c % U64_MOD) d U64_MOD in
+    let p2 : ((a % U64_MOD + b % U64_MOD + c % U64_MOD) + d) % U64_MOD
+           ≡ (a % U64_MOD + b % U64_MOD + c + d) % U64_MOD =
+        sym (mod-add-mod (a % U64_MOD + b % U64_MOD + c % U64_MOD) U64_MOD d)
+        ∙ ap (λ n. (n + d) % U64_MOD) (add-mod-mod (a % U64_MOD + b % U64_MOD) c U64_MOD)
+        ∙ mod-add-mod (a % U64_MOD + b % U64_MOD + c) U64_MOD d in
+    let p3 : (a % U64_MOD + b % U64_MOD + c + d) % U64_MOD
+           ≡ (a + b + c + d) % U64_MOD =
+        let assoc_l : a % U64_MOD + b % U64_MOD + c + d ≡ (a % U64_MOD + b % U64_MOD) + (c + d) = omega in
+        let assoc_r : (a + b) + (c + d) ≡ a + b + c + d = omega in
+        ap (λ n. n % U64_MOD) assoc_l
+        ∙ sym (mod-add-mod (a % U64_MOD + b % U64_MOD) U64_MOD (c + d))
+        ∙ ap (λ n. (n + (c + d)) % U64_MOD)
+             (mod-add-mod a U64_MOD (b % U64_MOD) ∙ add-mod-mod a b U64_MOD)
+        ∙ mod-add-mod (a + b) U64_MOD (c + d)
+        ∙ ap (λ n. n % U64_MOD) assoc_r in
+    let p4 : (a + b + c + d) % U64_MOD
+           ≡ ((s0 + s1 + s2 + s3) % U64_MOD + x0 + x1 + x2 + x3) % U64_MOD =
+        let perm1 : a + b + c + d ≡ (s0 + s1 + s2 + s3) + (x0 + x1 + x2 + x3) = omega in
+        let perm2 : (s0 + s1 + s2 + s3) % U64_MOD + (x0 + x1 + x2 + x3)
+                  ≡ (s0 + s1 + s2 + s3) % U64_MOD + x0 + x1 + x2 + x3 = omega in
+        ap (λ n. n % U64_MOD) perm1
+        ∙ sym (mod-add-mod (s0 + s1 + s2 + s3) U64_MOD (x0 + x1 + x2 + x3))
+        ∙ ap (λ n. n % U64_MOD) perm2 in
+    p1 ∙ p2 ∙ p3 ∙ p4
+
+-- 4-write slice update helpers
+
+pub length-set4 : {A : Type 0} (xs : List A) (i : ℕ) (v0 v1 v2 v3 : A)
+    → length (set (set (set (set xs i v0) (i + 1) v1) (i + 2) v2) (i + 3) v3) ≡ length xs
+length-set4 xs i v0 v1 v2 v3 =
+    let xs1 = set xs i v0 in
+    let xs2 = set xs1 (i + 1) v1 in
+    let xs3 = set xs2 (i + 2) v2 in
+    length-set xs3 (i + 3) v3 ∙ length-set xs2 (i + 2) v2 ∙ length-set xs1 (i + 1) v1 ∙ length-set xs i v0
+
+pub written_next4 : {A : Type 0} (xs : List A) (i : ℕ) (v0 v1 v2 v3 : A)
+    → i + 4 ≤ length xs
+    → take (i + 4) (set (set (set (set xs i v0) (i + 1) v1) (i + 2) v2) (i + 3) v3)
+      ≡ take i xs ++ [ v0 ] ++ [ v1 ] ++ [ v2 ] ++ [ v3 ]
+written_next4 xs i v0 v1 v2 v3 bound =
+    let xs1 = set xs i v0 in
+    let xs2 = set xs1 (i + 1) v1 in
+    let xs3 = set xs2 (i + 2) v2 in
+    let xs4 = set xs3 (i + 3) v3 in
+    let l1 : length xs1 ≡ length xs = length-set xs i v0 in
+    let l2 : length xs2 ≡ length xs = length-set xs1 (i + 1) v1 ∙ l1 in
+    let l3 : length xs3 ≡ length xs = length-set xs2 (i + 2) v2 ∙ l2 in
+    let e1 : take (i + 1) xs1 ≡ take i xs ++ [ v0 ] =
+        written_next xs i v0 omega in
+    let e2 : take (i + 2) xs2 ≡ take (i + 1) xs1 ++ [ v1 ] =
+        let s : i + 2 ≡ (i + 1) + 1 = omega in
+        ap (λ k. take k xs2) s ∙ written_next xs1 (i + 1) v1 (omega only (l1, bound)) in
+    let e3 : take (i + 3) xs3 ≡ take (i + 2) xs2 ++ [ v2 ] =
+        let s : i + 3 ≡ (i + 2) + 1 = omega in
+        ap (λ k. take k xs3) s ∙ written_next xs2 (i + 2) v2 (omega only (l2, bound)) in
+    let e4 : take (i + 4) xs4 ≡ take (i + 3) xs3 ++ [ v3 ] =
+        let s : i + 4 ≡ (i + 3) + 1 = omega in
+        ap (λ k. take k xs4) s ∙ written_next xs3 (i + 3) v3 (omega only (l3, bound)) in
+    e4
+    ∙ ap (λ l. l ++ [ v3 ])
+        (e3 ∙ ap (λ l. l ++ [ v2 ]) (e2 ∙ ap (λ l. l ++ [ v1 ]) e1))
+
+-- XorShift64 sequence append / step lemmas
+
+pub xorshift64_state_after-suc-right : (s n : ℕ)
+    → xorshift64_state_after s (suc n) ≡ xorshift64_step_state (xorshift64_state_after s n)
+xorshift64_state_after-suc-right s zero = refl
+xorshift64_state_after-suc-right s (suc n) =
+    xorshift64_state_after-suc-right (xorshift64_step_state s) n
+
+pub xorshift64_state_after-add1 : (s n : ℕ)
+    → xorshift64_state_after s (n + 1) ≡ xorshift64_step_state (xorshift64_state_after s n)
+xorshift64_state_after-add1 s n =
+    let e : n + 1 ≡ suc n = omega in
+    ap (xorshift64_state_after s) e ∙ xorshift64_state_after-suc-right s n
+
+pub xorshift64_state_after-add4 : (s n : ℕ)
+    → xorshift64_state_after s (n + 4)
+      ≡ xorshift64_step_state (xorshift64_step_state (xorshift64_step_state (xorshift64_step_state (xorshift64_state_after s n))))
+xorshift64_state_after-add4 s n =
+    let e2 : n + 2 ≡ (n + 1) + 1 = omega in
+    let e3 : n + 3 ≡ (n + 2) + 1 = omega in
+    let e4 : n + 4 ≡ (n + 3) + 1 = omega in
+    let s1 = xorshift64_state_after-add1 s n in
+    let s2 = ap (xorshift64_state_after s) e2 ∙ xorshift64_state_after-add1 s (n + 1) ∙ ap xorshift64_step_state s1 in
+    let s3 = ap (xorshift64_state_after s) e3 ∙ xorshift64_state_after-add1 s (n + 2) ∙ ap xorshift64_step_state s2 in
+    ap (xorshift64_state_after s) e4 ∙ xorshift64_state_after-add1 s (n + 3) ∙ ap xorshift64_step_state s3
+
+pub xorshift64_seq-suc-right : (s n : ℕ)
+    → xorshift64_seq s (suc n)
+      ≡ xorshift64_seq s n ++ [ xorshift64_output (xorshift64_step_state (xorshift64_state_after s n)) ]
+xorshift64_seq-suc-right s zero = refl
+xorshift64_seq-suc-right s (suc n) =
+    ap (λ rest. xorshift64_output (xorshift64_step_state s) ∷ rest)
+       (xorshift64_seq-suc-right (xorshift64_step_state s) n)
+
+pub xorshift64_seq-add1 : (s n : ℕ)
+    → xorshift64_seq s (n + 1)
+      ≡ xorshift64_seq s n ++ [ xorshift64_output (xorshift64_step_state (xorshift64_state_after s n)) ]
+xorshift64_seq-add1 s n =
+    let e : n + 1 ≡ suc n = omega in
+    ap (xorshift64_seq s) e ∙ xorshift64_seq-suc-right s n
+
+pub xorshift64_seq-add4 : (s n : ℕ)
+    → xorshift64_seq s (n + 4)
+      ≡ xorshift64_seq s n
+        ++ [ xorshift64_output (xorshift64_step_state (xorshift64_state_after s n)) ]
+        ++ [ xorshift64_output (xorshift64_step_state (xorshift64_step_state (xorshift64_state_after s n))) ]
+        ++ [ xorshift64_output (xorshift64_step_state (xorshift64_step_state (xorshift64_step_state (xorshift64_state_after s n)))) ]
+        ++ [ xorshift64_output (xorshift64_step_state (xorshift64_step_state (xorshift64_step_state (xorshift64_step_state (xorshift64_state_after s n))))) ]
+xorshift64_seq-add4 s n =
+    let st0 = xorshift64_state_after s n in
+    let st1 = xorshift64_step_state st0 in
+    let st2 = xorshift64_step_state st1 in
+    let st3 = xorshift64_step_state st2 in
+    let st4 = xorshift64_step_state st3 in
+    let a1 : xorshift64_state_after s (n + 1) ≡ st1 = xorshift64_state_after-add1 s n in
+    let a2 : xorshift64_state_after s (n + 2) ≡ st2 =
+        ap (xorshift64_state_after s) (let e : n + 2 ≡ (n + 1) + 1 = omega in e)
+        ∙ xorshift64_state_after-add1 s (n + 1) ∙ ap xorshift64_step_state a1 in
+    let a3 : xorshift64_state_after s (n + 3) ≡ st3 =
+        ap (xorshift64_state_after s) (let e : n + 3 ≡ (n + 2) + 1 = omega in e)
+        ∙ xorshift64_state_after-add1 s (n + 2) ∙ ap xorshift64_step_state a2 in
+    let q1 : xorshift64_seq s (n + 1) ≡ xorshift64_seq s n ++ [ xorshift64_output st1 ] =
+        xorshift64_seq-add1 s n in
+    let q2 : xorshift64_seq s (n + 2) ≡ xorshift64_seq s n ++ [ xorshift64_output st1 ] ++ [ xorshift64_output st2 ] =
+        ap (xorshift64_seq s) (let e : n + 2 ≡ (n + 1) + 1 = omega in e)
+        ∙ xorshift64_seq-add1 s (n + 1)
+        ∙ (λ j. q1 j ++ [ xorshift64_output (xorshift64_step_state (a1 j)) ]) in
+    let q3 : xorshift64_seq s (n + 3)
+           ≡ xorshift64_seq s n ++ [ xorshift64_output st1 ] ++ [ xorshift64_output st2 ] ++ [ xorshift64_output st3 ] =
+        ap (xorshift64_seq s) (let e : n + 3 ≡ (n + 2) + 1 = omega in e)
+        ∙ xorshift64_seq-add1 s (n + 2)
+        ∙ (λ j. q2 j ++ [ xorshift64_output (xorshift64_step_state (a2 j)) ]) in
+    ap (xorshift64_seq s) (let e : n + 4 ≡ (n + 3) + 1 = omega in e)
+    ∙ xorshift64_seq-add1 s (n + 3)
+    ∙ (λ j. q3 j ++ [ xorshift64_output (xorshift64_step_state (a3 j)) ])
+
+pub ruleset default_tactic = (
+    auto,
+    append-nil,
+    append_assoc,
+    length-set,
+    take-length,
+    at_set_same,
+    at_set_other,
+    take_next,
+    written_next,
+    mod-add-mod,
+    add-mod-mod,
+    sum_u64-take-len,
+    sum_u64-take-next,
+    xorshift64_state_after-add1,
+    xorshift64_seq-add1
+)
+
+-- ============================================================================
+-- Explicit proofs for the four 4-way unrolled main loops
+-- ============================================================================
+
+pub reduce_sum_u64_opt-sum_opt_main-preserved {𝓁} : reduce_sum_u64_opt-sum_opt_main-preserved-goal {𝓁}
+reduce_sum_u64_opt-sum_opt_main-preserved known =
+    let inv = known.sum_opt_main.invariant in
+    let i0 = known.sum_opt_main.i in
+    let xs = known.args.xs.now in
+    let s0 = known.sum_opt_main.s0 in
+    let s1 = known.sum_opt_main.s1 in
+    let s2 = known.sum_opt_main.s2 in
+    let s3 = known.sum_opt_main.s3 in
+    let x0 = known.element-xs.value in
+    let x1 = known.element-xs-2.value in
+    let x2 = known.element-xs-3.value in
+    let x3 = known.element-xs-4.value in
+    let step_mod :
+        (known.wrapping_add-s0.result + known.wrapping_add-s1.result
+         + known.wrapping_add-s2.result + known.wrapping_add-s3.result) % U64_MOD
+        ≡ sum_u64 (take known.i.result xs) =
+        (λ j. (known.wrapping_add-s0.ensures.value j + known.wrapping_add-s1.ensures.value j
+               + known.wrapping_add-s2.ensures.value j + known.wrapping_add-s3.ensures.value j) % U64_MOD)
+        ∙ mod_add4_step s0 s1 s2 s3 x0 x1 x2 x3
+        ∙ ap (λ n. (n + x0 + x1 + x2 + x3) % U64_MOD) inv.2
+        ∙ sym (sum_u64-take-next4 xs i0 x0 x1 x2 x3
+                 known.element-xs.is known.element-xs-2.is known.element-xs-3.is known.element-xs-4.is)
+        ∙ ap (λ k. sum_u64 (take k xs)) (sym known.i.is) in
+    (omega, omega, step_mod)
+
+pub exscan_u64_opt-exscan_opt_main-preserved {𝓁} : exscan_u64_opt-exscan_opt_main-preserved-goal {𝓁}
+exscan_u64_opt-exscan_opt_main-preserved known =
+    let inv = known.exscan_opt_main.invariant in
+    let i0 = known.exscan_opt_main.i in
+    let inp = known.args.inp.now in
+    let out0 = known.exscan_opt_main.out in
+    let acc = known.exscan_opt_main.acc in
+    let x0 = known.element-inp.value in
+    let x1 = known.element-inp-2.value in
+    let x2 = known.element-inp-3.value in
+    let x3 = known.element-inp-4.value in
+    let y0 = acc in
+    let y1 = known.wrapping_add-out.result in
+    let y2 = known.wrapping_add-out-2.result in
+    let y3 = known.wrapping_add-out-3.result in
+    let out1 = set out0 i0 y0 in
+    let out2 = set out1 (i0 + 1) y1 in
+    let out3 = set out2 (i0 + 2) y2 in
+    let out4 = set out3 (i0 + 3) y3 in
+    let len0 : length out0 ≡ length inp = inv.2 in
+    let len1 : length out1 ≡ length inp = length-set out0 i0 y0 ∙ len0 in
+    let len2 : length out2 ≡ length inp = length-set out1 (i0 + 1) y1 ∙ len1 in
+    let len3 : length out3 ≡ length inp = length-set out2 (i0 + 2) y2 ∙ len2 in
+    let len4 : length out4 ≡ length inp = length-set out3 (i0 + 3) y3 ∙ len3 in
+    let t1 : sum_u64 (take (i0 + 1) inp) ≡ (sum_u64 (take i0 inp) + x0) % U64_MOD =
+        sum_u64-take-next inp i0 x0 known.element-inp.is in
+    let t2 : sum_u64 (take (i0 + 2) inp) ≡ (sum_u64 (take i0 inp) + x0 + x1) % U64_MOD =
+        sum_u64-take-next2 inp i0 x0 x1 known.element-inp.is known.element-inp-2.is in
+    let t3 : sum_u64 (take (i0 + 3) inp) ≡ (sum_u64 (take i0 inp) + x0 + x1 + x2) % U64_MOD =
+        sum_u64-take-next3 inp i0 x0 x1 x2 known.element-inp.is known.element-inp-2.is known.element-inp-3.is in
+    let t4 : sum_u64 (take (i0 + 4) inp) ≡ (sum_u64 (take i0 inp) + x0 + x1 + x2 + x3) % U64_MOD =
+        sum_u64-take-next4 inp i0 x0 x1 x2 x3
+          known.element-inp.is known.element-inp-2.is known.element-inp-3.is known.element-inp-4.is in
+    let y0_eq : y0 ≡ sum_u64 (take i0 inp) = inv.3 in
+    let y1_eq : y1 ≡ sum_u64 (take (i0 + 1) inp) =
+        known.wrapping_add-out.ensures.value
+        ∙ ap (λ n. (n + x0) % U64_MOD) inv.3
+        ∙ sym t1 in
+    let y2_eq : y2 ≡ sum_u64 (take (i0 + 2) inp) =
+        known.wrapping_add-out-2.ensures.value
+        ∙ ap (λ n. (acc + n) % U64_MOD) known.wrapping_add-p01.ensures.value
+        ∙ mod_add_left_right acc x0 x1
+        ∙ ap (λ n. (n + x0 + x1) % U64_MOD) inv.3
+        ∙ sym t2 in
+    let y3_eq : y3 ≡ sum_u64 (take (i0 + 3) inp) =
+        known.wrapping_add-out-3.ensures.value
+        ∙ ap (λ n. (acc + n) % U64_MOD)
+            (known.wrapping_add-p012.ensures.value
+             ∙ ap (λ n. (n + x2) % U64_MOD) known.wrapping_add-p01.ensures.value)
+        ∙ mod_add_p012 acc x0 x1 x2
+        ∙ ap (λ n. (n + x0 + x1 + x2) % U64_MOD) inv.3
+        ∙ sym t3 in
+    let acc_eq : known.wrapping_add-acc.result ≡ sum_u64 (take known.i.result inp) =
+        known.wrapping_add-acc.ensures.value
+        ∙ ap (λ n. (acc + n) % U64_MOD)
+            (known.wrapping_add-block_sum.ensures.value
+             ∙ (λ j. (known.wrapping_add-p01.ensures.value j + known.wrapping_add-p23.ensures.value j) % U64_MOD))
+        ∙ mod_add_block4 acc x0 x1 x2 x3
+        ∙ ap (λ n. (n + x0 + x1 + x2 + x3) % U64_MOD) inv.3
+        ∙ sym t4
+        ∙ ap (λ k. sum_u64 (take k inp)) (sym known.i.is) in
+    let elems : (k : ℕ) → k < known.i.result → get_elem? out4 k ≡ Some (sum_u64 (take k inp)) =
+        λ k hk.
+          let c0 : (k < i0) ⊎ (k ≡ i0) ⊎ (k ≡ i0 + 1) ⊎ (k ≡ i0 + 2) ⊎ (k ≡ i0 + 3) = omega in
+          elim c0 [
+            inl lt ↦
+              at_set_other out3 (i0 + 3) k y3 omega
+              ∙ at_set_other out2 (i0 + 2) k y2 omega
+              ∙ at_set_other out1 (i0 + 1) k y1 omega
+              ∙ at_set_other out0 i0 k y0 omega
+              ∙ inv.4 k lt
+          | inr r1 ↦ elim r1 [
+              inl eq0 ↦
+                at_set_other out3 (i0 + 3) k y3 omega
+                ∙ at_set_other out2 (i0 + 2) k y2 omega
+                ∙ at_set_other out1 (i0 + 1) k y1 omega
+                ∙ ap (get_elem? out1) eq0
+                ∙ at_set_same out0 i0 y0 (omega only (len0, known.len-n.ensures.value, known.limit.is, known.exscan_opt_main-test.is, inv.0, inv.1))
+                ∙ ap Some (y0_eq ∙ ap (λ idx. sum_u64 (take idx inp)) (sym eq0))
+            | inr r2 ↦ elim r2 [
+                inl eq1 ↦
+                  at_set_other out3 (i0 + 3) k y3 omega
+                  ∙ at_set_other out2 (i0 + 2) k y2 omega
+                  ∙ ap (get_elem? out2) eq1
+                  ∙ at_set_same out1 (i0 + 1) y1 (omega only (len1, known.len-n.ensures.value, known.limit.is, known.exscan_opt_main-test.is, inv.0, inv.1))
+                  ∙ ap Some (y1_eq ∙ ap (λ idx. sum_u64 (take idx inp)) (sym eq1))
+              | inr r3 ↦ elim r3 [
+                  inl eq2 ↦
+                    at_set_other out3 (i0 + 3) k y3 omega
+                    ∙ ap (get_elem? out3) eq2
+                    ∙ at_set_same out2 (i0 + 2) y2 (omega only (len2, known.len-n.ensures.value, known.limit.is, known.exscan_opt_main-test.is, inv.0, inv.1))
+                    ∙ ap Some (y2_eq ∙ ap (λ idx. sum_u64 (take idx inp)) (sym eq2))
+                | inr eq3 ↦
+                    ap (get_elem? out4) eq3
+                    ∙ at_set_same out3 (i0 + 3) y3 (omega only (len3, known.len-n.ensures.value, known.limit.is, known.exscan_opt_main-test.is, inv.0, inv.1))
+                    ∙ ap Some (y3_eq ∙ ap (λ idx. sum_u64 (take idx inp)) (sym eq3))
+                ]
+              ]
+            ]
+          ] in
+    (omega, omega, len4, acc_eq, elems)
+
+pub inscan_u64_opt-inscan_opt_main-preserved {𝓁} : inscan_u64_opt-inscan_opt_main-preserved-goal {𝓁}
+inscan_u64_opt-inscan_opt_main-preserved known =
+    let inv = known.inscan_opt_main.invariant in
+    let i0 = known.inscan_opt_main.i in
+    let inp = known.args.inp.now in
+    let out0 = known.inscan_opt_main.out in
+    let acc = known.inscan_opt_main.acc in
+    let x0 = known.element-inp.value in
+    let x1 = known.element-inp-2.value in
+    let x2 = known.element-inp-3.value in
+    let x3 = known.element-inp-4.value in
+    let y0 = known.wrapping_add-out.result in
+    let y1 = known.wrapping_add-out-2.result in
+    let y2 = known.wrapping_add-out-3.result in
+    let y3 = known.wrapping_add-next_acc.result in
+    let out1 = set out0 i0 y0 in
+    let out2 = set out1 (i0 + 1) y1 in
+    let out3 = set out2 (i0 + 2) y2 in
+    let out4 = set out3 (i0 + 3) y3 in
+    let len0 : length out0 ≡ length inp = inv.2 in
+    let len1 : length out1 ≡ length inp = length-set out0 i0 y0 ∙ len0 in
+    let len2 : length out2 ≡ length inp = length-set out1 (i0 + 1) y1 ∙ len1 in
+    let len3 : length out3 ≡ length inp = length-set out2 (i0 + 2) y2 ∙ len2 in
+    let len4 : length out4 ≡ length inp = length-set out3 (i0 + 3) y3 ∙ len3 in
+    let t1 : sum_u64 (take (i0 + 1) inp) ≡ (sum_u64 (take i0 inp) + x0) % U64_MOD =
+        sum_u64-take-next inp i0 x0 known.element-inp.is in
+    let t2 : sum_u64 (take (i0 + 2) inp) ≡ (sum_u64 (take i0 inp) + x0 + x1) % U64_MOD =
+        sum_u64-take-next2 inp i0 x0 x1 known.element-inp.is known.element-inp-2.is in
+    let t3 : sum_u64 (take (i0 + 3) inp) ≡ (sum_u64 (take i0 inp) + x0 + x1 + x2) % U64_MOD =
+        sum_u64-take-next3 inp i0 x0 x1 x2 known.element-inp.is known.element-inp-2.is known.element-inp-3.is in
+    let t4 : sum_u64 (take (i0 + 4) inp) ≡ (sum_u64 (take i0 inp) + x0 + x1 + x2 + x3) % U64_MOD =
+        sum_u64-take-next4 inp i0 x0 x1 x2 x3
+          known.element-inp.is known.element-inp-2.is known.element-inp-3.is known.element-inp-4.is in
+    let y0_eq : y0 ≡ sum_u64 (take (i0 + 1) inp) =
+        known.wrapping_add-out.ensures.value
+        ∙ ap (λ n. (n + x0) % U64_MOD) inv.3
+        ∙ sym t1 in
+    let y1_eq : y1 ≡ sum_u64 (take (i0 + 2) inp) =
+        known.wrapping_add-out-2.ensures.value
+        ∙ ap (λ n. (acc + n) % U64_MOD) known.wrapping_add-p01.ensures.value
+        ∙ mod_add_left_right acc x0 x1
+        ∙ ap (λ n. (n + x0 + x1) % U64_MOD) inv.3
+        ∙ sym t2 in
+    let y2_eq : y2 ≡ sum_u64 (take (i0 + 3) inp) =
+        known.wrapping_add-out-3.ensures.value
+        ∙ ap (λ n. (acc + n) % U64_MOD)
+            (known.wrapping_add-p012.ensures.value
+             ∙ ap (λ n. (n + x2) % U64_MOD) known.wrapping_add-p01.ensures.value)
+        ∙ mod_add_p012 acc x0 x1 x2
+        ∙ ap (λ n. (n + x0 + x1 + x2) % U64_MOD) inv.3
+        ∙ sym t3 in
+    let y3_eq : y3 ≡ sum_u64 (take (i0 + 4) inp) =
+        known.wrapping_add-next_acc.ensures.value
+        ∙ ap (λ n. (acc + n) % U64_MOD)
+            (known.wrapping_add-block_sum.ensures.value
+             ∙ (λ j. (known.wrapping_add-p01.ensures.value j + known.wrapping_add-p23.ensures.value j) % U64_MOD))
+        ∙ mod_add_block4 acc x0 x1 x2 x3
+        ∙ ap (λ n. (n + x0 + x1 + x2 + x3) % U64_MOD) inv.3
+        ∙ sym t4 in
+    let acc_eq : y3 ≡ sum_u64 (take known.i.result inp) =
+        y3_eq ∙ ap (λ k. sum_u64 (take k inp)) (sym known.i.is) in
+    let elems : (k : ℕ) → k < known.i.result → get_elem? out4 k ≡ Some (sum_u64 (take (k + 1) inp)) =
+        λ k hk.
+          let c0 : (k < i0) ⊎ (k ≡ i0) ⊎ (k ≡ i0 + 1) ⊎ (k ≡ i0 + 2) ⊎ (k ≡ i0 + 3) = omega in
+          elim c0 [
+            inl lt ↦
+              at_set_other out3 (i0 + 3) k y3 omega
+              ∙ at_set_other out2 (i0 + 2) k y2 omega
+              ∙ at_set_other out1 (i0 + 1) k y1 omega
+              ∙ at_set_other out0 i0 k y0 omega
+              ∙ inv.4 k lt
+          | inr r1 ↦ elim r1 [
+              inl eq0 ↦
+                let k1 : i0 + 1 ≡ k + 1 = omega in
+                at_set_other out3 (i0 + 3) k y3 omega
+                ∙ at_set_other out2 (i0 + 2) k y2 omega
+                ∙ at_set_other out1 (i0 + 1) k y1 omega
+                ∙ ap (get_elem? out1) eq0
+                ∙ at_set_same out0 i0 y0 (omega only (len0, known.len-n.ensures.value, known.limit.is, known.inscan_opt_main-test.is, inv.0, inv.1))
+                ∙ ap Some (y0_eq ∙ ap (λ idx. sum_u64 (take idx inp)) k1)
+            | inr r2 ↦ elim r2 [
+                inl eq1 ↦
+                  let k1 : i0 + 2 ≡ k + 1 = omega in
+                  at_set_other out3 (i0 + 3) k y3 omega
+                  ∙ at_set_other out2 (i0 + 2) k y2 omega
+                  ∙ ap (get_elem? out2) eq1
+                  ∙ at_set_same out1 (i0 + 1) y1 (omega only (len1, known.len-n.ensures.value, known.limit.is, known.inscan_opt_main-test.is, inv.0, inv.1))
+                  ∙ ap Some (y1_eq ∙ ap (λ idx. sum_u64 (take idx inp)) k1)
+              | inr r3 ↦ elim r3 [
+                  inl eq2 ↦
+                    let k1 : i0 + 3 ≡ k + 1 = omega in
+                    at_set_other out3 (i0 + 3) k y3 omega
+                    ∙ ap (get_elem? out3) eq2
+                    ∙ at_set_same out2 (i0 + 2) y2 (omega only (len2, known.len-n.ensures.value, known.limit.is, known.inscan_opt_main-test.is, inv.0, inv.1))
+                    ∙ ap Some (y2_eq ∙ ap (λ idx. sum_u64 (take idx inp)) k1)
+                | inr eq3 ↦
+                    let k1 : i0 + 4 ≡ k + 1 = omega in
+                    ap (get_elem? out4) eq3
+                    ∙ at_set_same out3 (i0 + 3) y3 (omega only (len3, known.len-n.ensures.value, known.limit.is, known.inscan_opt_main-test.is, inv.0, inv.1))
+                    ∙ ap Some (y3_eq ∙ ap (λ idx. sum_u64 (take idx inp)) k1)
+                ]
+              ]
+            ]
+          ] in
+    (omega, omega, len4, acc_eq, elems)
+
+pub xorshift64_batch_opt-rng_opt_main-preserved {𝓁} : xorshift64_batch_opt-rng_opt_main-preserved-goal {𝓁}
+xorshift64_batch_opt-rng_opt_main-preserved known =
+    let inv = known.rng_opt_main.invariant in
+    let i0 = known.rng_opt_main.i in
+    let init = xorshift64_init known.args.seed in
+    let out0 = known.rng_opt_main.out in
+    let v0 = known.xorshift64_step-s1.result.1 in
+    let v1 = known.xorshift64_step-s2.result.1 in
+    let v2 = known.xorshift64_step-s3.result.1 in
+    let v3 = known.xorshift64_step-s4.result.1 in
+    let st0 = xorshift64_state_after init i0 in
+    let st1 = xorshift64_step_state st0 in
+    let st2 = xorshift64_step_state st1 in
+    let st3 = xorshift64_step_state st2 in
+    let st4 = xorshift64_step_state st3 in
+    let len4 = length-set4 out0 i0 v0 v1 v2 v3 ∙ inv.2 in
+    let p_s1 : known.xorshift64_step-s1.result.0 ≡ st1 =
+        known.xorshift64_step-s1.ensures.next_state ∙ ap xorshift64_step_state inv.3 in
+    let p_s2 : known.xorshift64_step-s2.result.0 ≡ st2 =
+        known.xorshift64_step-s2.ensures.next_state ∙ ap xorshift64_step_state p_s1 in
+    let p_s3 : known.xorshift64_step-s3.result.0 ≡ st3 =
+        known.xorshift64_step-s3.ensures.next_state ∙ ap xorshift64_step_state p_s2 in
+    let p_s4 : known.xorshift64_step-s4.result.0 ≡ st4 =
+        known.xorshift64_step-s4.ensures.next_state ∙ ap xorshift64_step_state p_s3 in
+    let state_eq : known.xorshift64_step-s4.result.0 ≡ xorshift64_state_after init known.i.result =
+        p_s4 ∙ sym (xorshift64_state_after-add4 init i0) ∙ ap (xorshift64_state_after init) (sym known.i.is) in
+    let p_v0 : v0 ≡ xorshift64_output st1 =
+        known.xorshift64_step-s1.ensures.value ∙ ap (λ x. xorshift64_output (xorshift64_step_state x)) inv.3 in
+    let p_v1 : v1 ≡ xorshift64_output st2 =
+        known.xorshift64_step-s2.ensures.value ∙ ap (λ x. xorshift64_output (xorshift64_step_state x)) p_s1 in
+    let p_v2 : v2 ≡ xorshift64_output st3 =
+        known.xorshift64_step-s3.ensures.value ∙ ap (λ x. xorshift64_output (xorshift64_step_state x)) p_s2 in
+    let p_v3 : v3 ≡ xorshift64_output st4 =
+        known.xorshift64_step-s4.ensures.value ∙ ap (λ x. xorshift64_output (xorshift64_step_state x)) p_s3 in
+    let out4 = set (set (set (set out0 i0 v0) (i0 + 1) v1) (i0 + 2) v2) (i0 + 3) v3 in
+    let bound : i0 + 4 ≤ length out0 =
+        omega only (inv.0, inv.1, inv.2, known.len-n.ensures.value, known.limit.is, known.rng_opt_main-test.is) in
+    let seq_eq : take known.i.result out4 ≡ xorshift64_seq init known.i.result =
+        ap (λ k. take k out4) known.i.is
+        ∙ written_next4 out0 i0 v0 v1 v2 v3 bound
+        ∙ (λ j. inv.4 j ++ [ p_v0 j ] ++ [ p_v1 j ] ++ [ p_v2 j ] ++ [ p_v3 j ])
+        ∙ sym (xorshift64_seq-add4 init i0)
+        ∙ ap (xorshift64_seq init) (sym known.i.is) in
+    (omega, omega, len4, state_eq, seq_eq)

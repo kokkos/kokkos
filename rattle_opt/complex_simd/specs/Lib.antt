@@ -1,0 +1,46 @@
+-- Specs for `kokkos_complex_simd`.
+-- Re-exports shared `@rattle_dsp_proofs//dsp_core` lane, complex FMA, and ℚ algebra specs
+-- with zero duplication, plus Kokkos SoA batch-level ℚ specifications.
+
+pub from Rattle.dsp_core.specs use
+    clane_f32, clane_f64, cmac_fma32, cmac_fma64, cmac_q_im, cmac_q_re, cmul_fma32, cmul_fma64,
+    cmul_q_im, cmul_q_re, conj_cmul_fma32, conj_cmul_fma64, conj_mul_q_im, conj_mul_q_re,
+    lane_f32, lane_f64, mag_fma32, magsq_fma32, magsq_q
+
+from Prim.Native.Nat use ℕ
+from native.List use get_or
+from reals.Rational.Rat use ℚ, 𝟘
+from std.List use List
+
+-- SoA batch element accessor over ℚ (defaults to 0 out of bounds).
+abbrev pub kokkos_q_at : List ℚ → ℕ → ℚ
+kokkos_q_at xs k = get_or xs k 𝟘
+
+-- Pointwise SoA batch complex multiply over ℚ.
+abbrev pub kokkos_batch_cmul_q : List ℚ → List ℚ → List ℚ → List ℚ → ℕ → ℚ × ℚ
+kokkos_batch_cmul_q ar ai br bi k =
+    ( cmul_q_re (kokkos_q_at ar k) (kokkos_q_at ai k) (kokkos_q_at br k) (kokkos_q_at bi k)
+    , cmul_q_im (kokkos_q_at ar k) (kokkos_q_at ai k) (kokkos_q_at br k) (kokkos_q_at bi k)
+    )
+
+-- Pointwise SoA batch conjugate complex multiply a * conj(b) over ℚ.
+abbrev pub kokkos_batch_conj_cmul_q : List ℚ → List ℚ → List ℚ → List ℚ → ℕ → ℚ × ℚ
+kokkos_batch_conj_cmul_q ar ai br bi k =
+    ( conj_mul_q_re (kokkos_q_at ar k) (kokkos_q_at ai k) (kokkos_q_at br k) (kokkos_q_at bi k)
+    , conj_mul_q_im (kokkos_q_at ar k) (kokkos_q_at ai k) (kokkos_q_at br k) (kokkos_q_at bi k)
+    )
+
+-- Pointwise SoA batch complex multiply-accumulate acc + a * b over ℚ.
+abbrev pub kokkos_batch_cmac_q : List ℚ → List ℚ → List ℚ → List ℚ → List ℚ → List ℚ → ℕ → ℚ × ℚ
+kokkos_batch_cmac_q acc_r acc_i ar ai br bi k =
+    ( cmac_q_re
+        (kokkos_q_at acc_r k)
+        (kokkos_q_at ar k) (kokkos_q_at ai k) (kokkos_q_at br k) (kokkos_q_at bi k)
+    , cmac_q_im
+        (kokkos_q_at acc_i k)
+        (kokkos_q_at ar k) (kokkos_q_at ai k) (kokkos_q_at br k) (kokkos_q_at bi k)
+    )
+
+-- Pointwise SoA batch squared magnitude |z|^2 over ℚ.
+abbrev pub kokkos_batch_magsq_q : List ℚ → List ℚ → ℕ → ℚ
+kokkos_batch_magsq_q re im k = magsq_q (kokkos_q_at re k) (kokkos_q_at im k)

@@ -1,0 +1,234 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.dsp_core.specs use
+    clane_f32, clane_f64, cmac_fma32, cmac_fma64, cmul_fma32, cmul_fma64, conj_cmul_fma32,
+    conj_cmul_fma64, lane_f32, lane_f64, mag_fma32
+from Rattle.kokkos_complex_simd.crate.given use
+    cmac_f32_batch_base-given, cmac_f32_batch_opt-given, cmac_f64_batch_base-given,
+    cmac_f64_batch_opt-given, cmul_f32_batch_base-given, cmul_f32_batch_opt-given,
+    cmul_f64_batch_base-given, cmul_f64_batch_opt-given, conj_cmul_f32_batch_base-given,
+    conj_cmul_f32_batch_opt-given, conj_cmul_f64_batch_base-given, conj_cmul_f64_batch_opt-given,
+    mag_f32_batch_base-given, mag_f32_batch_opt-given
+from RattleIeee.Float use Float
+from native.List use length
+from std.List use List
+from std.Path use ◌≡◌
+
+-- Shared invariant helpers for batch write-only and in-place accumulate loops.
+abbrev BatchCmulInv32 :
+    (Float → Float → Float → Float → Float × Float)
+    → List Float → List Float → List Float → List Float
+    → List Float → List Float → ℕ → ℕ → Type 0
+BatchCmulInv32 spec ar ai br bi or_cur oi_cur i n =
+    (i ≤ n)
+    × (length or_cur ≡ n)
+    × (length oi_cur ≡ n)
+    × ((k : ℕ) → k < i →
+        (clane_f32 or_cur k, clane_f32 oi_cur k)
+        ≡ spec (lane_f32 ar k) (lane_f32 ai k) (lane_f32 br k) (lane_f32 bi k))
+
+abbrev BatchCmulInv64 :
+    (Float → Float → Float → Float → Float × Float)
+    → List Float → List Float → List Float → List Float
+    → List Float → List Float → ℕ → ℕ → Type 0
+BatchCmulInv64 spec ar ai br bi or_cur oi_cur i n =
+    (i ≤ n)
+    × (length or_cur ≡ n)
+    × (length oi_cur ≡ n)
+    × ((k : ℕ) → k < i →
+        (clane_f64 or_cur k, clane_f64 oi_cur k)
+        ≡ spec (lane_f64 ar k) (lane_f64 ai k) (lane_f64 br k) (lane_f64 bi k))
+
+abbrev BatchCmacInv32 :
+    List Float → List Float → List Float → List Float
+    → List Float → List Float → List Float → List Float → ℕ → ℕ → Type 0
+BatchCmacInv32 ar ai br bi acc_r0 acc_i0 acc_r acc_i i n =
+    (i ≤ n)
+    × (length acc_r ≡ n)
+    × (length acc_i ≡ n)
+    × ((k : ℕ) → k < i →
+        (clane_f32 acc_r k, clane_f32 acc_i k)
+        ≡ cmac_fma32
+            (lane_f32 acc_r0 k) (lane_f32 acc_i0 k)
+            (lane_f32 ar k) (lane_f32 ai k) (lane_f32 br k) (lane_f32 bi k))
+    × ((k : ℕ) → i ≤ k → k < n →
+        (lane_f32 acc_r k ≡ lane_f32 acc_r0 k) × (lane_f32 acc_i k ≡ lane_f32 acc_i0 k))
+
+abbrev BatchCmacInv64 :
+    List Float → List Float → List Float → List Float
+    → List Float → List Float → List Float → List Float → ℕ → ℕ → Type 0
+BatchCmacInv64 ar ai br bi acc_r0 acc_i0 acc_r acc_i i n =
+    (i ≤ n)
+    × (length acc_r ≡ n)
+    × (length acc_i ≡ n)
+    × ((k : ℕ) → k < i →
+        (clane_f64 acc_r k, clane_f64 acc_i k)
+        ≡ cmac_fma64
+            (lane_f64 acc_r0 k) (lane_f64 acc_i0 k)
+            (lane_f64 ar k) (lane_f64 ai k) (lane_f64 br k) (lane_f64 bi k))
+    × ((k : ℕ) → i ≤ k → k < n →
+        (lane_f64 acc_r k ≡ lane_f64 acc_r0 k) × (lane_f64 acc_i k ≡ lane_f64 acc_i0 k))
+
+abbrev BatchMagInv32 : List Float → List Float → List Float → ℕ → ℕ → Type 0
+BatchMagInv32 re im out_cur i n =
+    (i ≤ n)
+    × (length out_cur ≡ n)
+    × ((k : ℕ) → k < i → clane_f32 out_cur k ≡ mag_fma32 (lane_f32 re k) (lane_f32 im k))
+
+-- Complex<f32> invariants
+
+abbrev pub cmul_f32_batch_base {𝓁} : cmul_f32_batch_base-given {𝓁, _}
+cmul_f32_batch_base = record {
+  loop-i = λ now.
+    BatchCmulInv32 cmul_fma32
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.or.old now.oi.old now.i now.n;
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub cmul_f32_batch_opt {𝓁} : cmul_f32_batch_opt-given {𝓁, _}
+cmul_f32_batch_opt = record {
+  loop-n = λ now.
+    BatchCmulInv32 cmul_fma32
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.or.old now.oi.old now.i now.n;
+  loop-n-measure = λ now. now.n - now.i;
+  loop-i = λ now.
+    BatchCmulInv32 cmul_fma32
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.or.old now.oi.old now.i now.n;
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub conj_cmul_f32_batch_base {𝓁} : conj_cmul_f32_batch_base-given {𝓁, _}
+conj_cmul_f32_batch_base = record {
+  loop-i = λ now.
+    BatchCmulInv32 conj_cmul_fma32
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.or.old now.oi.old now.i now.n;
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub conj_cmul_f32_batch_opt {𝓁} : conj_cmul_f32_batch_opt-given {𝓁, _}
+conj_cmul_f32_batch_opt = record {
+  loop-n = λ now.
+    BatchCmulInv32 conj_cmul_fma32
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.or.old now.oi.old now.i now.n;
+  loop-n-measure = λ now. now.n - now.i;
+  loop-i = λ now.
+    BatchCmulInv32 conj_cmul_fma32
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.or.old now.oi.old now.i now.n;
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub cmac_f32_batch_base {𝓁} : cmac_f32_batch_base-given {𝓁, _}
+cmac_f32_batch_base = record {
+  loop-i = λ now.
+    BatchCmacInv32
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.args.acc_r.old now.args.acc_i.old now.acc_r.old now.acc_i.old now.i now.n;
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub cmac_f32_batch_opt {𝓁} : cmac_f32_batch_opt-given {𝓁, _}
+cmac_f32_batch_opt = record {
+  loop-n = λ now.
+    BatchCmacInv32
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.args.acc_r.old now.args.acc_i.old now.acc_r.old now.acc_i.old now.i now.n;
+  loop-n-measure = λ now. now.n - now.i;
+  loop-i = λ now.
+    BatchCmacInv32
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.args.acc_r.old now.args.acc_i.old now.acc_r.old now.acc_i.old now.i now.n;
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub mag_f32_batch_base {𝓁} : mag_f32_batch_base-given {𝓁, _}
+mag_f32_batch_base = record {
+  loop-i = λ now. BatchMagInv32 now.re.now now.im.now now.out.old now.i now.n;
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub mag_f32_batch_opt {𝓁} : mag_f32_batch_opt-given {𝓁, _}
+mag_f32_batch_opt = record {
+  loop-n = λ now. BatchMagInv32 now.re.now now.im.now now.out.old now.i now.n;
+  loop-n-measure = λ now. now.n - now.i;
+  loop-i = λ now. BatchMagInv32 now.re.now now.im.now now.out.old now.i now.n;
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+-- Complex<f64> invariants
+
+abbrev pub cmul_f64_batch_base {𝓁} : cmul_f64_batch_base-given {𝓁, _}
+cmul_f64_batch_base = record {
+  loop-i = λ now.
+    BatchCmulInv64 cmul_fma64
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.or.old now.oi.old now.i now.n;
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub cmul_f64_batch_opt {𝓁} : cmul_f64_batch_opt-given {𝓁, _}
+cmul_f64_batch_opt = record {
+  loop-n = λ now.
+    BatchCmulInv64 cmul_fma64
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.or.old now.oi.old now.i now.n;
+  loop-n-measure = λ now. now.n - now.i;
+  loop-i = λ now.
+    BatchCmulInv64 cmul_fma64
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.or.old now.oi.old now.i now.n;
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub conj_cmul_f64_batch_base {𝓁} : conj_cmul_f64_batch_base-given {𝓁, _}
+conj_cmul_f64_batch_base = record {
+  loop-i = λ now.
+    BatchCmulInv64 conj_cmul_fma64
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.or.old now.oi.old now.i now.n;
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub conj_cmul_f64_batch_opt {𝓁} : conj_cmul_f64_batch_opt-given {𝓁, _}
+conj_cmul_f64_batch_opt = record {
+  loop-n = λ now.
+    BatchCmulInv64 conj_cmul_fma64
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.or.old now.oi.old now.i now.n;
+  loop-n-measure = λ now. now.n - now.i;
+  loop-i = λ now.
+    BatchCmulInv64 conj_cmul_fma64
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.or.old now.oi.old now.i now.n;
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub cmac_f64_batch_base {𝓁} : cmac_f64_batch_base-given {𝓁, _}
+cmac_f64_batch_base = record {
+  loop-i = λ now.
+    BatchCmacInv64
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.args.acc_r.old now.args.acc_i.old now.acc_r.old now.acc_i.old now.i now.n;
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub cmac_f64_batch_opt {𝓁} : cmac_f64_batch_opt-given {𝓁, _}
+cmac_f64_batch_opt = record {
+  loop-n = λ now.
+    BatchCmacInv64
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.args.acc_r.old now.args.acc_i.old now.acc_r.old now.acc_i.old now.i now.n;
+  loop-n-measure = λ now. now.n - now.i;
+  loop-i = λ now.
+    BatchCmacInv64
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.args.acc_r.old now.args.acc_i.old now.acc_r.old now.acc_i.old now.i now.n;
+  loop-i-measure = λ now. now.n - now.i;
+}

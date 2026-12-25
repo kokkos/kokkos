@@ -1,0 +1,60 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kokkos_simd_hypot_log.crate.given use
+    hypot_f32_batch_base-given, hypot_f32_batch_opt-given, log_f32_batch_base-given,
+    log_f32_batch_opt-given
+from Rattle.kokkos_simd_hypot_log.specs use clane_f32, hypot_spec, lane_f32, log_spec
+from RattleGenerated.Prelude use length, ℕ, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+
+abbrev pub hypot_f32_batch_base {𝓁} : hypot_f32_batch_base-given {𝓁, _}
+hypot_f32_batch_base = record {
+  loop-i = λ now.
+    (now.i ≤ length now.out.old)
+    × (length now.out.old ≡ length now.args.out.old)
+    × ((j : ℕ) → j < now.i →
+        clane_f32 now.out.old j ≡ hypot_spec (lane_f32 now.x.now j) (lane_f32 now.y.now j));
+  loop-i-measure = λ now. length now.out - now.i;
+}
+
+abbrev pub hypot_f32_batch_opt {𝓁} : hypot_f32_batch_opt-given {𝓁, _}
+hypot_f32_batch_opt = record {
+  vec = λ now.
+    (now.i ≤ length now.out.old)
+    × (length now.out.old ≡ length now.args.out.old)
+    × ((j : ℕ) → j < now.i →
+        clane_f32 now.out.old j ≡ hypot_spec (lane_f32 now.x.now j) (lane_f32 now.y.now j));
+  vec-measure = λ now. length now.out - now.i;
+  tail = λ now.
+    (now.i ≤ length now.out.old)
+    × (length now.out.old ≡ length now.args.out.old)
+    × ((j : ℕ) → j < now.i →
+        clane_f32 now.out.old j ≡ hypot_spec (lane_f32 now.x.now j) (lane_f32 now.y.now j));
+  tail-measure = λ now. length now.out - now.i;
+}
+
+abbrev pub log_f32_batch_base {𝓁} : log_f32_batch_base-given {𝓁, _}
+log_f32_batch_base = record {
+  loop-i = λ now.
+    (now.i ≤ length now.out.old)
+    × (length now.out.old ≡ length now.args.out.old)
+    × ((j : ℕ) → j < now.i →
+        clane_f32 now.out.old j ≡ log_spec (lane_f32 now.inp.now j));
+  loop-i-measure = λ now. length now.out - now.i;
+}
+
+abbrev pub log_f32_batch_opt {𝓁} : log_f32_batch_opt-given {𝓁, _}
+log_f32_batch_opt = record {
+  vec = λ now.
+    (now.i ≤ length now.out.old)
+    × (length now.out.old ≡ length now.args.out.old)
+    × ((j : ℕ) → j < now.i →
+        clane_f32 now.out.old j ≡ log_spec (lane_f32 now.inp.now j));
+  vec-measure = λ now. length now.out - now.i;
+  tail = λ now.
+    (now.i ≤ length now.out.old)
+    × (length now.out.old ≡ length now.args.out.old)
+    × ((j : ℕ) → j < now.i →
+        clane_f32 now.out.old j ≡ log_spec (lane_f32 now.inp.now j));
+  tail-measure = λ now. length now.out - now.i;
+}

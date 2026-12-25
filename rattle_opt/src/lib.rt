@@ -1,0 +1,370 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI bridge for 0-axiom formally proved Kokkos Rattle kernels:
+//! - Track 1 (`kokkos_simd_exp_tanh`): scalar & AVX2/FMA `f32x8` `exp`, `tanh`
+//! - Track 2 (`kokkos_simd_hypot_log`): scalar & AVX2/FMA `f32x8` `hypot`, `log`
+//! - Track 3 (`kokkos_complex_simd`): scalar & AVX2/FMA `f32x8`/`f64x4` `cmul`, `conj_cmul`, `cmac`, `mag`
+//! - Track 4 (`kokkos_scan_reduce_prng`): exact Regime A `reduce_sum_u64`, `exscan_u64`, `inscan_u64`, `xorshift64`
+
+// ============================================================================
+// Track 1: SIMD exp & tanh (base / opt)
+// ============================================================================
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_exp_f32_base(inp: &[f32], out: &mut [f32])
+    requires { length inp.now ≡ length out.old }
+    ensures { length out.new ≡ length out.old }
+{
+    kokkos_simd_exp_tanh::exp_f32_batch_base(inp, out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_exp_f32_opt(inp: &[f32], out: &mut [f32])
+    requires { length inp.now ≡ length out.old }
+    ensures { length out.new ≡ length out.old }
+{
+    kokkos_simd_exp_tanh::exp_f32_batch_opt(inp, out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_tanh_f32_base(inp: &[f32], out: &mut [f32])
+    requires { length inp.now ≡ length out.old }
+    ensures { length out.new ≡ length out.old }
+{
+    kokkos_simd_exp_tanh::tanh_f32_batch_base(inp, out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_tanh_f32_opt(inp: &[f32], out: &mut [f32])
+    requires { length inp.now ≡ length out.old }
+    ensures { length out.new ≡ length out.old }
+{
+    kokkos_simd_exp_tanh::tanh_f32_batch_opt(inp, out);
+}
+
+// ============================================================================
+// Track 2: SIMD hypot & log (base / opt)
+// ============================================================================
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_hypot_f32_base(x: &[f32], y: &[f32], out: &mut [f32])
+    requires { (length x.now ≡ length y.now) × (length x.now ≡ length out.old) }
+    ensures { length out.new ≡ length out.old }
+{
+    kokkos_simd_hypot_log::hypot_f32_batch_base(x, y, out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_hypot_f32_opt(x: &[f32], y: &[f32], out: &mut [f32])
+    requires { (length x.now ≡ length y.now) × (length x.now ≡ length out.old) }
+    ensures { length out.new ≡ length out.old }
+{
+    kokkos_simd_hypot_log::hypot_f32_batch_opt(x, y, out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_log_f32_base(inp: &[f32], out: &mut [f32])
+    requires { length inp.now ≡ length out.old }
+    ensures { length out.new ≡ length out.old }
+{
+    kokkos_simd_hypot_log::log_f32_batch_base(inp, out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_log_f32_opt(inp: &[f32], out: &mut [f32])
+    requires { length inp.now ≡ length out.old }
+    ensures { length out.new ≡ length out.old }
+{
+    kokkos_simd_hypot_log::log_f32_batch_opt(inp, out);
+}
+
+// ============================================================================
+// Track 3: Complex SIMD SoA FMA (base / opt)
+// ============================================================================
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_cmul_f32_base(
+    ar: &[f32],
+    ai: &[f32],
+    br: &[f32],
+    bi: &[f32],
+    or: &mut [f32],
+    oi: &mut [f32],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length or.old ≡ length ar.now)
+        × (length oi.old ≡ length ar.now)
+    }
+    ensures { (length or.new ≡ length or.old) × (length oi.new ≡ length oi.old) }
+{
+    kokkos_complex_simd::cmul_f32_batch_base(ar, ai, br, bi, or, oi);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_cmul_f32_opt(
+    ar: &[f32],
+    ai: &[f32],
+    br: &[f32],
+    bi: &[f32],
+    or: &mut [f32],
+    oi: &mut [f32],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length or.old ≡ length ar.now)
+        × (length oi.old ≡ length ar.now)
+    }
+    ensures { (length or.new ≡ length or.old) × (length oi.new ≡ length oi.old) }
+{
+    kokkos_complex_simd::cmul_f32_batch_opt(ar, ai, br, bi, or, oi);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_conj_cmul_f32_base(
+    ar: &[f32],
+    ai: &[f32],
+    br: &[f32],
+    bi: &[f32],
+    or: &mut [f32],
+    oi: &mut [f32],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length or.old ≡ length ar.now)
+        × (length oi.old ≡ length ar.now)
+    }
+    ensures { (length or.new ≡ length or.old) × (length oi.new ≡ length oi.old) }
+{
+    kokkos_complex_simd::conj_cmul_f32_batch_base(ar, ai, br, bi, or, oi);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_conj_cmul_f32_opt(
+    ar: &[f32],
+    ai: &[f32],
+    br: &[f32],
+    bi: &[f32],
+    or: &mut [f32],
+    oi: &mut [f32],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length or.old ≡ length ar.now)
+        × (length oi.old ≡ length ar.now)
+    }
+    ensures { (length or.new ≡ length or.old) × (length oi.new ≡ length oi.old) }
+{
+    kokkos_complex_simd::conj_cmul_f32_batch_opt(ar, ai, br, bi, or, oi);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_cmac_f32_base(
+    ar: &[f32],
+    ai: &[f32],
+    br: &[f32],
+    bi: &[f32],
+    acc_r: &mut [f32],
+    acc_i: &mut [f32],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length acc_r.old ≡ length ar.now)
+        × (length acc_i.old ≡ length ar.now)
+    }
+    ensures { (length acc_r.new ≡ length acc_r.old) × (length acc_i.new ≡ length acc_i.old) }
+{
+    kokkos_complex_simd::cmac_f32_batch_base(ar, ai, br, bi, acc_r, acc_i);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_cmac_f32_opt(
+    ar: &[f32],
+    ai: &[f32],
+    br: &[f32],
+    bi: &[f32],
+    acc_r: &mut [f32],
+    acc_i: &mut [f32],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length acc_r.old ≡ length ar.now)
+        × (length acc_i.old ≡ length ar.now)
+    }
+    ensures { (length acc_r.new ≡ length acc_r.old) × (length acc_i.new ≡ length acc_i.old) }
+{
+    kokkos_complex_simd::cmac_f32_batch_opt(ar, ai, br, bi, acc_r, acc_i);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_mag_f32_base(re: &[f32], im: &[f32], out: &mut [f32])
+    requires { (length im.now ≡ length re.now) × (length out.old ≡ length re.now) }
+    ensures { length out.new ≡ length out.old }
+{
+    kokkos_complex_simd::mag_f32_batch_base(re, im, out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_mag_f32_opt(re: &[f32], im: &[f32], out: &mut [f32])
+    requires { (length im.now ≡ length re.now) × (length out.old ≡ length re.now) }
+    ensures { length out.new ≡ length out.old }
+{
+    kokkos_complex_simd::mag_f32_batch_opt(re, im, out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_cmul_f64_base(
+    ar: &[f64],
+    ai: &[f64],
+    br: &[f64],
+    bi: &[f64],
+    or: &mut [f64],
+    oi: &mut [f64],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length or.old ≡ length ar.now)
+        × (length oi.old ≡ length ar.now)
+    }
+    ensures { (length or.new ≡ length or.old) × (length oi.new ≡ length oi.old) }
+{
+    kokkos_complex_simd::cmul_f64_batch_base(ar, ai, br, bi, or, oi);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_cmul_f64_opt(
+    ar: &[f64],
+    ai: &[f64],
+    br: &[f64],
+    bi: &[f64],
+    or: &mut [f64],
+    oi: &mut [f64],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length or.old ≡ length ar.now)
+        × (length oi.old ≡ length ar.now)
+    }
+    ensures { (length or.new ≡ length or.old) × (length oi.new ≡ length oi.old) }
+{
+    kokkos_complex_simd::cmul_f64_batch_opt(ar, ai, br, bi, or, oi);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_cmac_f64_base(
+    ar: &[f64],
+    ai: &[f64],
+    br: &[f64],
+    bi: &[f64],
+    acc_r: &mut [f64],
+    acc_i: &mut [f64],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length acc_r.old ≡ length ar.now)
+        × (length acc_i.old ≡ length ar.now)
+    }
+    ensures { (length acc_r.new ≡ length acc_r.old) × (length acc_i.new ≡ length acc_i.old) }
+{
+    kokkos_complex_simd::cmac_f64_batch_base(ar, ai, br, bi, acc_r, acc_i);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_cmac_f64_opt(
+    ar: &[f64],
+    ai: &[f64],
+    br: &[f64],
+    bi: &[f64],
+    acc_r: &mut [f64],
+    acc_i: &mut [f64],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length acc_r.old ≡ length ar.now)
+        × (length acc_i.old ≡ length ar.now)
+    }
+    ensures { (length acc_r.new ≡ length acc_r.old) × (length acc_i.new ≡ length acc_i.old) }
+{
+    kokkos_complex_simd::cmac_f64_batch_opt(ar, ai, br, bi, acc_r, acc_i);
+}
+
+// ============================================================================
+// Track 4: Exact Regime A scan, reduce, and XorShift64 PRNG (base / opt)
+// ============================================================================
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_reduce_sum_u64_base(xs: &[u64]) -> u64 {
+    kokkos_scan_reduce_prng::reduce_sum_u64_base(xs)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_reduce_sum_u64_opt(xs: &[u64]) -> u64 {
+    kokkos_scan_reduce_prng::reduce_sum_u64_opt(xs)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_exscan_u64_base(inp: &[u64], out: &mut [u64]) -> u64
+    requires { length out.old ≡ length inp.now }
+    ensures { length out.new ≡ length inp.now }
+{
+    kokkos_scan_reduce_prng::exscan_u64_base(inp, out)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_exscan_u64_opt(inp: &[u64], out: &mut [u64]) -> u64
+    requires { length out.old ≡ length inp.now }
+    ensures { length out.new ≡ length inp.now }
+{
+    kokkos_scan_reduce_prng::exscan_u64_opt(inp, out)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_inscan_u64_base(inp: &[u64], out: &mut [u64]) -> u64
+    requires { length out.old ≡ length inp.now }
+    ensures { length out.new ≡ length inp.now }
+{
+    kokkos_scan_reduce_prng::inscan_u64_base(inp, out)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_inscan_u64_opt(inp: &[u64], out: &mut [u64]) -> u64
+    requires { length out.old ≡ length inp.now }
+    ensures { length out.new ≡ length inp.now }
+{
+    kokkos_scan_reduce_prng::inscan_u64_opt(inp, out)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_xorshift64_base(seed: u64, out: &mut [u64]) -> u64
+    ensures { length out.new ≡ length out.old }
+{
+    kokkos_scan_reduce_prng::xorshift64_batch_base(seed, out)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_xorshift64_opt(seed: u64, out: &mut [u64]) -> u64
+    ensures { length out.new ≡ length out.old }
+{
+    kokkos_scan_reduce_prng::xorshift64_batch_opt(seed, out)
+}

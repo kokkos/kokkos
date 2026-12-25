@@ -1,0 +1,114 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kokkos_scan_reduce_prng.crate.given use
+    exscan_u64_base-given, exscan_u64_opt-given, inscan_u64_base-given, inscan_u64_opt-given,
+    reduce_sum_u64_base-given, reduce_sum_u64_opt-given, xorshift64_batch_base-given,
+    xorshift64_batch_opt-given
+from Rattle.kokkos_scan_reduce_prng.specs use
+    U64_MOD, sum_u64, xorshift64_init, xorshift64_seq, xorshift64_state_after
+from RattleGenerated.Prelude use
+    List, Some, length, take, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?
+
+abbrev pub reduce_sum_u64_base {𝓁} : reduce_sum_u64_base-given {𝓁, _}
+reduce_sum_u64_base = record {
+  sum_base = λ now.
+      (now.i ≤ length now.xs.now)
+      × (now.acc ≡ sum_u64 (take now.i now.xs.now));
+  sum_base-measure = λ now. length now.xs - now.i;
+}
+
+abbrev pub reduce_sum_u64_opt {𝓁} : reduce_sum_u64_opt-given {𝓁, _}
+reduce_sum_u64_opt = record {
+  sum_opt_main = λ now.
+      (now.i ≤ now.limit)
+      × (now.i % 4 ≡ 0)
+      × ((now.s0 + now.s1 + now.s2 + now.s3) % U64_MOD ≡ sum_u64 (take now.i now.xs.now));
+  sum_opt_main-measure = λ now. now.limit - now.i;
+  sum_opt_tail = λ now.
+      (now.i ≤ length now.xs.now)
+      × (now.acc ≡ sum_u64 (take now.i now.xs.now));
+  sum_opt_tail-measure = λ now. length now.xs - now.i;
+}
+
+abbrev pub exscan_u64_base {𝓁} : exscan_u64_base-given {𝓁, _}
+exscan_u64_base = record {
+  exscan_base = λ now.
+      (now.i ≤ length now.inp.now)
+      × (length now.out.old ≡ length now.inp.now)
+      × (now.acc ≡ sum_u64 (take now.i now.inp.now))
+      × ((k : ℕ) → k < now.i → get_elem? now.out.old k ≡ Some (sum_u64 (take k now.inp.now)));
+  exscan_base-measure = λ now. length now.inp - now.i;
+}
+
+abbrev pub exscan_u64_opt {𝓁} : exscan_u64_opt-given {𝓁, _}
+exscan_u64_opt = record {
+  exscan_opt_main = λ now.
+      (now.i ≤ now.limit)
+      × (now.i % 4 ≡ 0)
+      × (length now.out.old ≡ length now.inp.now)
+      × (now.acc ≡ sum_u64 (take now.i now.inp.now))
+      × ((k : ℕ) → k < now.i → get_elem? now.out.old k ≡ Some (sum_u64 (take k now.inp.now)));
+  exscan_opt_main-measure = λ now. now.limit - now.i;
+  exscan_opt_tail = λ now.
+      (now.i ≤ length now.inp.now)
+      × (length now.out.old ≡ length now.inp.now)
+      × (now.acc ≡ sum_u64 (take now.i now.inp.now))
+      × ((k : ℕ) → k < now.i → get_elem? now.out.old k ≡ Some (sum_u64 (take k now.inp.now)));
+  exscan_opt_tail-measure = λ now. length now.inp - now.i;
+}
+
+abbrev pub inscan_u64_base {𝓁} : inscan_u64_base-given {𝓁, _}
+inscan_u64_base = record {
+  inscan_base = λ now.
+      (now.i ≤ length now.inp.now)
+      × (length now.out.old ≡ length now.inp.now)
+      × (now.acc ≡ sum_u64 (take now.i now.inp.now))
+      × ((k : ℕ) → k < now.i → get_elem? now.out.old k ≡ Some (sum_u64 (take (k + 1) now.inp.now)));
+  inscan_base-measure = λ now. length now.inp - now.i;
+}
+
+abbrev pub inscan_u64_opt {𝓁} : inscan_u64_opt-given {𝓁, _}
+inscan_u64_opt = record {
+  inscan_opt_main = λ now.
+      (now.i ≤ now.limit)
+      × (now.i % 4 ≡ 0)
+      × (length now.out.old ≡ length now.inp.now)
+      × (now.acc ≡ sum_u64 (take now.i now.inp.now))
+      × ((k : ℕ) → k < now.i → get_elem? now.out.old k ≡ Some (sum_u64 (take (k + 1) now.inp.now)));
+  inscan_opt_main-measure = λ now. now.limit - now.i;
+  inscan_opt_tail = λ now.
+      (now.i ≤ length now.inp.now)
+      × (length now.out.old ≡ length now.inp.now)
+      × (now.acc ≡ sum_u64 (take now.i now.inp.now))
+      × ((k : ℕ) → k < now.i → get_elem? now.out.old k ≡ Some (sum_u64 (take (k + 1) now.inp.now)));
+  inscan_opt_tail-measure = λ now. length now.inp - now.i;
+}
+
+abbrev pub xorshift64_batch_base {𝓁} : xorshift64_batch_base-given {𝓁, _}
+xorshift64_batch_base = record {
+  rng_base = λ now.
+      (now.i ≤ length now.args.out.old)
+      × (length now.out.old ≡ length now.args.out.old)
+      × (now.s ≡ xorshift64_state_after (xorshift64_init now.seed) now.i)
+      × (take now.i now.out.old ≡ xorshift64_seq (xorshift64_init now.seed) now.i);
+  rng_base-measure = λ now. length now.out - now.i;
+}
+
+abbrev pub xorshift64_batch_opt {𝓁} : xorshift64_batch_opt-given {𝓁, _}
+xorshift64_batch_opt = record {
+  rng_opt_main = λ now.
+      (now.i ≤ now.limit)
+      × (now.i % 4 ≡ 0)
+      × (length now.out.old ≡ length now.args.out.old)
+      × (now.s ≡ xorshift64_state_after (xorshift64_init now.seed) now.i)
+      × (take now.i now.out.old ≡ xorshift64_seq (xorshift64_init now.seed) now.i);
+  rng_opt_main-measure = λ now. now.limit - now.i;
+  rng_opt_tail = λ now.
+      (now.i ≤ length now.args.out.old)
+      × (length now.out.old ≡ length now.args.out.old)
+      × (now.s ≡ xorshift64_state_after (xorshift64_init now.seed) now.i)
+      × (take now.i now.out.old ≡ xorshift64_seq (xorshift64_init now.seed) now.i);
+  rng_opt_tail-measure = λ now. length now.out - now.i;
+}

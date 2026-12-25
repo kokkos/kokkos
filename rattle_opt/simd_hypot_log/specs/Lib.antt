@@ -1,0 +1,143 @@
+-- Specs for Kokkos SIMD hypot(f32, f32) and log(f32) kernels.
+-- Reuses `dsp_core` lane extractors, `hypot_core_fma32`, and `cw_reduce_fma32`.
+
+from Prim.Native.Nat use bit_and, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌^◌
+from Rattle.core.specs.Numbers.Int use signed, wrapped
+pub from Rattle.dsp_core.specs use clane_f32, cw_reduce_fma32, hypot_core_fma32, lane_f32, lane_z
+from RattleIeee.Arithmetic use mul, mul_add, sub
+from RattleIeee.Bits use of_bits, to_bits
+from RattleIeee.Compare use eq, le, lt
+from RattleIeee.Convert use of_int
+from RattleIeee.Float use Float, binary32, canonical_nan, with_sign
+from RattleIntegers.Integer use floor_div, pos, ◌-ℤ◌
+from reals.Rational.Rat use ℚ, ◌+◌ as ◌+ℚ◌, ◌*◌ as ◌*ℚ◌
+from std.Bool use cond, false, ◌&&◌, ◌||◌
+
+-- Exact IEEE-754 binary32 constants
+abbrev pub f32_zero : Float
+f32_zero = of_bits binary32 0x00000000
+
+abbrev pub f32_one : Float
+f32_one = of_bits binary32 0x3f800000
+
+abbrev pub f32_neg_half : Float
+f32_neg_half = of_bits binary32 0xbf000000
+
+abbrev pub f32_pos_inf : Float
+f32_pos_inf = of_bits binary32 0x7f800000
+
+abbrev pub f32_neg_inf : Float
+f32_neg_inf = of_bits binary32 0xff800000
+
+abbrev pub f32_qnan : Float
+f32_qnan = of_bits binary32 0x7fc00000
+
+abbrev pub f32_min_normal : Float
+f32_min_normal = of_bits binary32 0x00800000
+
+abbrev pub f32_pow24 : Float
+f32_pow24 = of_bits binary32 0x4b800000
+
+abbrev pub log_ln2_hi : Float
+log_ln2_hi = of_bits binary32 0x3f317200
+
+abbrev pub log_ln2_lo : Float
+log_ln2_lo = of_bits binary32 0x35bfbe8e
+
+-- Degree-10 minimax polynomial coefficients for ln(1 + f) = f + f^2 * (-0.5 + f * P7(f))
+-- on [sqrt(0.5) - 1, sqrt(2) - 1], verified <= 1 ULP across all 2,139,095,040 positive f32 values.
+abbrev pub log_c0 : Float
+log_c0 = of_bits binary32 0x3eaaaaaa
+
+abbrev pub log_c1 : Float
+log_c1 = of_bits binary32 0xbe800113
+
+abbrev pub log_c2 : Float
+log_c2 = of_bits binary32 0x3e4cd002
+
+abbrev pub log_c3 : Float
+log_c3 = of_bits binary32 0xbe2a392c
+
+abbrev pub log_c4 : Float
+log_c4 = of_bits binary32 0x3e116d4d
+
+abbrev pub log_c5 : Float
+log_c5 = of_bits binary32 0xbe06c27f
+
+abbrev pub log_c6 : Float
+log_c6 = of_bits binary32 0x3e02abe5
+
+abbrev pub log_c7 : Float
+log_c7 = of_bits binary32 0xbd9c56dc
+
+-- Overflow/underflow-safe hypot(x, y) built on dsp_core::hypot_core_fma32.
+-- Preserves IEEE-754 special cases: hypot(+-Inf, NaN) = +Inf, hypot(+-0, +-0) = +0,
+-- hypot(0, NaN) = NaN, hypot(NaN, finite) = NaN.
+abbrev pub hypot_spec : Float → Float → Float
+hypot_spec x y =
+    let ax = with_sign false x in
+    let ay = with_sign false y in
+    let swap = lt ax ay in
+    let mx = cond swap ay ax in
+    let mn = cond swap ax ay in
+    let core = hypot_core_fma32 mn mx in
+    let is_zero = eq ax f32_zero && eq ay f32_zero in
+    let is_inf = eq ax f32_pos_inf || eq ay f32_pos_inf in
+    cond is_inf f32_pos_inf (cond is_zero f32_zero core)
+
+-- Estrin degree-10 FMA polynomial for ln(1 + f) = f + f^2 * (-0.5 + f * P7(f)).
+abbrev pub log_estrin_poly32 : Float → Float
+log_estrin_poly32 f =
+    let f2 = mul binary32 f f in
+    let f4 = mul binary32 f2 f2 in
+    let q0 = mul_add binary32 log_c1 f log_c0 in
+    let q1 = mul_add binary32 log_c3 f log_c2 in
+    let q2 = mul_add binary32 log_c5 f log_c4 in
+    let q3 = mul_add binary32 log_c7 f log_c6 in
+    let r0 = mul_add binary32 q1 f2 q0 in
+    let r1 = mul_add binary32 q3 f2 q2 in
+    let p7 = mul_add binary32 r1 f4 r0 in
+    let p = mul_add binary32 p7 f f32_neg_half in
+    mul_add binary32 f2 p f
+
+-- IEEE-754 log(x) with subnormal scaling, [sqrt(0.5), sqrt(2)) range reduction,
+-- Estrin polynomial evaluation, and Cody-Waite reconstruction via dsp_core::cw_reduce_fma32.
+abbrev pub log_spec : Float → Float
+log_spec x =
+    let is_sub = lt x f32_min_normal in
+    let xs = cond is_sub (mul binary32 x f32_pow24) x in
+    let u = to_bits binary32 xs in
+    let v = (u + 2 ^ 32 - 0x3f3504f3) % 2 ^ 32 in
+    let vi = signed 32 v in
+    let e_raw = floor_div vi (2 ^ 23) in
+    let e_adj = cond is_sub (pos 24) (pos 0) in
+    let e_i = wrapped 32 (e_raw -ℤ e_adj) in
+    let e = of_int binary32 e_i in
+    let m_bits = (bit_and v 0x007fffff + 0x3f3504f3) % 2 ^ 32 in
+    let m = of_bits binary32 m_bits in
+    let f = sub binary32 m f32_one in
+    let poly = log_estrin_poly32 f in
+    let res = cw_reduce_fma32 poly e log_ln2_lo log_ln2_hi in
+    let is_zero = eq x f32_zero in
+    let is_inf = eq x f32_pos_inf in
+    let is_nonneg = le f32_zero x in
+    let r1 = cond is_zero f32_neg_inf res in
+    let r2 = cond is_inf f32_pos_inf r1 in
+    cond is_nonneg r2 canonical_nan
+
+-- Exact rational degree-7 Horner and Estrin forms for P7(f) equivalence proof.
+abbrev pub log_poly7_horner_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+log_poly7_horner_q f c0 c1 c2 c3 c4 c5 c6 c7 =
+    c0 +ℚ f *ℚ (c1 +ℚ f *ℚ (c2 +ℚ f *ℚ (c3 +ℚ f *ℚ (c4 +ℚ f *ℚ (c5 +ℚ f *ℚ (c6 +ℚ f *ℚ c7))))))
+
+abbrev pub log_poly7_estrin_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+log_poly7_estrin_q f c0 c1 c2 c3 c4 c5 c6 c7 =
+    let f2 = f *ℚ f in
+    let f4 = f2 *ℚ f2 in
+    let q0 = c0 +ℚ c1 *ℚ f in
+    let q1 = c2 +ℚ c3 *ℚ f in
+    let q2 = c4 +ℚ c5 *ℚ f in
+    let q3 = c6 +ℚ c7 *ℚ f in
+    let r0 = q0 +ℚ q1 *ℚ f2 in
+    let r1 = q2 +ℚ q3 *ℚ f2 in
+    r0 +ℚ r1 *ℚ f4

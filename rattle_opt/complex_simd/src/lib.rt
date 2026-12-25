@@ -1,0 +1,792 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Formally proved (`#![total]`, `proved = True`, 0 axioms) scalar (`base`) and AVX2+FMA SIMD
+//! (`opt`: `f32x8` and `f64x4`) SoA batch kernels for Kokkos `Complex<f32>` and `Complex<f64>`:
+//! `cmul`, `conj_cmul`, `cmac`, and `mag`.
+//!
+//! Every `*_base` and `*_opt` pair shares the exact Regime B IEEE-754 FMA specification from
+//! `@rattle_dsp_proofs//dsp_core` at every index `k < len` (0 ULP match, up to NaN payload).
+
+use core::simd::prelude::*;
+use dsp_core::{
+    cmac_fma32, cmac_fma64, cmac_fma_f32x8, cmac_fma_f64x4, cmul_fma32, cmul_fma64,
+    cmul_fma_f32x8, cmul_fma_f64x4, conj_cmul_fma32, conj_cmul_fma64, conj_cmul_fma_f32x8,
+    conj_cmul_fma_f64x4, mag_fma_f32x8, mul32,
+};
+
+ghost { from RattleIeee.Float use canonicalize };
+
+// ============================================================================
+// Scalar magnitude helper matching `dsp_core::specs::mag_fma32`
+// ============================================================================
+
+/// Scalar `|z| = sqrt(fma(re, re, im * im))`, binary32.
+#[inline(always)]
+pub fn mag_fma32(re: f32, im: f32) -> f32
+    ensures { canonicalize result ≡ specs.mag_fma32 re im }
+{
+    let im2 = mul32(im, im);
+    let msq = re.mul_add(re, im2);
+    msq.sqrt()
+}
+
+// ============================================================================
+// Unchecked SIMD slice load/store helpers with full elementwise contracts
+// ============================================================================
+
+#[inline(always)]
+fn load_f32x8(s: &[f32], off: usize) -> f32x8
+    requires { off + 8 ≤ length s.now }
+    ensures { (l : ℕ) → l < 8 → specs.lane_f32 result l ≡ specs.lane_f32 s.now (off + l) }
+{
+    unsafe { f32x8::from_slice_unchecked(s.split_at_unchecked(off).1) }
+}
+
+#[inline(always)]
+fn store_f32x8(s: &mut [f32], off: usize, v: f32x8)
+    requires { off + 8 ≤ length s.old }
+    ensures len { length s.new ≡ length s.old }
+    ensures written { (l : ℕ) → l < 8 → specs.lane_f32 s.new (off + l) ≡ specs.lane_f32 v l }
+    ensures outside {
+        (k : ℕ) → (k < off) ⊎ (off + 8 ≤ k) → specs.lane_f32 s.new k ≡ specs.lane_f32 s.old k
+    }
+{
+    unsafe { v.copy_to_slice_unchecked(s.split_at_mut_unchecked(off).1) };
+}
+
+#[inline(always)]
+fn load_f64x4(s: &[f64], off: usize) -> f64x4
+    requires { off + 4 ≤ length s.now }
+    ensures { (l : ℕ) → l < 4 → specs.lane_f64 result l ≡ specs.lane_f64 s.now (off + l) }
+{
+    unsafe { f64x4::from_slice_unchecked(s.split_at_unchecked(off).1) }
+}
+
+#[inline(always)]
+fn store_f64x4(s: &mut [f64], off: usize, v: f64x4)
+    requires { off + 4 ≤ length s.old }
+    ensures len { length s.new ≡ length s.old }
+    ensures written { (l : ℕ) → l < 4 → specs.lane_f64 s.new (off + l) ≡ specs.lane_f64 v l }
+    ensures outside {
+        (k : ℕ) → (k < off) ⊎ (off + 4 ≤ k) → specs.lane_f64 s.new k ≡ specs.lane_f64 s.old k
+    }
+{
+    unsafe { v.copy_to_slice_unchecked(s.split_at_mut_unchecked(off).1) };
+}
+
+// ============================================================================
+// Complex<f32> batch kernels: cmul, conj_cmul, cmac, mag (base & AVX2+FMA opt)
+// ============================================================================
+
+/// Scalar SoA `Complex<f32>` multiply: `out[k] = a[k] * b[k]` with `cmul_fma32` rounding.
+#[inline(never)]
+pub fn cmul_f32_batch_base(
+    ar: &[f32],
+    ai: &[f32],
+    br: &[f32],
+    bi: &[f32],
+    or: &mut [f32],
+    oi: &mut [f32],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length or.old ≡ length ar.now)
+        × (length oi.old ≡ length ar.now)
+    }
+    ensures len { (length or.new ≡ length ar.now) × (length oi.new ≡ length ar.now) }
+    ensures exact {
+        (k : ℕ) → k < length ar.now →
+            (specs.clane_f32 or.new k, specs.clane_f32 oi.new k)
+            ≡ specs.cmul_fma32
+                (specs.lane_f32 ar.now k) (specs.lane_f32 ai.now k)
+                (specs.lane_f32 br.now k) (specs.lane_f32 bi.now k)
+    }
+{
+    let n = ar.len();
+    let mut i: usize = 0;
+    while i < n {
+        let (re, im) = cmul_fma32(ar[i], ai[i], br[i], bi[i]);
+        or[i] = re;
+        oi[i] = im;
+        i += 1;
+    }
+}
+
+/// AVX2+FMA (`f32x8` + scalar tail) SoA `Complex<f32>` multiply, bit-exact with `cmul_f32_batch_base`.
+#[inline(never)]
+pub fn cmul_f32_batch_opt(
+    ar: &[f32],
+    ai: &[f32],
+    br: &[f32],
+    bi: &[f32],
+    or: &mut [f32],
+    oi: &mut [f32],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length or.old ≡ length ar.now)
+        × (length oi.old ≡ length ar.now)
+    }
+    ensures len { (length or.new ≡ length ar.now) × (length oi.new ≡ length ar.now) }
+    ensures exact {
+        (k : ℕ) → k < length ar.now →
+            (specs.clane_f32 or.new k, specs.clane_f32 oi.new k)
+            ≡ specs.cmul_fma32
+                (specs.lane_f32 ar.now k) (specs.lane_f32 ai.now k)
+                (specs.lane_f32 br.now k) (specs.lane_f32 bi.now k)
+    }
+{
+    let n = ar.len();
+    let mut i: usize = 0;
+    while n - i >= 8 {
+        let (vr, vi) = cmul_fma_f32x8(
+            load_f32x8(ar, i),
+            load_f32x8(ai, i),
+            load_f32x8(br, i),
+            load_f32x8(bi, i),
+        );
+        store_f32x8(or, i, vr);
+        store_f32x8(oi, i, vi);
+        i += 8;
+    }
+    while i < n {
+        let (re, im) = cmul_fma32(ar[i], ai[i], br[i], bi[i]);
+        or[i] = re;
+        oi[i] = im;
+        i += 1;
+    }
+}
+
+/// Scalar SoA `Complex<f32>` conjugate multiply: `out[k] = a[k] * conj(b[k])` with `conj_cmul_fma32`.
+#[inline(never)]
+pub fn conj_cmul_f32_batch_base(
+    ar: &[f32],
+    ai: &[f32],
+    br: &[f32],
+    bi: &[f32],
+    or: &mut [f32],
+    oi: &mut [f32],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length or.old ≡ length ar.now)
+        × (length oi.old ≡ length ar.now)
+    }
+    ensures len { (length or.new ≡ length ar.now) × (length oi.new ≡ length ar.now) }
+    ensures exact {
+        (k : ℕ) → k < length ar.now →
+            (specs.clane_f32 or.new k, specs.clane_f32 oi.new k)
+            ≡ specs.conj_cmul_fma32
+                (specs.lane_f32 ar.now k) (specs.lane_f32 ai.now k)
+                (specs.lane_f32 br.now k) (specs.lane_f32 bi.now k)
+    }
+{
+    let n = ar.len();
+    let mut i: usize = 0;
+    while i < n {
+        let (re, im) = conj_cmul_fma32(ar[i], ai[i], br[i], bi[i]);
+        or[i] = re;
+        oi[i] = im;
+        i += 1;
+    }
+}
+
+/// AVX2+FMA (`f32x8` + scalar tail) SoA `Complex<f32>` conjugate multiply, bit-exact with `conj_cmul_f32_batch_base`.
+#[inline(never)]
+pub fn conj_cmul_f32_batch_opt(
+    ar: &[f32],
+    ai: &[f32],
+    br: &[f32],
+    bi: &[f32],
+    or: &mut [f32],
+    oi: &mut [f32],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length or.old ≡ length ar.now)
+        × (length oi.old ≡ length ar.now)
+    }
+    ensures len { (length or.new ≡ length ar.now) × (length oi.new ≡ length ar.now) }
+    ensures exact {
+        (k : ℕ) → k < length ar.now →
+            (specs.clane_f32 or.new k, specs.clane_f32 oi.new k)
+            ≡ specs.conj_cmul_fma32
+                (specs.lane_f32 ar.now k) (specs.lane_f32 ai.now k)
+                (specs.lane_f32 br.now k) (specs.lane_f32 bi.now k)
+    }
+{
+    let n = ar.len();
+    let mut i: usize = 0;
+    while n - i >= 8 {
+        let (vr, vi) = conj_cmul_fma_f32x8(
+            load_f32x8(ar, i),
+            load_f32x8(ai, i),
+            load_f32x8(br, i),
+            load_f32x8(bi, i),
+        );
+        store_f32x8(or, i, vr);
+        store_f32x8(oi, i, vi);
+        i += 8;
+    }
+    while i < n {
+        let (re, im) = conj_cmul_fma32(ar[i], ai[i], br[i], bi[i]);
+        or[i] = re;
+        oi[i] = im;
+        i += 1;
+    }
+}
+
+/// Scalar SoA `Complex<f32>` multiply-accumulate: `acc[k] += a[k] * b[k]` with `cmac_fma32`.
+#[inline(never)]
+pub fn cmac_f32_batch_base(
+    ar: &[f32],
+    ai: &[f32],
+    br: &[f32],
+    bi: &[f32],
+    acc_r: &mut [f32],
+    acc_i: &mut [f32],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length acc_r.old ≡ length ar.now)
+        × (length acc_i.old ≡ length ar.now)
+    }
+    ensures len { (length acc_r.new ≡ length ar.now) × (length acc_i.new ≡ length ar.now) }
+    ensures exact {
+        (k : ℕ) → k < length ar.now →
+            (specs.clane_f32 acc_r.new k, specs.clane_f32 acc_i.new k)
+            ≡ specs.cmac_fma32
+                (specs.lane_f32 acc_r.old k) (specs.lane_f32 acc_i.old k)
+                (specs.lane_f32 ar.now k) (specs.lane_f32 ai.now k)
+                (specs.lane_f32 br.now k) (specs.lane_f32 bi.now k)
+    }
+{
+    let n = ar.len();
+    let mut i: usize = 0;
+    while i < n {
+        let (re, im) = cmac_fma32(acc_r[i], acc_i[i], ar[i], ai[i], br[i], bi[i]);
+        acc_r[i] = re;
+        acc_i[i] = im;
+        i += 1;
+    }
+}
+
+/// AVX2+FMA (`f32x8` + scalar tail) SoA `Complex<f32>` multiply-accumulate, bit-exact with `cmac_f32_batch_base`.
+#[inline(never)]
+pub fn cmac_f32_batch_opt(
+    ar: &[f32],
+    ai: &[f32],
+    br: &[f32],
+    bi: &[f32],
+    acc_r: &mut [f32],
+    acc_i: &mut [f32],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length acc_r.old ≡ length ar.now)
+        × (length acc_i.old ≡ length ar.now)
+    }
+    ensures len { (length acc_r.new ≡ length ar.now) × (length acc_i.new ≡ length ar.now) }
+    ensures exact {
+        (k : ℕ) → k < length ar.now →
+            (specs.clane_f32 acc_r.new k, specs.clane_f32 acc_i.new k)
+            ≡ specs.cmac_fma32
+                (specs.lane_f32 acc_r.old k) (specs.lane_f32 acc_i.old k)
+                (specs.lane_f32 ar.now k) (specs.lane_f32 ai.now k)
+                (specs.lane_f32 br.now k) (specs.lane_f32 bi.now k)
+    }
+{
+    let n = ar.len();
+    let mut i: usize = 0;
+    while n - i >= 8 {
+        let (vr, vi) = cmac_fma_f32x8(
+            load_f32x8(acc_r, i),
+            load_f32x8(acc_i, i),
+            load_f32x8(ar, i),
+            load_f32x8(ai, i),
+            load_f32x8(br, i),
+            load_f32x8(bi, i),
+        );
+        store_f32x8(acc_r, i, vr);
+        store_f32x8(acc_i, i, vi);
+        i += 8;
+    }
+    while i < n {
+        let (re, im) = cmac_fma32(acc_r[i], acc_i[i], ar[i], ai[i], br[i], bi[i]);
+        acc_r[i] = re;
+        acc_i[i] = im;
+        i += 1;
+    }
+}
+
+/// Scalar SoA `Complex<f32>` magnitude: `out[k] = sqrt(fma(re[k], re[k], im[k] * im[k]))`.
+#[inline(never)]
+pub fn mag_f32_batch_base(re: &[f32], im: &[f32], out: &mut [f32])
+    requires {
+        (length im.now ≡ length re.now)
+        × (length out.old ≡ length re.now)
+    }
+    ensures len { length out.new ≡ length re.now }
+    ensures exact {
+        (k : ℕ) → k < length re.now →
+            specs.clane_f32 out.new k
+            ≡ specs.mag_fma32 (specs.lane_f32 re.now k) (specs.lane_f32 im.now k)
+    }
+{
+    let n = re.len();
+    let mut i: usize = 0;
+    while i < n {
+        out[i] = mag_fma32(re[i], im[i]);
+        i += 1;
+    }
+}
+
+/// AVX2+FMA (`f32x8` + scalar tail) SoA `Complex<f32>` magnitude, bit-exact with `mag_f32_batch_base`.
+#[inline(never)]
+pub fn mag_f32_batch_opt(re: &[f32], im: &[f32], out: &mut [f32])
+    requires {
+        (length im.now ≡ length re.now)
+        × (length out.old ≡ length re.now)
+    }
+    ensures len { length out.new ≡ length re.now }
+    ensures exact {
+        (k : ℕ) → k < length re.now →
+            specs.clane_f32 out.new k
+            ≡ specs.mag_fma32 (specs.lane_f32 re.now k) (specs.lane_f32 im.now k)
+    }
+{
+    let n = re.len();
+    let mut i: usize = 0;
+    while n - i >= 8 {
+        let vm = mag_fma_f32x8(load_f32x8(re, i), load_f32x8(im, i));
+        store_f32x8(out, i, vm);
+        i += 8;
+    }
+    while i < n {
+        out[i] = mag_fma32(re[i], im[i]);
+        i += 1;
+    }
+}
+
+// ============================================================================
+// Complex<f64> batch kernels: cmul, conj_cmul, cmac (base & AVX2+FMA opt)
+// ============================================================================
+
+/// Scalar SoA `Complex<f64>` multiply: `out[k] = a[k] * b[k]` with `cmul_fma64` rounding.
+#[inline(never)]
+pub fn cmul_f64_batch_base(
+    ar: &[f64],
+    ai: &[f64],
+    br: &[f64],
+    bi: &[f64],
+    or: &mut [f64],
+    oi: &mut [f64],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length or.old ≡ length ar.now)
+        × (length oi.old ≡ length ar.now)
+    }
+    ensures len { (length or.new ≡ length ar.now) × (length oi.new ≡ length ar.now) }
+    ensures exact {
+        (k : ℕ) → k < length ar.now →
+            (specs.clane_f64 or.new k, specs.clane_f64 oi.new k)
+            ≡ specs.cmul_fma64
+                (specs.lane_f64 ar.now k) (specs.lane_f64 ai.now k)
+                (specs.lane_f64 br.now k) (specs.lane_f64 bi.now k)
+    }
+{
+    let n = ar.len();
+    let mut i: usize = 0;
+    while i < n {
+        let (re, im) = cmul_fma64(ar[i], ai[i], br[i], bi[i]);
+        or[i] = re;
+        oi[i] = im;
+        i += 1;
+    }
+}
+
+/// AVX2+FMA (`f64x4` + scalar tail) SoA `Complex<f64>` multiply, bit-exact with `cmul_f64_batch_base`.
+#[inline(never)]
+pub fn cmul_f64_batch_opt(
+    ar: &[f64],
+    ai: &[f64],
+    br: &[f64],
+    bi: &[f64],
+    or: &mut [f64],
+    oi: &mut [f64],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length or.old ≡ length ar.now)
+        × (length oi.old ≡ length ar.now)
+    }
+    ensures len { (length or.new ≡ length ar.now) × (length oi.new ≡ length ar.now) }
+    ensures exact {
+        (k : ℕ) → k < length ar.now →
+            (specs.clane_f64 or.new k, specs.clane_f64 oi.new k)
+            ≡ specs.cmul_fma64
+                (specs.lane_f64 ar.now k) (specs.lane_f64 ai.now k)
+                (specs.lane_f64 br.now k) (specs.lane_f64 bi.now k)
+    }
+{
+    let n = ar.len();
+    let mut i: usize = 0;
+    while n - i >= 4 {
+        let (vr, vi) = cmul_fma_f64x4(
+            load_f64x4(ar, i),
+            load_f64x4(ai, i),
+            load_f64x4(br, i),
+            load_f64x4(bi, i),
+        );
+        store_f64x4(or, i, vr);
+        store_f64x4(oi, i, vi);
+        i += 4;
+    }
+    while i < n {
+        let (re, im) = cmul_fma64(ar[i], ai[i], br[i], bi[i]);
+        or[i] = re;
+        oi[i] = im;
+        i += 1;
+    }
+}
+
+/// Scalar SoA `Complex<f64>` conjugate multiply: `out[k] = a[k] * conj(b[k])` with `conj_cmul_fma64`.
+#[inline(never)]
+pub fn conj_cmul_f64_batch_base(
+    ar: &[f64],
+    ai: &[f64],
+    br: &[f64],
+    bi: &[f64],
+    or: &mut [f64],
+    oi: &mut [f64],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length or.old ≡ length ar.now)
+        × (length oi.old ≡ length ar.now)
+    }
+    ensures len { (length or.new ≡ length ar.now) × (length oi.new ≡ length ar.now) }
+    ensures exact {
+        (k : ℕ) → k < length ar.now →
+            (specs.clane_f64 or.new k, specs.clane_f64 oi.new k)
+            ≡ specs.conj_cmul_fma64
+                (specs.lane_f64 ar.now k) (specs.lane_f64 ai.now k)
+                (specs.lane_f64 br.now k) (specs.lane_f64 bi.now k)
+    }
+{
+    let n = ar.len();
+    let mut i: usize = 0;
+    while i < n {
+        let (re, im) = conj_cmul_fma64(ar[i], ai[i], br[i], bi[i]);
+        or[i] = re;
+        oi[i] = im;
+        i += 1;
+    }
+}
+
+/// AVX2+FMA (`f64x4` + scalar tail) SoA `Complex<f64>` conjugate multiply, bit-exact with `conj_cmul_f64_batch_base`.
+#[inline(never)]
+pub fn conj_cmul_f64_batch_opt(
+    ar: &[f64],
+    ai: &[f64],
+    br: &[f64],
+    bi: &[f64],
+    or: &mut [f64],
+    oi: &mut [f64],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length or.old ≡ length ar.now)
+        × (length oi.old ≡ length ar.now)
+    }
+    ensures len { (length or.new ≡ length ar.now) × (length oi.new ≡ length ar.now) }
+    ensures exact {
+        (k : ℕ) → k < length ar.now →
+            (specs.clane_f64 or.new k, specs.clane_f64 oi.new k)
+            ≡ specs.conj_cmul_fma64
+                (specs.lane_f64 ar.now k) (specs.lane_f64 ai.now k)
+                (specs.lane_f64 br.now k) (specs.lane_f64 bi.now k)
+    }
+{
+    let n = ar.len();
+    let mut i: usize = 0;
+    while n - i >= 4 {
+        let (vr, vi) = conj_cmul_fma_f64x4(
+            load_f64x4(ar, i),
+            load_f64x4(ai, i),
+            load_f64x4(br, i),
+            load_f64x4(bi, i),
+        );
+        store_f64x4(or, i, vr);
+        store_f64x4(oi, i, vi);
+        i += 4;
+    }
+    while i < n {
+        let (re, im) = conj_cmul_fma64(ar[i], ai[i], br[i], bi[i]);
+        or[i] = re;
+        oi[i] = im;
+        i += 1;
+    }
+}
+
+/// Scalar SoA `Complex<f64>` multiply-accumulate: `acc[k] += a[k] * b[k]` with `cmac_fma64`.
+#[inline(never)]
+pub fn cmac_f64_batch_base(
+    ar: &[f64],
+    ai: &[f64],
+    br: &[f64],
+    bi: &[f64],
+    acc_r: &mut [f64],
+    acc_i: &mut [f64],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length acc_r.old ≡ length ar.now)
+        × (length acc_i.old ≡ length ar.now)
+    }
+    ensures len { (length acc_r.new ≡ length ar.now) × (length acc_i.new ≡ length ar.now) }
+    ensures exact {
+        (k : ℕ) → k < length ar.now →
+            (specs.clane_f64 acc_r.new k, specs.clane_f64 acc_i.new k)
+            ≡ specs.cmac_fma64
+                (specs.lane_f64 acc_r.old k) (specs.lane_f64 acc_i.old k)
+                (specs.lane_f64 ar.now k) (specs.lane_f64 ai.now k)
+                (specs.lane_f64 br.now k) (specs.lane_f64 bi.now k)
+    }
+{
+    let n = ar.len();
+    let mut i: usize = 0;
+    while i < n {
+        let (re, im) = cmac_fma64(acc_r[i], acc_i[i], ar[i], ai[i], br[i], bi[i]);
+        acc_r[i] = re;
+        acc_i[i] = im;
+        i += 1;
+    }
+}
+
+/// AVX2+FMA (`f64x4` + scalar tail) SoA `Complex<f64>` multiply-accumulate, bit-exact with `cmac_f64_batch_base`.
+#[inline(never)]
+pub fn cmac_f64_batch_opt(
+    ar: &[f64],
+    ai: &[f64],
+    br: &[f64],
+    bi: &[f64],
+    acc_r: &mut [f64],
+    acc_i: &mut [f64],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length acc_r.old ≡ length ar.now)
+        × (length acc_i.old ≡ length ar.now)
+    }
+    ensures len { (length acc_r.new ≡ length ar.now) × (length acc_i.new ≡ length ar.now) }
+    ensures exact {
+        (k : ℕ) → k < length ar.now →
+            (specs.clane_f64 acc_r.new k, specs.clane_f64 acc_i.new k)
+            ≡ specs.cmac_fma64
+                (specs.lane_f64 acc_r.old k) (specs.lane_f64 acc_i.old k)
+                (specs.lane_f64 ar.now k) (specs.lane_f64 ai.now k)
+                (specs.lane_f64 br.now k) (specs.lane_f64 bi.now k)
+    }
+{
+    let n = ar.len();
+    let mut i: usize = 0;
+    while n - i >= 4 {
+        let (vr, vi) = cmac_fma_f64x4(
+            load_f64x4(acc_r, i),
+            load_f64x4(acc_i, i),
+            load_f64x4(ar, i),
+            load_f64x4(ai, i),
+            load_f64x4(br, i),
+            load_f64x4(bi, i),
+        );
+        store_f64x4(acc_r, i, vr);
+        store_f64x4(acc_i, i, vi);
+        i += 4;
+    }
+    while i < n {
+        let (re, im) = cmac_fma64(acc_r[i], acc_i[i], ar[i], ai[i], br[i], bi[i]);
+        acc_r[i] = re;
+        acc_i[i] = im;
+        i += 1;
+    }
+}
+
+// ============================================================================
+// Runtime parity tests (0 ULP / bit-exact base vs opt, incl. SIMD + scalar tail)
+// ============================================================================
+
+#[test]
+fn test_cmul_conj_cmac_mag_f32_parity()
+    panics_only_if { ⊤ }
+{
+    // 19 elements = 2 * 8 SIMD lanes + 3 scalar tail elements, with non-trivial FMA values.
+    let ar: [f32; 19] = [
+        3.0, -1.5, 0.33333334, 1.1, -2.7, 0.0, -0.0, 4.25,
+        1.7, -3.1, 0.125, 7.5, -0.6, 2.3, 5.1, -4.9,
+        1.3, -0.7, 3.1415927,
+    ];
+    let ai: [f32; 19] = [
+        4.0, 2.25, -0.7, 2.2, 1.3, 0.0, 1.0, -3.75,
+        -2.9, 1.4, 0.25, -1.5, 0.8, -1.7, 2.4, 3.2,
+        -2.1, 1.9, -2.7182817,
+    ];
+    let br: [f32; 19] = [
+        1.0, 0.75, 1.7, -3.3, 0.9, 5.0, -2.0, 0.5,
+        2.1, -0.3, 4.0, 2.0, -1.2, 0.4, -3.5, 1.8,
+        0.6, 2.5, 1.4142135,
+    ];
+    let bi: [f32; 19] = [
+        -2.0, -1.25, 2.9, 0.4, -4.1, -3.0, 0.0, 1.5,
+        -0.8, 2.6, -2.0, 3.0, 1.1, -2.8, 0.7, -1.1,
+        3.3, -0.4, 1.7320508,
+    ];
+
+    // 1. cmul_f32
+    let mut or_b = [0.0f32; 19];
+    let mut oi_b = [0.0f32; 19];
+    let mut or_o = [0.0f32; 19];
+    let mut oi_o = [0.0f32; 19];
+    cmul_f32_batch_base(&ar, &ai, &br, &bi, &mut or_b, &mut oi_b);
+    cmul_f32_batch_opt(&ar, &ai, &br, &bi, &mut or_o, &mut oi_o);
+    assert_eq!(or_b[0], 11.0);
+    assert_eq!(oi_b[0], -2.0);
+    for i in 0..19 {
+        assert_eq!(or_b[i].to_bits(), or_o[i].to_bits());
+        assert_eq!(oi_b[i].to_bits(), oi_o[i].to_bits());
+    }
+
+    // 2. conj_cmul_f32
+    conj_cmul_f32_batch_base(&ar, &ai, &br, &bi, &mut or_b, &mut oi_b);
+    conj_cmul_f32_batch_opt(&ar, &ai, &br, &bi, &mut or_o, &mut oi_o);
+    // (3 + 4i) * conj(1 - 2i) = (3 + 4i) * (1 + 2i) = -5 + 10i
+    assert_eq!(or_b[0], -5.0);
+    assert_eq!(oi_b[0], 10.0);
+    for i in 0..19 {
+        assert_eq!(or_b[i].to_bits(), or_o[i].to_bits());
+        assert_eq!(oi_b[i].to_bits(), oi_o[i].to_bits());
+    }
+
+    // 3. cmac_f32
+    let mut acc_rb = [1.0f32; 19];
+    let mut acc_ib = [2.0f32; 19];
+    let mut acc_ro = [1.0f32; 19];
+    let mut acc_io = [2.0f32; 19];
+    cmac_f32_batch_base(&ar, &ai, &br, &bi, &mut acc_rb, &mut acc_ib);
+    cmac_f32_batch_opt(&ar, &ai, &br, &bi, &mut acc_ro, &mut acc_io);
+    // (1 + 2i) + (3 + 4i)*(1 - 2i) = (12, 0)
+    assert_eq!(acc_rb[0], 12.0);
+    assert_eq!(acc_ib[0], 0.0);
+    for i in 0..19 {
+        assert_eq!(acc_rb[i].to_bits(), acc_ro[i].to_bits());
+        assert_eq!(acc_ib[i].to_bits(), acc_io[i].to_bits());
+    }
+
+    // 4. mag_f32
+    let mut mag_b = [0.0f32; 19];
+    let mut mag_o = [0.0f32; 19];
+    mag_f32_batch_base(&ar, &ai, &mut mag_b);
+    mag_f32_batch_opt(&ar, &ai, &mut mag_o);
+    // |3 + 4i| = 5
+    assert_eq!(mag_b[0], 5.0);
+    assert_eq!(mag_b[5], 0.0);
+    for i in 0..19 {
+        assert_eq!(mag_b[i].to_bits(), mag_o[i].to_bits());
+    }
+
+    // Empty and short (< 8) slices
+    let empty: [f32; 0] = [];
+    let mut empty_r: [f32; 0] = [];
+    let mut empty_i: [f32; 0] = [];
+    cmul_f32_batch_base(&empty, &empty, &empty, &empty, &mut empty_r, &mut empty_i);
+    cmul_f32_batch_opt(&empty, &empty, &empty, &empty, &mut empty_r, &mut empty_i);
+    mag_f32_batch_base(&empty, &empty, &mut empty_r);
+    mag_f32_batch_opt(&empty, &empty, &mut empty_r);
+}
+
+#[test]
+fn test_cmul_conj_cmac_f64_parity()
+    panics_only_if { ⊤ }
+{
+    // 11 elements = 2 * 4 SIMD lanes + 3 scalar tail elements.
+    let ar: [f64; 11] = [
+        3.0, -1.5, 0.3333333333333333, 1.1, -2.7, 0.0, -0.0, 4.25,
+        1.7, -3.1, 3.141592653589793,
+    ];
+    let ai: [f64; 11] = [
+        4.0, 2.25, -0.7, 2.2, 1.3, 0.0, 1.0, -3.75,
+        -2.9, 1.4, -2.718281828459045,
+    ];
+    let br: [f64; 11] = [
+        1.0, 0.75, 1.7, -3.3, 0.9, 5.0, -2.0, 0.5,
+        2.1, -0.3, 1.4142135623730951,
+    ];
+    let bi: [f64; 11] = [
+        -2.0, -1.25, 2.9, 0.4, -4.1, -3.0, 0.0, 1.5,
+        -0.8, 2.6, 1.7320508075688772,
+    ];
+
+    // 1. cmul_f64
+    let mut or_b = [0.0f64; 11];
+    let mut oi_b = [0.0f64; 11];
+    let mut or_o = [0.0f64; 11];
+    let mut oi_o = [0.0f64; 11];
+    cmul_f64_batch_base(&ar, &ai, &br, &bi, &mut or_b, &mut oi_b);
+    cmul_f64_batch_opt(&ar, &ai, &br, &bi, &mut or_o, &mut oi_o);
+    assert_eq!(or_b[0], 11.0);
+    assert_eq!(oi_b[0], -2.0);
+    for i in 0..11 {
+        assert_eq!(or_b[i].to_bits(), or_o[i].to_bits());
+        assert_eq!(oi_b[i].to_bits(), oi_o[i].to_bits());
+    }
+
+    // 2. conj_cmul_f64
+    conj_cmul_f64_batch_base(&ar, &ai, &br, &bi, &mut or_b, &mut oi_b);
+    conj_cmul_f64_batch_opt(&ar, &ai, &br, &bi, &mut or_o, &mut oi_o);
+    assert_eq!(or_b[0], -5.0);
+    assert_eq!(oi_b[0], 10.0);
+    for i in 0..11 {
+        assert_eq!(or_b[i].to_bits(), or_o[i].to_bits());
+        assert_eq!(oi_b[i].to_bits(), oi_o[i].to_bits());
+    }
+
+    // 3. cmac_f64
+    let mut acc_rb = [1.0f64; 11];
+    let mut acc_ib = [2.0f64; 11];
+    let mut acc_ro = [1.0f64; 11];
+    let mut acc_io = [2.0f64; 11];
+    cmac_f64_batch_base(&ar, &ai, &br, &bi, &mut acc_rb, &mut acc_ib);
+    cmac_f64_batch_opt(&ar, &ai, &br, &bi, &mut acc_ro, &mut acc_io);
+    assert_eq!(acc_rb[0], 12.0);
+    assert_eq!(acc_ib[0], 0.0);
+    for i in 0..11 {
+        assert_eq!(acc_rb[i].to_bits(), acc_ro[i].to_bits());
+        assert_eq!(acc_ib[i].to_bits(), acc_io[i].to_bits());
+    }
+}
