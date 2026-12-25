@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-# Reproducible end-to-end verification gate for Kokkos Rattlecage + Kokkos-Zig rewrite.
+# Reproducible end-to-end verification gate for Kokkos Rattlecage + Zokkos rewrite.
 set -euo pipefail
 
 KRO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -57,27 +57,27 @@ g++ -O3 -std=c++20 -march=znver4 -fno-fast-math -ffp-contract=off -Wall -Wextra 
     -o "$KRO/build/test_rattle_ffi"
 taskset -c 0 "$KRO/build/test_rattle_ffi" --oracle-dir "$KRO/oracle" --rounds 5
 
-echo "=== [5/7] Kokkos-Zig formatting & full unit/integration tests (Debug + ReleaseFast) ==="
+echo "=== [5/7] Zokkos formatting & full unit/integration tests (Debug + ReleaseFast) ==="
 cd "$ZWS"
 zig fmt --check build.zig build.zig.zon src/
 zig build test --summary all
 zig build test -Doptimize=ReleaseFast -Dcpu=native --summary all
 zig build -Doptimize=ReleaseFast -Dcpu=native
-taskset -c 0 ./zig-out/bin/kokkos-bench --rounds 5
+taskset -c 0 ./zig-out/bin/zokkos-bench --rounds 5
 
-echo "=== [6/7] Direct Zig <-> libkokkos_rattle.so dynamic FFI parity ==="
-zig build-exe -lc -OReleaseFast -mcpu=native --dep kokkos \
-    -Mroot=src/bench/rattle_ffi_parity.zig -Mkokkos=src/root.zig \
+echo "=== [6/7] Direct Zokkos <-> libkokkos_rattle.so dynamic FFI parity ==="
+zig build-exe -lc -OReleaseFast -mcpu=native --dep zokkos \
+    -Mroot=src/bench/rattle_ffi_parity.zig -Mzokkos=src/root.zig \
     -femit-bin=zig-out/bin/rattle-ffi-parity
 ./zig-out/bin/rattle-ffi-parity "$KRO/build/libkokkos_rattle.so"
 
 echo "=== [7/7] Cross-architecture checks (aarch64-linux-musl QEMU + aarch64-macos + wasm32-wasi) ==="
 zig build -Dtarget=aarch64-linux-musl -Doptimize=ReleaseFast
-qemu-aarch64-static ./zig-out/bin/kokkos-bench --rounds 3
+qemu-aarch64-static ./zig-out/bin/zokkos-bench --rounds 3
 zig build -Dtarget=aarch64-macos -Doptimize=ReleaseFast
 zig test --test-no-exec -target wasm32-wasi -OReleaseFast src/core/exec_serial.zig
 zig test --test-no-exec -target wasm32-wasi -OReleaseFast src/simd/math.zig
 # Restore native x86-64 binary
 zig build -Doptimize=ReleaseFast -Dcpu=native
 
-echo "=== ALL 7 KOKKOS RATTLECAGE + ZIG REWRITE GATES PASSED ==="
+echo "=== ALL 7 KOKKOS RATTLECAGE + ZOKKOS REWRITE GATES PASSED ==="
