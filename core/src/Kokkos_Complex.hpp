@@ -311,8 +311,6 @@ KOKKOS_INLINE_FUNCTION constexpr bool operator==(
          common_type(x.imag()) == common_type(y.imag());
 }
 
-// TODO (here and elsewhere) decide if we should convert to a Kokkos::complex
-//      and do the comparison in a device-marked function
 #ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
 //! Binary == operator for std::complex complex (deprecated).
 template <class RealType1, class RealType2>
