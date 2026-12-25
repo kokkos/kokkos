@@ -63,7 +63,7 @@ struct HIPReductionsFunctor<FunctorType, true> {
     // cross warp reduction
     __syncthreads();
 
-    unsigned int const num_warps = num_threads / warp_size;
+    unsigned int const num_warps = (num_threads + warp_size - 1) / warp_size;
     for (unsigned int w = shared_elements; w < num_warps;
          w += shared_elements) {
       if (warp_id >= w && warp_id < w + shared_elements) {
@@ -79,7 +79,8 @@ struct HIPReductionsFunctor<FunctorType, true> {
            i < num_warps; i += warp_size) {
         functor.join(&value, &shared_team_buffer_element[i]);
       }
-      scalar_intra_warp_reduction(functor, value, false, warp_size,
+      scalar_intra_warp_reduction(functor, value, false,
+                                  Kokkos::min(warp_size, num_threads),
                                   *my_global_team_buffer_element);
       __threadfence();
     }
@@ -97,8 +98,9 @@ struct HIPReductionsFunctor<FunctorType, true> {
         reinterpret_cast<Scalar*>(shared_data);
     Scalar value                     = shared_team_buffer_elements[threadIdx.y];
     constexpr unsigned int warp_size = Impl::HIPTraits::WarpSize;
-    unsigned int shared_elements     = blockDim.x * blockDim.y / warp_size;
-    unsigned int global_elements     = block_count;
+    unsigned int shared_elements =
+        (blockDim.x * blockDim.y + warp_size - 1) / warp_size;
+    unsigned int global_elements = block_count;
     __syncthreads();
 
     scalar_intra_block_reduction(functor, value, true,
