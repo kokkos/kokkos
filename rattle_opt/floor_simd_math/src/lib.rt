@@ -1,0 +1,756 @@
+#![targets("x86_64-linux")]
+#![total]
+
+use core::simd::StdFloat;
+use core::simd::prelude::*;
+use core::slice::{chunk_at_mut, copy_chunk_at};
+
+use dsp_core::{
+    cw_reduce_fma_f32x8, exp_estrin5_fma_f32x8, hypot_core_fma_f32x8, tanh_rational_f32x8,
+};
+use kokkos_simd_exp_tanh::{exp_f32, tanh_f32};
+use kokkos_simd_hypot_log::{hypot_f32_scalar, log_f32_scalar};
+
+ghost { from RattleIeee.Bits use of_bits, to_bits };
+ghost { from RattleIeee.Float use binary32 };
+ghost { from native.List use get_or };
+
+const INV_LN2: f32 = 1.4426950408889634_f32;
+const MAGIC_F: f32 = 12582912.0_f32;
+const MAGIC_I: i32 = 0x4b40_0000_i32;
+
+const NEG_LN2_HI: f32 = -0.693145751953125_f32;
+const NEG_LN2_LO: f32 = -1.428606765330187e-6_f32;
+
+const EXP_C0: f32 = 0.5_f32;
+const EXP_C1: f32 = 0.16666666_f32;
+const EXP_C2: f32 = 0.041666463_f32;
+const EXP_C3: f32 = 0.008333571_f32;
+const EXP_C4: f32 = 0.0013935087_f32;
+const EXP_C5: f32 = 0.00019739478_f32;
+
+const TANH_SAT: f32 = 9.5_f32;
+
+// ============================================================================
+// Zero-cost register bit-casts & 0-unsafe slice vector loads/stores
+// ============================================================================
+
+#[inline(always)]
+fn floor_f32x8_to_u32x8(v: f32x8) -> u32x8
+    ensures {
+        (l : ℕ) → l < 8 → get_or result l 0 ≡ to_bits binary32 (specs.lane_f32 v l)
+    }
+{
+    let a = v.to_array();
+    u32x8::from_array([
+        a[0].to_bits(), a[1].to_bits(), a[2].to_bits(), a[3].to_bits(),
+        a[4].to_bits(), a[5].to_bits(), a[6].to_bits(), a[7].to_bits(),
+    ])
+}
+
+#[inline(always)]
+fn floor_u32x8_to_f32x8(v: u32x8) -> f32x8
+    ensures {
+        (l : ℕ) → l < 8 → specs.lane_f32 result l ≡ of_bits binary32 (get_or v l 0)
+    }
+{
+    let a = v.to_array();
+    f32x8::from_array([
+        f32::from_bits(a[0]), f32::from_bits(a[1]), f32::from_bits(a[2]), f32::from_bits(a[3]),
+        f32::from_bits(a[4]), f32::from_bits(a[5]), f32::from_bits(a[6]), f32::from_bits(a[7]),
+    ])
+}
+
+#[inline(always)]
+fn floor_load8(s: &[f32], idx: usize) -> f32x8
+    requires { idx + 8 ≤ length s.now }
+    ensures { (l : ℕ) → l < 8 → specs.lane_f32 result l ≡ specs.lane_f32 s.now (idx + l) }
+{
+    f32x8::from_array(copy_chunk_at::<f32, 8>(s, idx))
+}
+
+#[inline(always)]
+fn floor_store8(out: &mut [f32], idx: usize, v: f32x8)
+    requires { idx + 8 ≤ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures inside { (l : ℕ) → l < 8 → specs.lane_f32 out.new (idx + l) ≡ specs.lane_f32 v l }
+    ensures before { (k : ℕ) → k < idx → specs.lane_f32 out.new k ≡ specs.lane_f32 out.old k }
+{
+    *chunk_at_mut::<f32, 8>(out, idx) = v.to_array();
+}
+
+// ============================================================================
+// 1. Floor `exp_f32_batch_floor`: single-scale AVX2/FMA fast path + cold fallback
+// ============================================================================
+
+#[inline(always)]
+fn exp_core_single_f32x8(x: f32x8) -> f32x8
+    requires { (l : ℕ) → l < 8 → specs.FloorExpFast (specs.lane_f32 x l) }
+    ensures {
+        (l : ℕ) → l < 8 → specs.clane_f32 result l ≡ specs.exp_spec (specs.lane_f32 x l)
+    }
+{
+    let magic_v = f32x8::splat(MAGIC_F);
+    let qm = x.mul_add(f32x8::splat(INV_LN2), magic_v);
+    let qf = qm - magic_v;
+    let r = cw_reduce_fma_f32x8(
+        x,
+        qf,
+        f32x8::splat(NEG_LN2_HI),
+        f32x8::splat(NEG_LN2_LO),
+    );
+    let p = exp_estrin5_fma_f32x8(
+        r,
+        f32x8::splat(EXP_C0),
+        f32x8::splat(EXP_C1),
+        f32x8::splat(EXP_C2),
+        f32x8::splat(EXP_C3),
+        f32x8::splat(EXP_C4),
+        f32x8::splat(EXP_C5),
+    );
+    let bias = u32x8::splat(0x3f80_0000u32);
+    let s = floor_u32x8_to_f32x8((floor_f32x8_to_u32x8(qm) << u32x8::splat(23)) + bias);
+    p * s
+}
+
+#[cold]
+#[inline(never)]
+fn exp_slow_at(inp: &[f32], out: &mut [f32], start: usize, count: usize)
+    requires { length inp.now ≡ length out.old }
+    requires { start + count ≤ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures inside {
+        (l : ℕ) → l < count →
+            specs.clane_f32 out.new (start + l) ≡ specs.exp_spec (specs.lane_f32 inp.now (start + l))
+    }
+    ensures before { (k : ℕ) → k < start → specs.lane_f32 out.new k ≡ specs.lane_f32 out.old k }
+{
+    let mut j: usize = 0;
+    'slow: while j < count {
+        out[start + j] = exp_f32(inp[start + j]);
+        j += 1;
+    }
+}
+
+#[inline(always)]
+fn exp_block32_at(inp: &[f32], out: &mut [f32], idx: usize)
+    requires { length inp.now ≡ length out.old }
+    requires { idx + 32 ≤ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures inside {
+        (l : ℕ) → l < 32 →
+            specs.clane_f32 out.new (idx + l) ≡ specs.exp_spec (specs.lane_f32 inp.now (idx + l))
+    }
+    ensures before { (k : ℕ) → k < idx → specs.lane_f32 out.new k ≡ specs.lane_f32 out.old k }
+{
+    let abs_m = u32x8::splat(0x7fff_ffffu32);
+    let lim = i32x8::splat(0x42a8_0000_i32);
+    let m0 = (floor_f32x8_to_u32x8(floor_load8(inp, idx)) & abs_m).cast_signed();
+    let m1 = (floor_f32x8_to_u32x8(floor_load8(inp, idx + 8)) & abs_m).cast_signed();
+    let m2 = (floor_f32x8_to_u32x8(floor_load8(inp, idx + 16)) & abs_m).cast_signed();
+    let m3 = (floor_f32x8_to_u32x8(floor_load8(inp, idx + 24)) & abs_m).cast_signed();
+    let m01 = m0.simd_max(m1);
+    let m23 = m2.simd_max(m3);
+    let mx = m01.simd_max(m23);
+    if mx.simd_le(lim).all() {
+        floor_store8(out, idx, exp_core_single_f32x8(floor_load8(inp, idx)));
+        floor_store8(out, idx + 8, exp_core_single_f32x8(floor_load8(inp, idx + 8)));
+        floor_store8(out, idx + 16, exp_core_single_f32x8(floor_load8(inp, idx + 16)));
+        floor_store8(out, idx + 24, exp_core_single_f32x8(floor_load8(inp, idx + 24)));
+    } else {
+        exp_slow_at(inp, out, idx, 32);
+    }
+}
+
+#[inline(always)]
+fn exp_block16_at(inp: &[f32], out: &mut [f32], idx: usize)
+    requires { length inp.now ≡ length out.old }
+    requires { idx + 16 ≤ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures inside {
+        (l : ℕ) → l < 16 →
+            specs.clane_f32 out.new (idx + l) ≡ specs.exp_spec (specs.lane_f32 inp.now (idx + l))
+    }
+    ensures before { (k : ℕ) → k < idx → specs.lane_f32 out.new k ≡ specs.lane_f32 out.old k }
+{
+    let abs_m = u32x8::splat(0x7fff_ffffu32);
+    let lim = i32x8::splat(0x42a8_0000_i32);
+    let m0 = (floor_f32x8_to_u32x8(floor_load8(inp, idx)) & abs_m).cast_signed();
+    let m1 = (floor_f32x8_to_u32x8(floor_load8(inp, idx + 8)) & abs_m).cast_signed();
+    if m0.simd_max(m1).simd_le(lim).all() {
+        floor_store8(out, idx, exp_core_single_f32x8(floor_load8(inp, idx)));
+        floor_store8(out, idx + 8, exp_core_single_f32x8(floor_load8(inp, idx + 8)));
+    } else {
+        exp_slow_at(inp, out, idx, 16);
+    }
+}
+
+/// Silicon-floor batch `exp(f32)` (32-wide main loop + 16-wide cleanup + scalar tail).
+/// Bit-exact lane-for-lane with `kokkos_simd_exp_tanh::specs::exp_spec` (<= 1 ULP).
+pub fn exp_f32_batch_floor(inp: &[f32], out: &mut [f32])
+    requires { length inp.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length inp.now →
+            specs.clane_f32 out.new k ≡ specs.exp_spec (specs.lane_f32 inp.now k)
+    }
+{
+    let n = inp.len();
+    let mut i: usize = 0;
+    'vec32: while n - i >= 32 {
+        exp_block32_at(inp, out, i);
+        i += 32;
+    }
+    if n - i >= 16 {
+        exp_block16_at(inp, out, i);
+        i += 16;
+    }
+    'tail: while i < n {
+        out[i] = exp_f32(inp[i]);
+        i += 1;
+    }
+}
+
+// ============================================================================
+// 2. Floor `tanh_f32_batch_floor`: 100% branchless NaN-preserving AVX2/FMA
+// ============================================================================
+
+#[inline(always)]
+fn tanh_core_branchless_f32x8(x: f32x8) -> f32x8
+    ensures {
+        (l : ℕ) → l < 8 → specs.clane_f32 result l ≡ specs.tanh_spec (specs.lane_f32 x l)
+    }
+{
+    let xb = floor_f32x8_to_u32x8(x);
+    let abs_mask = u32x8::splat(0x7fff_ffffu32);
+    let sign_bits = xb & !abs_mask;
+    let ax = floor_u32x8_to_f32x8(xb & abs_mask);
+    let sat = f32x8::splat(TANH_SAT);
+    let a = ax.simd_gt(sat).select(sat, ax);
+    let x2 = a + a;
+
+    let magic_v = f32x8::splat(MAGIC_F);
+    let qm = x2.mul_add(f32x8::splat(INV_LN2), magic_v);
+    let qf = qm - magic_v;
+    let r = cw_reduce_fma_f32x8(
+        x2,
+        qf,
+        f32x8::splat(NEG_LN2_HI),
+        f32x8::splat(NEG_LN2_LO),
+    );
+
+    let q0 = r.mul_add(f32x8::splat(EXP_C1), f32x8::splat(EXP_C0));
+    let q1 = r.mul_add(f32x8::splat(EXP_C3), f32x8::splat(EXP_C2));
+    let q2 = r.mul_add(f32x8::splat(EXP_C5), f32x8::splat(EXP_C4));
+    let r2 = r * r;
+    let r4 = r2 * r2;
+    let lo = r2.mul_add(q1, q0);
+    let p0 = r4.mul_add(q2, lo);
+    let y = r2.mul_add(p0, r);
+
+    let bias = u32x8::splat(0x3f80_0000u32);
+    let scale = floor_u32x8_to_f32x8((floor_f32x8_to_u32x8(qm) << u32x8::splat(23)) + bias);
+    let sm1 = scale - f32x8::splat(1.0_f32);
+    let em1 = y.mul_add(scale, sm1);
+    let z0 = tanh_rational_f32x8(em1);
+    floor_u32x8_to_f32x8(sign_bits ^ floor_f32x8_to_u32x8(z0))
+}
+
+#[inline(always)]
+fn tanh_block32_at(inp: &[f32], out: &mut [f32], idx: usize)
+    requires { length inp.now ≡ length out.old }
+    requires { idx + 32 ≤ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures inside {
+        (l : ℕ) → l < 32 →
+            specs.clane_f32 out.new (idx + l) ≡ specs.tanh_spec (specs.lane_f32 inp.now (idx + l))
+    }
+    ensures before { (k : ℕ) → k < idx → specs.lane_f32 out.new k ≡ specs.lane_f32 out.old k }
+{
+    floor_store8(out, idx, tanh_core_branchless_f32x8(floor_load8(inp, idx)));
+    floor_store8(out, idx + 8, tanh_core_branchless_f32x8(floor_load8(inp, idx + 8)));
+    floor_store8(out, idx + 16, tanh_core_branchless_f32x8(floor_load8(inp, idx + 16)));
+    floor_store8(out, idx + 24, tanh_core_branchless_f32x8(floor_load8(inp, idx + 24)));
+}
+
+#[inline(always)]
+fn tanh_block16_at(inp: &[f32], out: &mut [f32], idx: usize)
+    requires { length inp.now ≡ length out.old }
+    requires { idx + 16 ≤ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures inside {
+        (l : ℕ) → l < 16 →
+            specs.clane_f32 out.new (idx + l) ≡ specs.tanh_spec (specs.lane_f32 inp.now (idx + l))
+    }
+    ensures before { (k : ℕ) → k < idx → specs.lane_f32 out.new k ≡ specs.lane_f32 out.old k }
+{
+    floor_store8(out, idx, tanh_core_branchless_f32x8(floor_load8(inp, idx)));
+    floor_store8(out, idx + 8, tanh_core_branchless_f32x8(floor_load8(inp, idx + 8)));
+}
+
+/// Silicon-floor branchless batch `tanh(f32)` (32-wide main loop + 16-wide cleanup + scalar tail).
+/// Bit-exact lane-for-lane with `kokkos_simd_exp_tanh::specs::tanh_spec` (<= 2 ULP).
+pub fn tanh_f32_batch_floor(inp: &[f32], out: &mut [f32])
+    requires { length inp.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length inp.now →
+            specs.clane_f32 out.new k ≡ specs.tanh_spec (specs.lane_f32 inp.now k)
+    }
+{
+    let n = inp.len();
+    let mut i: usize = 0;
+    'vec32: while n - i >= 32 {
+        tanh_block32_at(inp, out, i);
+        i += 32;
+    }
+    if n - i >= 16 {
+        tanh_block16_at(inp, out, i);
+        i += 16;
+    }
+    'tail: while i < n {
+        out[i] = tanh_f32(inp[i]);
+        i += 1;
+    }
+}
+
+// ============================================================================
+// 3. Floor `hypot_f32_batch_floor`: 0-spill interleaved fast-path + cold fallback
+// ============================================================================
+
+#[cold]
+#[inline(never)]
+fn hypot_slow_at(x: &[f32], y: &[f32], out: &mut [f32], start: usize, count: usize)
+    requires { length x.now ≡ length out.old }
+    requires { length y.now ≡ length out.old }
+    requires { start + count ≤ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures inside {
+        (l : ℕ) → l < count →
+            specs.clane_f32 out.new (start + l)
+            ≡ specs.hypot_spec (specs.lane_f32 x.now (start + l)) (specs.lane_f32 y.now (start + l))
+    }
+    ensures before { (k : ℕ) → k < start → specs.lane_f32 out.new k ≡ specs.lane_f32 out.old k }
+{
+    let mut j: usize = 0;
+    'slow: while j < count {
+        out[start + j] = hypot_f32_scalar(x[start + j], y[start + j]);
+        j += 1;
+    }
+}
+
+#[inline(always)]
+fn hypot_block16_at(x: &[f32], y: &[f32], out: &mut [f32], idx: usize)
+    requires { length x.now ≡ length out.old }
+    requires { length y.now ≡ length out.old }
+    requires { idx + 16 ≤ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures inside {
+        (l : ℕ) → l < 16 →
+            specs.clane_f32 out.new (idx + l)
+            ≡ specs.hypot_spec (specs.lane_f32 x.now (idx + l)) (specs.lane_f32 y.now (idx + l))
+    }
+    ensures before { (k : ℕ) → k < idx → specs.lane_f32 out.new k ≡ specs.lane_f32 out.old k }
+{
+    let ax0 = floor_load8(x, idx).abs();
+    let ay0 = floor_load8(y, idx).abs();
+    let s0 = ax0.simd_lt(ay0);
+    let mx0 = s0.select(ay0, ax0);
+    let mn0 = s0.select(ax0, ay0);
+
+    let ax1 = floor_load8(x, idx + 8).abs();
+    let ay1 = floor_load8(y, idx + 8).abs();
+    let s1 = ax1.simd_lt(ay1);
+    let mx1 = s1.select(ay1, ax1);
+    let mn1 = s1.select(ax1, ay1);
+
+    let u0 = floor_f32x8_to_u32x8(mx0).cast_signed();
+    let u1 = floor_f32x8_to_u32x8(mx1).cast_signed();
+    let ok = u0.simd_min(u1).simd_gt(i32x8::splat(0))
+        & u0.simd_max(u1).simd_lt(i32x8::splat(0x7f80_0000_i32));
+    if ok.all() {
+        let r0 = hypot_core_fma_f32x8(mn0, mx0);
+        let r1 = hypot_core_fma_f32x8(mn1, mx1);
+        floor_store8(out, idx, r0);
+        floor_store8(out, idx + 8, r1);
+    } else {
+        hypot_slow_at(x, y, out, idx, 16);
+    }
+}
+
+/// Silicon-floor batch `hypot(f32, f32)` (32-wide main loop + 16-wide cleanup + scalar tail).
+/// Bit-exact lane-for-lane with `kokkos_simd_hypot_log::specs::hypot_spec` (<= 2 ULP, exact special values).
+pub fn hypot_f32_batch_floor(x: &[f32], y: &[f32], out: &mut [f32])
+    requires { length x.now ≡ length out.old }
+    requires { length y.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length out.new →
+            specs.clane_f32 out.new k
+            ≡ specs.hypot_spec (specs.lane_f32 x.now k) (specs.lane_f32 y.now k)
+    }
+{
+    let n = out.len();
+    let mut i: usize = 0;
+    'vec32: while n - i >= 32 {
+        hypot_block16_at(x, y, out, i);
+        hypot_block16_at(x, y, out, i + 16);
+        i += 32;
+    }
+    if n - i >= 16 {
+        hypot_block16_at(x, y, out, i);
+        i += 16;
+    }
+    'tail: while i < n {
+        out[i] = hypot_f32_scalar(x[i], y[i]);
+        i += 1;
+    }
+}
+
+// ============================================================================
+// 4. Floor `log_f32_batch_floor`: magic i32->f32 fast path + cold fallback
+// ============================================================================
+
+#[inline(always)]
+fn log_core_fast_f32x8(x: f32x8) -> f32x8
+    requires { (l : ℕ) → l < 8 → specs.FloorLogFast (specs.lane_f32 x l) }
+    ensures {
+        (l : ℕ) → l < 8 → specs.clane_f32 result l ≡ specs.log_spec (specs.lane_f32 x l)
+    }
+{
+    let u = floor_f32x8_to_u32x8(x);
+    let v_magic = u32x8::splat(0x3f35_04f3u32);
+    let v = u - v_magic;
+    let e_raw = v.cast_signed() >> i32x8::splat(23);
+    let e_bits = (e_raw + i32x8::splat(MAGIC_I)).cast_unsigned();
+    let e = floor_u32x8_to_f32x8(e_bits) - f32x8::splat(MAGIC_F);
+
+    let m = floor_u32x8_to_f32x8((v & u32x8::splat(0x007f_ffffu32)) + v_magic);
+    let f = m - f32x8::splat(1.0_f32);
+    let f2 = f * f;
+    let f4 = f2 * f2;
+
+    let q0 = f32x8::splat(f32::from_bits(0xbe80_0113)).mul_add(f, f32x8::splat(f32::from_bits(0x3eaa_aaaa)));
+    let q1 = f32x8::splat(f32::from_bits(0xbe2a_392c)).mul_add(f, f32x8::splat(f32::from_bits(0x3e4c_d002)));
+    let q2 = f32x8::splat(f32::from_bits(0xbe06_c27f)).mul_add(f, f32x8::splat(f32::from_bits(0x3e11_6d4d)));
+    let q3 = f32x8::splat(f32::from_bits(0xbd9c_56dc)).mul_add(f, f32x8::splat(f32::from_bits(0x3e02_abe5)));
+    let r0 = q1.mul_add(f2, q0);
+    let r1 = q3.mul_add(f2, q2);
+    let p7 = r1.mul_add(f4, r0);
+    let p = p7.mul_add(f, f32x8::splat(f32::from_bits(0xbf00_0000)));
+    let poly = f2.mul_add(p, f);
+
+    cw_reduce_fma_f32x8(
+        poly,
+        e,
+        f32x8::splat(f32::from_bits(0x35bf_be8e)),
+        f32x8::splat(f32::from_bits(0x3f31_7200)),
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn log_slow_at(inp: &[f32], out: &mut [f32], start: usize, count: usize)
+    requires { length inp.now ≡ length out.old }
+    requires { start + count ≤ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures inside {
+        (l : ℕ) → l < count →
+            specs.clane_f32 out.new (start + l) ≡ specs.log_spec (specs.lane_f32 inp.now (start + l))
+    }
+    ensures before { (k : ℕ) → k < start → specs.lane_f32 out.new k ≡ specs.lane_f32 out.old k }
+{
+    let mut j: usize = 0;
+    'slow: while j < count {
+        out[start + j] = log_f32_scalar(inp[start + j]);
+        j += 1;
+    }
+}
+
+#[inline(always)]
+fn log_block32_at(inp: &[f32], out: &mut [f32], idx: usize)
+    requires { length inp.now ≡ length out.old }
+    requires { idx + 32 ≤ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures inside {
+        (l : ℕ) → l < 32 →
+            specs.clane_f32 out.new (idx + l) ≡ specs.log_spec (specs.lane_f32 inp.now (idx + l))
+    }
+    ensures before { (k : ℕ) → k < idx → specs.lane_f32 out.new k ≡ specs.lane_f32 out.old k }
+{
+    let vshift = u32x8::splat(0x7f80_0000u32);
+    let vlim = i32x8::splat(-0x0100_0000_i32);
+    let m0 = (floor_f32x8_to_u32x8(floor_load8(inp, idx)) + vshift).cast_signed();
+    let m1 = (floor_f32x8_to_u32x8(floor_load8(inp, idx + 8)) + vshift).cast_signed();
+    let m2 = (floor_f32x8_to_u32x8(floor_load8(inp, idx + 16)) + vshift).cast_signed();
+    let m3 = (floor_f32x8_to_u32x8(floor_load8(inp, idx + 24)) + vshift).cast_signed();
+    let m01 = m0.simd_max(m1);
+    let m23 = m2.simd_max(m3);
+    let mx = m01.simd_max(m23);
+    if mx.simd_lt(vlim).all() {
+        floor_store8(out, idx, log_core_fast_f32x8(floor_load8(inp, idx)));
+        floor_store8(out, idx + 8, log_core_fast_f32x8(floor_load8(inp, idx + 8)));
+        floor_store8(out, idx + 16, log_core_fast_f32x8(floor_load8(inp, idx + 16)));
+        floor_store8(out, idx + 24, log_core_fast_f32x8(floor_load8(inp, idx + 24)));
+    } else {
+        log_slow_at(inp, out, idx, 32);
+    }
+}
+
+#[inline(always)]
+fn log_block16_at(inp: &[f32], out: &mut [f32], idx: usize)
+    requires { length inp.now ≡ length out.old }
+    requires { idx + 16 ≤ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures inside {
+        (l : ℕ) → l < 16 →
+            specs.clane_f32 out.new (idx + l) ≡ specs.log_spec (specs.lane_f32 inp.now (idx + l))
+    }
+    ensures before { (k : ℕ) → k < idx → specs.lane_f32 out.new k ≡ specs.lane_f32 out.old k }
+{
+    let vshift = u32x8::splat(0x7f80_0000u32);
+    let vlim = i32x8::splat(-0x0100_0000_i32);
+    let m0 = (floor_f32x8_to_u32x8(floor_load8(inp, idx)) + vshift).cast_signed();
+    let m1 = (floor_f32x8_to_u32x8(floor_load8(inp, idx + 8)) + vshift).cast_signed();
+    if m0.simd_max(m1).simd_lt(vlim).all() {
+        floor_store8(out, idx, log_core_fast_f32x8(floor_load8(inp, idx)));
+        floor_store8(out, idx + 8, log_core_fast_f32x8(floor_load8(inp, idx + 8)));
+    } else {
+        log_slow_at(inp, out, idx, 16);
+    }
+}
+
+/// Silicon-floor batch `log(f32)` (32-wide main loop + 16-wide cleanup + scalar tail).
+/// Bit-exact lane-for-lane with `kokkos_simd_hypot_log::specs::log_spec` (<= 1 ULP).
+pub fn log_f32_batch_floor(inp: &[f32], out: &mut [f32])
+    requires { length inp.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length out.new →
+            specs.clane_f32 out.new k ≡ specs.log_spec (specs.lane_f32 inp.now k)
+    }
+{
+    let n = out.len();
+    let mut i: usize = 0;
+    'vec32: while n - i >= 32 {
+        log_block32_at(inp, out, i);
+        i += 32;
+    }
+    if n - i >= 16 {
+        log_block16_at(inp, out, i);
+        i += 16;
+    }
+    'tail: while i < n {
+        out[i] = log_f32_scalar(inp[i]);
+        i += 1;
+    }
+}
+
+// ============================================================================
+// Tests: exact bit-for-bit parity vs scalar on all edge values & tail lengths
+// ============================================================================
+
+#[cfg(test)]
+fn assert_f32_exact(a: f32, b: f32)
+    panics_only_if { ⊤ }
+{
+    if a.is_nan() {
+        assert!(b.is_nan());
+    } else {
+        assert_eq!(a.to_bits(), b.to_bits());
+    }
+}
+
+#[cfg(test)]
+fn assert_slice8_exact(a: &[f32], b: &[f32], off: usize)
+    requires { off + 8 ≤ length a.now }
+    requires { off + 8 ≤ length b.now }
+    panics_only_if { ⊤ }
+{
+    assert_f32_exact(a[off], b[off]);
+    assert_f32_exact(a[off + 1], b[off + 1]);
+    assert_f32_exact(a[off + 2], b[off + 2]);
+    assert_f32_exact(a[off + 3], b[off + 3]);
+    assert_f32_exact(a[off + 4], b[off + 4]);
+    assert_f32_exact(a[off + 5], b[off + 5]);
+    assert_f32_exact(a[off + 6], b[off + 6]);
+    assert_f32_exact(a[off + 7], b[off + 7]);
+}
+
+#[cfg(test)]
+fn check_parity_prefix(a: &[f32], b: &[f32], n: usize)
+    requires { n ≤ length a.now }
+    requires { n ≤ length b.now }
+    requires { n ≤ 49 }
+    panics_only_if { ⊤ }
+{
+    if n >= 8 { assert_slice8_exact(a, b, 0); }
+    if n >= 16 { assert_slice8_exact(a, b, 8); }
+    if n >= 24 { assert_slice8_exact(a, b, 16); }
+    if n >= 32 { assert_slice8_exact(a, b, 24); }
+    if n >= 40 { assert_slice8_exact(a, b, 32); }
+    if n >= 48 { assert_slice8_exact(a, b, 40); }
+    if n >= 1 { assert_f32_exact(a[0], b[0]); assert_f32_exact(a[n - 1], b[n - 1]); }
+    if n >= 7 {
+        assert_f32_exact(a[1], b[1]);
+        assert_f32_exact(a[2], b[2]);
+        assert_f32_exact(a[3], b[3]);
+        assert_f32_exact(a[4], b[4]);
+        assert_f32_exact(a[5], b[5]);
+        assert_f32_exact(a[6], b[6]);
+    }
+    if n >= 15 {
+        assert_f32_exact(a[8], b[8]);
+        assert_f32_exact(a[9], b[9]);
+        assert_f32_exact(a[10], b[10]);
+        assert_f32_exact(a[11], b[11]);
+        assert_f32_exact(a[12], b[12]);
+        assert_f32_exact(a[13], b[13]);
+        assert_f32_exact(a[14], b[14]);
+    }
+    if n >= 31 {
+        assert_f32_exact(a[24], b[24]);
+        assert_f32_exact(a[25], b[25]);
+        assert_f32_exact(a[26], b[26]);
+        assert_f32_exact(a[27], b[27]);
+        assert_f32_exact(a[28], b[28]);
+        assert_f32_exact(a[29], b[29]);
+        assert_f32_exact(a[30], b[30]);
+    }
+}
+
+#[cfg(test)]
+fn check_one_len(a: &[f32; 49], b: &[f32; 49], n: usize)
+    requires { n ≤ 49 }
+    panics_only_if { ⊤ }
+{
+    let mut ref_e = [0.0_f32; 49];
+    let mut out_e = [0.0_f32; 49];
+    let mut ref_t = [0.0_f32; 49];
+    let mut out_t = [0.0_f32; 49];
+    let mut ref_h = [0.0_f32; 49];
+    let mut out_h = [0.0_f32; 49];
+    let mut ref_l = [0.0_f32; 49];
+    let mut out_l = [0.0_f32; 49];
+
+    kokkos_simd_exp_tanh::exp_f32_batch_base(&a[..n], &mut ref_e[..n]);
+    exp_f32_batch_floor(&a[..n], &mut out_e[..n]);
+    check_parity_prefix(&out_e, &ref_e, n);
+
+    kokkos_simd_exp_tanh::tanh_f32_batch_base(&a[..n], &mut ref_t[..n]);
+    tanh_f32_batch_floor(&a[..n], &mut out_t[..n]);
+    check_parity_prefix(&out_t, &ref_t, n);
+
+    kokkos_simd_hypot_log::hypot_f32_batch_base(&a[..n], &b[..n], &mut ref_h[..n]);
+    hypot_f32_batch_floor(&a[..n], &b[..n], &mut out_h[..n]);
+    check_parity_prefix(&out_h, &ref_h, n);
+
+    kokkos_simd_hypot_log::log_f32_batch_base(&a[..n], &mut ref_l[..n]);
+    log_f32_batch_floor(&a[..n], &mut out_l[..n]);
+    check_parity_prefix(&out_l, &ref_l, n);
+}
+
+#[test]
+fn test_floor_all_tail_lengths_and_edges()
+    panics_only_if { ⊤ }
+{
+    // Edge-case dataset covering 0, -0, subnormals, min_normal, boundaries, +-Inf, NaNs, FLT_MAX
+    let edge_a: [f32; 49] = [
+        0.0_f32, -0.0_f32, 1.0_f32, -1.0_f32, 0.5_f32, -0.5_f32, 2.0_f32, -2.0_f32,
+        1e-40_f32, -1e-40_f32, f32::from_bits(0x0080_0000), f32::from_bits(0x007f_ffff),
+        84.0_f32, -84.0_f32, 86.0_f32, -86.0_f32,
+        88.72284_f32, -104.0_f32, 100.0_f32, -120.0_f32, 9.5_f32, -9.5_f32, 20.0_f32, -20.0_f32,
+        f32::MAX, -f32::MAX, f32::INFINITY, f32::NEG_INFINITY, f32::NAN, f32::from_bits(0xffc0_0001), 1e-5_f32, 1e5_f32,
+        0.125_f32, 3.0_f32, 4.0_f32, -4.0_f32, 83.9_f32, -83.9_f32, 84.1_f32, -84.1_f32,
+        f32::INFINITY, f32::NEG_INFINITY, f32::NAN, 0.0_f32, -0.0_f32, 1e-38_f32, 1e38_f32, 7.5_f32, -7.5_f32,
+    ];
+    let edge_b: [f32; 49] = [
+        0.0_f32, -0.0_f32, f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 0.5_f32, 2.0_f32, -2.0_f32,
+        f32::NAN, 0.0_f32, 1e-40_f32, f32::MAX,
+        5.0_f32, 12.0_f32, 1e-30_f32, 1e30_f32,
+        f32::INFINITY, f32::NAN, f32::NEG_INFINITY, f32::NAN, 3.0_f32, 4.0_f32, -20.0_f32, 20.0_f32,
+        f32::MAX, 0.0_f32, f32::NAN, f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1e-5_f32, 1e5_f32,
+        0.25_f32, 4.0_f32, 3.0_f32, -3.0_f32, 1.0_f32, 2.0_f32, 3.0_f32, 4.0_f32,
+        f32::NAN, f32::NAN, f32::INFINITY, 0.0_f32, -0.0_f32, 1e-38_f32, 1e38_f32, 8.5_f32, -8.5_f32,
+    ];
+    // Pure fast-path dataset (all in [0.05, 25.0], exercises SIMD fast paths across 32+16+1)
+    let fast_a: [f32; 49] = [
+        0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7,
+        0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0,
+        2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0,
+        6.5, 7.0, 7.5, 8.0, 8.5, 9.0, 9.5, 10.0,
+        11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0,
+        19.0, 20.0, 21.0, 22.0, 23.0, 24.0, 25.0, 0.333, 0.777,
+    ];
+    let fast_b: [f32; 49] = [
+        1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0,
+        9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0,
+        0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5,
+        8.5, 9.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.5,
+        0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8,
+        0.9, 1.1, 1.2, 1.3, 1.4, 1.6, 1.7, 1.8, 1.9,
+    ];
+
+    // All required tail lengths: 0, 1, 7, 15, 16, 17, 31, 33, 49 (plus 32, 48)
+    check_one_len(&edge_a, &edge_b, 0);
+    check_one_len(&edge_a, &edge_b, 1);
+    check_one_len(&edge_a, &edge_b, 7);
+    check_one_len(&edge_a, &edge_b, 15);
+    check_one_len(&edge_a, &edge_b, 16);
+    check_one_len(&edge_a, &edge_b, 17);
+    check_one_len(&edge_a, &edge_b, 31);
+    check_one_len(&edge_a, &edge_b, 32);
+    check_one_len(&edge_a, &edge_b, 33);
+    check_one_len(&edge_a, &edge_b, 48);
+    check_one_len(&edge_a, &edge_b, 49);
+
+    check_one_len(&fast_a, &fast_b, 0);
+    check_one_len(&fast_a, &fast_b, 1);
+    check_one_len(&fast_a, &fast_b, 7);
+    check_one_len(&fast_a, &fast_b, 15);
+    check_one_len(&fast_a, &fast_b, 16);
+    check_one_len(&fast_a, &fast_b, 17);
+    check_one_len(&fast_a, &fast_b, 31);
+    check_one_len(&fast_a, &fast_b, 32);
+    check_one_len(&fast_a, &fast_b, 33);
+    check_one_len(&fast_a, &fast_b, 48);
+    check_one_len(&fast_a, &fast_b, 49);
+
+    // Explicit IEEE-754 edge checks on all four exported floor kernels
+    let mut eo = [0.0_f32; 49];
+    exp_f32_batch_floor(&edge_a, &mut eo);
+    assert_eq!(eo[0].to_bits(), 1.0_f32.to_bits());
+    assert_eq!(eo[26].to_bits(), f32::INFINITY.to_bits());
+    assert_eq!(eo[27].to_bits(), 0.0_f32.to_bits());
+    assert!(eo[28].is_nan());
+
+    let mut to = [0.0_f32; 49];
+    tanh_f32_batch_floor(&edge_a, &mut to);
+    assert_eq!(to[0].to_bits(), 0.0_f32.to_bits());
+    assert_eq!(to[1].to_bits(), (-0.0_f32).to_bits());
+    assert_eq!(to[26].to_bits(), 1.0_f32.to_bits());
+    assert_eq!(to[27].to_bits(), (-1.0_f32).to_bits());
+    assert!(to[28].is_nan());
+
+    let mut ho = [0.0_f32; 49];
+    hypot_f32_batch_floor(&edge_a, &edge_b, &mut ho);
+    assert_eq!(ho[0].to_bits(), 0.0_f32.to_bits());
+    assert_eq!(ho[1].to_bits(), 0.0_f32.to_bits());
+    assert_eq!(ho[26].to_bits(), f32::INFINITY.to_bits());
+    assert_eq!(ho[27].to_bits(), f32::INFINITY.to_bits());
+    assert_eq!(ho[28].to_bits(), f32::INFINITY.to_bits());
+    assert_eq!(ho[29].to_bits(), f32::INFINITY.to_bits());
+    assert_eq!(ho[40].to_bits(), f32::INFINITY.to_bits());
+    assert_eq!(ho[41].to_bits(), f32::INFINITY.to_bits());
+    assert_eq!(ho[42].to_bits(), f32::INFINITY.to_bits());
+    assert_eq!(ho[43].to_bits(), 0.0_f32.to_bits());
+    assert_eq!(ho[44].to_bits(), 0.0_f32.to_bits());
+
+    let mut lo = [0.0_f32; 49];
+    log_f32_batch_floor(&edge_a, &mut lo);
+    assert_eq!(lo[0].to_bits(), f32::NEG_INFINITY.to_bits());
+    assert_eq!(lo[2].to_bits(), 0.0_f32.to_bits());
+    assert!(lo[3].is_nan());
+    assert_eq!(lo[26].to_bits(), f32::INFINITY.to_bits());
+    assert!(lo[28].is_nan());
+}

@@ -1,0 +1,139 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kokkos_floor_scan_rng.crate.given use
+    inscan_u64_simd-given, reduce_sum_u64_floor-given, xorshift64_batch_floor-given,
+    xorshift64_fill_16x64_mul-given, xorshift64_transpose_sub1_16x64-given
+from Rattle.kokkos_floor_scan_rng.specs use
+    U64_MOD, floor_lane16, floor_lane_u64, floor_sub1_u64, floor_xorshift64_elem,
+    floor_xorshift64_mul, sum_nat, sum_u64, xorshift64_init, xorshift64_state_after,
+    xorshift64_step_state
+from RattleGenerated.Prelude use
+    List, Some, [], length, take, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
+from native.List use get_elem?
+
+-- 1. reduce_sum_u64_floor
+abbrev pub reduce_sum_u64_floor {𝓁} : reduce_sum_u64_floor-given {𝓁, _}
+reduce_sum_u64_floor = record {
+  sum_floor_main = λ now.
+      (now.i ≤ now.limit)
+      × (now.i % 32 ≡ 0)
+      × (length now.v0 ≡ 8)
+      × (length now.v1 ≡ 8)
+      × (length now.v2 ≡ 8)
+      × (length now.v3 ≡ 8)
+      × ((sum_nat now.v0 + sum_nat now.v1 + sum_nat now.v2 + sum_nat now.v3) % U64_MOD
+          ≡ sum_u64 (take now.i now.xs.now));
+  sum_floor_main-measure = λ now. now.limit - now.i;
+  sum_floor_tail = λ now.
+      (now.i ≤ length now.xs.now)
+      × (now.acc ≡ sum_u64 (take now.i now.xs.now));
+  sum_floor_tail-measure = λ now. length now.xs - now.i;
+}
+
+-- 2 & 3. inscan_u64_simd (shared by inscan_u64_floor and exscan_u64_floor)
+abbrev pub inscan_u64_simd {𝓁} : inscan_u64_simd-given {𝓁, _}
+inscan_u64_simd = record {
+  inscan_floor_main = λ now.
+      (now.i ≤ now.limit)
+      × (now.i % 4 ≡ 0)
+      × (length now.out.old ≡ length now.inp.now)
+      × (now.v_acc ≡ [ sum_u64 (take now.i now.inp.now), sum_u64 (take now.i now.inp.now) ])
+      × ((k : ℕ) → k < now.i → get_elem? now.out.old k ≡ Some (sum_u64 (take (k + 1) now.inp.now)));
+  inscan_floor_main-measure = λ now. now.limit - now.i;
+  inscan_floor_tail = λ now.
+      (now.i ≤ length now.inp.now)
+      × (length now.out.old ≡ length now.inp.now)
+      × (now.acc ≡ sum_u64 (take now.i now.inp.now))
+      × ((k : ℕ) → k < now.i → get_elem? now.out.old k ≡ Some (sum_u64 (take (k + 1) now.inp.now)));
+  inscan_floor_tail-measure = λ now. length now.inp - now.i;
+}
+
+-- 4a. xorshift64_fill_16x64_mul
+abbrev pub xorshift64_fill_16x64_mul {𝓁} : xorshift64_fill_16x64_mul-given {𝓁, _}
+xorshift64_fill_16x64_mul = record {
+  rng_fill_tile = λ now.
+      (now.j ≤ 64)
+      × (length now.buf.old ≡ 1024)
+      × ((l : ℕ) → l < 4 → get_elem? now.v0 l ≡ Some (xorshift64_state_after (floor_lane_u64 now.s0 l) now.j))
+      × ((l : ℕ) → l < 4 → get_elem? now.v1 l ≡ Some (xorshift64_state_after (floor_lane_u64 now.s1 l) now.j))
+      × ((l : ℕ) → l < 4 → get_elem? now.v2 l ≡ Some (xorshift64_state_after (floor_lane_u64 now.s2 l) now.j))
+      × ((l : ℕ) → l < 4 → get_elem? now.v3 l ≡ Some (xorshift64_state_after (floor_lane_u64 now.s3 l) now.j))
+      × ((t : ℕ) → t < now.j → (k : ℕ) → k < 16 →
+          get_elem? now.buf.old (t * 16 + k)
+            ≡ Some (floor_xorshift64_mul (xorshift64_step_state (xorshift64_state_after (floor_lane16 now.s0 now.s1 now.s2 now.s3 k) t))));
+  rng_fill_tile-measure = λ now. 64 - now.j;
+}
+
+-- 4b. xorshift64_transpose_sub1_16x64
+abbrev pub xorshift64_transpose_sub1_16x64 {𝓁} : xorshift64_transpose_sub1_16x64-given {𝓁, _}
+xorshift64_transpose_sub1_16x64 = record {
+  rng_transp_s = λ now.
+      (now.s ≤ 16)
+      × (now.s % 2 ≡ 0)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((p : ℕ) → p < now.s → (j : ℕ) → j < 64 →
+          get_elem? now.out.old (now.base + p * now.stride + j)
+            ≡ Some (floor_sub1_u64 (floor_lane_u64 now.buf.now (j * 16 + p))))
+      × ((idx : ℕ) →
+          ((p : ℕ) → p < now.s → (j : ℕ) → j < 64 → idx ≢ now.base + p * now.stride + j) →
+          get_elem? now.out.old idx ≡ get_elem? now.args.out.old idx);
+  rng_transp_s-measure = λ now. 16 - now.s;
+  rng_transp_j = λ now.
+      (now.j ≤ 64)
+      × (now.j % 2 ≡ 0)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((p : ℕ) → p < now.s → (r : ℕ) → r < 64 →
+          get_elem? now.out.old (now.base + p * now.stride + r)
+            ≡ Some (floor_sub1_u64 (floor_lane_u64 now.buf.now (r * 16 + p))))
+      × ((r : ℕ) → r < now.j →
+          get_elem? now.out.old (now.base + now.s * now.stride + r)
+            ≡ Some (floor_sub1_u64 (floor_lane_u64 now.buf.now (r * 16 + now.s))))
+      × ((r : ℕ) → r < now.j →
+          get_elem? now.out.old (now.base + (now.s + 1) * now.stride + r)
+            ≡ Some (floor_sub1_u64 (floor_lane_u64 now.buf.now (r * 16 + (now.s + 1)))))
+      × ((idx : ℕ) →
+          ((p : ℕ) → p < now.s → (r : ℕ) → r < 64 → idx ≢ now.base + p * now.stride + r) →
+          ((r : ℕ) → r < now.j → idx ≢ now.base + now.s * now.stride + r) →
+          ((r : ℕ) → r < now.j → idx ≢ now.base + (now.s + 1) * now.stride + r) →
+          get_elem? now.out.old idx ≡ get_elem? now.args.out.old idx);
+  rng_transp_j-measure = λ now. 64 - now.j;
+}
+
+-- 4c. xorshift64_batch_floor
+abbrev pub xorshift64_batch_floor {𝓁} : xorshift64_batch_floor-given {𝓁, _}
+xorshift64_batch_floor = record {
+  rng_floor_block = λ now.
+      (now.base ≤ now.limit)
+      × (now.base % 4096 ≡ 0)
+      × (length now.out.old ≡ length now.args.out.old)
+      × (now.s ≡ xorshift64_state_after (xorshift64_init now.seed) now.base)
+      × ((k : ℕ) → k < now.base →
+          get_elem? now.out.old k ≡ Some (floor_xorshift64_elem (xorshift64_init now.seed) k));
+  rng_floor_block-measure = λ now. now.limit - now.base;
+  rng_floor_tile = λ now.
+      (now.t ≤ 256)
+      × (now.t % 64 ≡ 0)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((l : ℕ) → l < 4 →
+          get_elem? now.v0 l ≡ Some (xorshift64_state_after (xorshift64_init now.seed) (now.base + l * 256 + now.t)))
+      × ((l : ℕ) → l < 4 →
+          get_elem? now.v1 l ≡ Some (xorshift64_state_after (xorshift64_init now.seed) (now.base + (l + 4) * 256 + now.t)))
+      × ((l : ℕ) → l < 4 →
+          get_elem? now.v2 l ≡ Some (xorshift64_state_after (xorshift64_init now.seed) (now.base + (l + 8) * 256 + now.t)))
+      × ((l : ℕ) → l < 4 →
+          get_elem? now.v3 l ≡ Some (xorshift64_state_after (xorshift64_init now.seed) (now.base + (l + 12) * 256 + now.t)))
+      × ((k : ℕ) → k < now.base →
+          get_elem? now.out.old k ≡ Some (floor_xorshift64_elem (xorshift64_init now.seed) k))
+      × ((p : ℕ) → p < 16 → (r : ℕ) → r < now.t →
+          get_elem? now.out.old (now.base + p * 256 + r)
+            ≡ Some (floor_xorshift64_elem (xorshift64_init now.seed) (now.base + p * 256 + r)));
+  rng_floor_tile-measure = λ now. 256 - now.t;
+  rng_floor_tail = λ now.
+      (now.base ≤ length now.args.out.old)
+      × (length now.out.old ≡ length now.args.out.old)
+      × (now.s ≡ xorshift64_state_after (xorshift64_init now.seed) now.base)
+      × ((k : ℕ) → k < now.base →
+          get_elem? now.out.old k ≡ Some (floor_xorshift64_elem (xorshift64_init now.seed) k));
+  rng_floor_tail-measure = λ now. length now.out - now.base;
+}

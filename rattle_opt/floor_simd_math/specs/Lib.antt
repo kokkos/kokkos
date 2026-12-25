@@ -1,0 +1,37 @@
+-- Specifications for `kokkos_floor_simd_math`.
+-- Reuses `dsp_core`, `kokkos_simd_exp_tanh`, and `kokkos_simd_hypot_log` specs with zero duplication.
+
+from Prim.Native.Nat use bit_and, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.core.specs.Numbers.Int use signed
+pub from Rattle.dsp_core.specs.Exp use cw_reduce_fma32, exp_estrin5_fma32, tanh_rational32
+pub from Rattle.dsp_core.specs.Hypot use hypot_core_fma32
+pub from Rattle.dsp_core.specs.Lanes use clane_f32, lane_f32, lane_z
+pub from Rattle.kokkos_simd_exp_tanh.specs use
+    exp_c0_32, exp_c1_32, exp_c2_32, exp_c3_32, exp_c4_32, exp_c5_32, exp_hi32, exp_lo32,
+    exp_reduce_q, exp_reduce_r, exp_spec, expm1_estrin5_fma32, f32_to_i32_bits, inf32, inv_ln2_32,
+    magic_f32, magic_i32, neg_ln2_hi32, neg_ln2_lo32, one32, pow2i_spec, scale_pow2_split_spec,
+    tanh_sat32, tanh_spec, zero32
+pub from Rattle.kokkos_simd_hypot_log.specs use
+    f32_min_normal, f32_neg_half, f32_neg_inf, f32_one, f32_pos_inf, f32_pow24, f32_qnan,
+    f32_zero, hypot_spec, log_c0, log_c1, log_c2, log_c3, log_c4, log_c5, log_c6, log_c7,
+    log_estrin_poly32, log_ln2_hi, log_ln2_lo, log_spec
+from RattleIeee.Bits use to_bits
+from RattleIeee.Float use Float, binary32
+from RattleIntegers.Integer use ℤ
+from std.Bool use Bool, false
+from std.List use List
+from std.Path use ◌≡◌
+
+-- Fast-path predicate for single-scale `exp(x)`: `|x| <= 84.0` (bit magnitude <= `0x42a8_0000`).
+-- Excludes NaN, +-Inf, and all |x| > 84.0 so neither `exp` nor its intermediate products overflow or underflow.
+abbrev pub FloorExpFast : Float → Type 0
+FloorExpFast x = bit_and (to_bits binary32 x) 0x7fffffff ≤ 0x42a80000
+
+-- Fast-path predicate for `hypot(x, y)`: `mx = max(|x|, |y|)` has bit pattern in `(0, 0x7f80_0000)`.
+-- Guarantees `is_zero == false` and `is_inf == false` for all IEEE-754 inputs including `(+-Inf, NaN)`.
+abbrev pub FloorHypotFast : Float → Type 0
+FloorHypotFast mx = (0 < to_bits binary32 mx) × (to_bits binary32 mx < 0x7f800000)
+
+-- Fast-path predicate for `log(x)`: normal positive finite binary32 (`0x0080_0000 <= to_bits(x) < 0x7f80_0000`).
+abbrev pub FloorLogFast : Float → Type 0
+FloorLogFast x = (0x00800000 ≤ to_bits binary32 x) × (to_bits binary32 x < 0x7f800000)

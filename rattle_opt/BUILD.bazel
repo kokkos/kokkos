@@ -5,6 +5,9 @@ rattle_library(
     name = "kokkos_bridge",
     deps = [
         "//complex_simd:kokkos_complex_simd",
+        "//floor_complex:kokkos_floor_complex",
+        "//floor_scan_rng:kokkos_floor_scan_rng",
+        "//floor_simd_math:kokkos_floor_simd_math",
         "//scan_reduce_prng:kokkos_scan_reduce_prng",
         "//simd_exp_tanh:kokkos_simd_exp_tanh",
         "//simd_hypot_log:kokkos_simd_hypot_log",

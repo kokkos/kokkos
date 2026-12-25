@@ -368,3 +368,175 @@ pub extern "C" fn kokkos_rattle_xorshift64_opt(seed: u64, out: &mut [u64]) -> u6
 {
     kokkos_scan_reduce_prng::xorshift64_batch_opt(seed, out)
 }
+
+// ============================================================================
+// Floor Tier: 0-Axiom Proved Silicon-Floor Kernels
+// - floor_simd_math: 32-wide 4x f32x8 fast-path exp/tanh/hypot/log (0 spills)
+// - floor_complex: 2x-unrolled f32x16/f64x8 complex SoA FMA
+// - floor_scan_rng: SIMD vpaddq reduce/scan + GF(2)^64 jump-ahead 16-stream RNG
+// ============================================================================
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_exp_f32_floor(inp: &[f32], out: &mut [f32])
+    requires { length inp.now ≡ length out.old }
+    ensures { length out.new ≡ length out.old }
+{
+    kokkos_floor_simd_math::exp_f32_batch_floor(inp, out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_tanh_f32_floor(inp: &[f32], out: &mut [f32])
+    requires { length inp.now ≡ length out.old }
+    ensures { length out.new ≡ length out.old }
+{
+    kokkos_floor_simd_math::tanh_f32_batch_floor(inp, out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_hypot_f32_floor(x: &[f32], y: &[f32], out: &mut [f32])
+    requires { (length x.now ≡ length out.old) × (length y.now ≡ length out.old) }
+    ensures { length out.new ≡ length out.old }
+{
+    kokkos_floor_simd_math::hypot_f32_batch_floor(x, y, out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_log_f32_floor(inp: &[f32], out: &mut [f32])
+    requires { length inp.now ≡ length out.old }
+    ensures { length out.new ≡ length out.old }
+{
+    kokkos_floor_simd_math::log_f32_batch_floor(inp, out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_cmul_f32_floor(
+    ar: &[f32],
+    ai: &[f32],
+    br: &[f32],
+    bi: &[f32],
+    or: &mut [f32],
+    oi: &mut [f32],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length or.old ≡ length ar.now)
+        × (length oi.old ≡ length ar.now)
+    }
+    ensures { (length or.new ≡ length or.old) × (length oi.new ≡ length oi.old) }
+{
+    kokkos_floor_complex::cmul_f32_batch_floor(ar, ai, br, bi, or, oi);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_conj_cmul_f32_floor(
+    ar: &[f32],
+    ai: &[f32],
+    br: &[f32],
+    bi: &[f32],
+    or: &mut [f32],
+    oi: &mut [f32],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length or.old ≡ length ar.now)
+        × (length oi.old ≡ length ar.now)
+    }
+    ensures { (length or.new ≡ length or.old) × (length oi.new ≡ length oi.old) }
+{
+    kokkos_floor_complex::conj_cmul_f32_batch_floor(ar, ai, br, bi, or, oi);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_cmac_f32_floor(
+    ar: &[f32],
+    ai: &[f32],
+    br: &[f32],
+    bi: &[f32],
+    acc_r: &mut [f32],
+    acc_i: &mut [f32],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length acc_r.old ≡ length ar.now)
+        × (length acc_i.old ≡ length ar.now)
+    }
+    ensures { (length acc_r.new ≡ length acc_r.old) × (length acc_i.new ≡ length acc_i.old) }
+{
+    kokkos_floor_complex::cmac_f32_batch_floor(ar, ai, br, bi, acc_r, acc_i);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_cmul_f64_floor(
+    ar: &[f64],
+    ai: &[f64],
+    br: &[f64],
+    bi: &[f64],
+    or: &mut [f64],
+    oi: &mut [f64],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length or.old ≡ length ar.now)
+        × (length oi.old ≡ length ar.now)
+    }
+    ensures { (length or.new ≡ length or.old) × (length oi.new ≡ length oi.old) }
+{
+    kokkos_floor_complex::cmul_f64_batch_floor(ar, ai, br, bi, or, oi);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_cmac_f64_floor(
+    ar: &[f64],
+    ai: &[f64],
+    br: &[f64],
+    bi: &[f64],
+    acc_r: &mut [f64],
+    acc_i: &mut [f64],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length acc_r.old ≡ length ar.now)
+        × (length acc_i.old ≡ length ar.now)
+    }
+    ensures { (length acc_r.new ≡ length acc_r.old) × (length acc_i.new ≡ length acc_i.old) }
+{
+    kokkos_floor_complex::cmac_f64_batch_floor(ar, ai, br, bi, acc_r, acc_i);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_reduce_sum_u64_floor(xs: &[u64]) -> u64 {
+    kokkos_floor_scan_rng::reduce_sum_u64_floor(xs)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_exscan_u64_floor(inp: &[u64], out: &mut [u64]) -> u64
+    requires { length out.old ≡ length inp.now }
+    ensures { length out.new ≡ length inp.now }
+{
+    kokkos_floor_scan_rng::exscan_u64_floor(inp, out)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_inscan_u64_floor(inp: &[u64], out: &mut [u64]) -> u64
+    requires { length out.old ≡ length inp.now }
+    ensures { length out.new ≡ length inp.now }
+{
+    kokkos_floor_scan_rng::inscan_u64_floor(inp, out)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kokkos_rattle_xorshift64_floor(seed: u64, out: &mut [u64]) -> u64
+    ensures { length out.new ≡ length out.old }
+{
+    kokkos_floor_scan_rng::xorshift64_batch_floor(seed, out)
+}

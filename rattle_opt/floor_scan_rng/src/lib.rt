@@ -1,0 +1,598 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Formally verified (0-axiom, `#![total]`, `proved = True`, 0 `unsafe`) Regime A floor
+//! SIMD kernels for Kokkos:
+//! - `reduce_sum_u64_floor`: 4-accumulator `u64x8` SIMD reduction (8x `%ymm` `vpaddq`, 32 u64/iter)
+//! - `exscan_u64_floor`: SIMD `u64x2` Hillis-Steele exclusive prefix scan (`vpalignr` + `vpaddq`)
+//! - `inscan_u64_floor`: SIMD `u64x2` Hillis-Steele inclusive prefix scan (`vpalignr` + `vpaddq`)
+//! - `xorshift64_batch_floor`: GF(2)^64 jump-ahead 16-stream (`4 x u64x4` pure 256-bit `%ymm`)
+//!   lockstep PRNG with `B = 256` (4096-elem blocks), decoupled SIMD transpose + `- 1`.
+
+use core::simd::prelude::*;
+use core::slice::{chunk_at_mut, copy_chunk_at};
+
+ghost { from native.List use get_elem? };
+
+// ============================================================================
+// Safe, zero-bounds-check SIMD slice load/store helpers (0 `unsafe`)
+// ============================================================================
+
+#[inline(always)]
+fn load_u64x8(xs: &[u64], off: usize) -> u64x8
+    requires { off + 8 ≤ length xs.now }
+    ensures { result ≡ take 8 (drop off xs.now) }
+{
+    u64x8::from_array(copy_chunk_at::<u64, 8>(xs, off))
+}
+
+#[inline(always)]
+fn load_u64x2(xs: &[u64], off: usize) -> u64x2
+    requires { off + 2 ≤ length xs.now }
+    ensures { result ≡ take 2 (drop off xs.now) }
+{
+    u64x2::from_array(copy_chunk_at::<u64, 2>(xs, off))
+}
+
+#[inline(always)]
+fn store_u64x2(out: &mut [u64], off: usize, v: u64x2)
+    requires { off + 2 ≤ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures written { (l : ℕ) → l < 2 → get_elem? out.new (off + l) ≡ get_elem? v l }
+    ensures outside {
+        (k : ℕ) → (k < off) ⊎ (off + 2 ≤ k) → get_elem? out.new k ≡ get_elem? out.old k
+    }
+{
+    *chunk_at_mut::<u64, 2>(out, off) = v.to_array();
+}
+
+#[inline(always)]
+fn store_u64x4(out: &mut [u64], off: usize, v: u64x4)
+    requires { off + 4 ≤ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures written { (l : ℕ) → l < 4 → get_elem? out.new (off + l) ≡ get_elem? v l }
+    ensures outside {
+        (k : ℕ) → (k < off) ⊎ (off + 4 ≤ k) → get_elem? out.new k ≡ get_elem? out.old k
+    }
+{
+    *chunk_at_mut::<u64, 4>(out, off) = v.to_array();
+}
+
+// ============================================================================
+// 1. Floor SIMD modular u64 sum reduction (4x independent `u64x8` -> 8x %ymm)
+// ============================================================================
+
+#[inline(never)]
+pub fn reduce_sum_u64_floor(xs: &[u64]) -> u64
+    ensures { result ≡ specs.sum_u64 xs.now }
+{
+    let n = xs.len();
+    let limit = n - (n % 32);
+    let mut v0 = u64x8::splat(0u64);
+    let mut v1 = u64x8::splat(0u64);
+    let mut v2 = u64x8::splat(0u64);
+    let mut v3 = u64x8::splat(0u64);
+    let mut i: usize = 0;
+    'sum_floor_main: while i < limit {
+        v0 = v0 + load_u64x8(xs, i);
+        v1 = v1 + load_u64x8(xs, i + 8);
+        v2 = v2 + load_u64x8(xs, i + 16);
+        v3 = v3 + load_u64x8(xs, i + 24);
+        i += 32;
+    }
+    let mut acc = ((v0 + v1) + (v2 + v3)).reduce_sum();
+    'sum_floor_tail: while i < n {
+        acc = acc.wrapping_add(xs[i]);
+        i += 1;
+    }
+    acc
+}
+
+// ============================================================================
+// 2 & 3. Floor SIMD prefix scans (`u64x2` Hillis-Steele, 4x auto-unrolled)
+// ============================================================================
+
+#[inline(always)]
+fn inscan_u64_simd(inp: &[u64], out: &mut [u64]) -> u64
+    requires { length out.old ≡ length inp.now }
+    ensures len { length out.new ≡ length inp.now }
+    ensures total { result ≡ specs.sum_u64 inp.now }
+    ensures elems {
+        (i : ℕ) → i < length inp.now → get_elem? out.new i ≡ Some (specs.sum_u64 (take (i + 1) inp.now))
+    }
+{
+    let n = inp.len();
+    let limit = n - (n % 4);
+    let zero = u64x2::splat(0u64);
+    let mut v_acc = zero;
+    let mut i: usize = 0;
+    'inscan_floor_main: while i < limit {
+        let x0 = load_u64x2(inp, i);
+        let x1 = load_u64x2(inp, i + 2);
+        let p0 = x0 + simd_swizzle!(zero, x0, [0, 2]);
+        let p1 = x1 + simd_swizzle!(zero, x1, [0, 2]);
+        let s0 = simd_swizzle!(p0, [1, 1]);
+        let q1 = p1 + s0;
+        let blk = simd_swizzle!(q1, [1, 1]);
+        store_u64x2(out, i, p0 + v_acc);
+        store_u64x2(out, i + 2, q1 + v_acc);
+        v_acc = v_acc + blk;
+        i += 4;
+    }
+    let mut acc = v_acc.to_array()[0];
+    'inscan_floor_tail: while i < n {
+        acc = acc.wrapping_add(inp[i]);
+        out[i] = acc;
+        i += 1;
+    }
+    acc
+}
+
+#[inline(never)]
+pub fn inscan_u64_floor(inp: &[u64], out: &mut [u64]) -> u64
+    requires { length out.old ≡ length inp.now }
+    ensures len { length out.new ≡ length inp.now }
+    ensures total { result ≡ specs.sum_u64 inp.now }
+    ensures elems {
+        (i : ℕ) → i < length inp.now → get_elem? out.new i ≡ Some (specs.sum_u64 (take (i + 1) inp.now))
+    }
+{
+    inscan_u64_simd(inp, out)
+}
+
+#[inline(never)]
+pub fn exscan_u64_floor(inp: &[u64], out: &mut [u64]) -> u64
+    requires { length out.old ≡ length inp.now }
+    ensures len { length out.new ≡ length inp.now }
+    ensures total { result ≡ specs.sum_u64 inp.now }
+    ensures elems {
+        (i : ℕ) → i < length inp.now → get_elem? out.new i ≡ Some (specs.sum_u64 (take i inp.now))
+    }
+{
+    let n = inp.len();
+    if n == 0 {
+        return 0u64;
+    }
+    out[0] = 0u64;
+    let m = n - 1;
+    let prev = inscan_u64_simd(&inp[..m], &mut out[1..n]);
+    prev.wrapping_add(inp[m])
+}
+
+// ============================================================================
+// 4. GF(2)^64 Jump-Ahead 16-Stream (`4 x u64x4` pure %ymm) SIMD XorShift64
+// ============================================================================
+
+/// Precomputed 16x16 nibble GF(2)^64 jump-ahead table for `B = 256` steps:
+/// `JUMP256_NIBBLE[k * 16 + nib] == xorshift64_state_after (nib << (4 * k)) 256`.
+const JUMP256_NIBBLE: &[u64; 256] = &[
+    // nibble 0 (bits 0..3)
+    0x0000000000000000u64, 0xe32f1250f45809b4u64, 0xef89ab5486475106u64, 0x0ca6b904721f58b2u64,
+    0xeaf633732569c2c5u64, 0x09d92123d131cb71u64, 0x057f9827a32e93c3u64, 0xe6508a7757769a77u64,
+    0x1be0082cc345a210u64, 0xf8cf1a7c371daba4u64, 0xf469a3784502f316u64, 0x1746b128b15afaa2u64,
+    0xf1163b5fe62c60d5u64, 0x1239290f12746961u64, 0x1e9f900b606b31d3u64, 0xfdb0825b94333867u64,
+    // nibble 1 (bits 4..7)
+    0x0000000000000000u64, 0x77b142b88a39ed77u64, 0x4d4bef1ca374a96du64, 0x3afaada4294d441au64,
+    0xfa4eb92a494a6efbu64, 0x8dfffb92c373838cu64, 0xb7055636ea3ec796u64, 0xc0b4148e60072ae1u64,
+    0xdd761924143b99efu64, 0xaac75b9c9e027498u64, 0x903df638b74f3082u64, 0xe78cb4803d76ddf5u64,
+    0x2738a00e5d71f714u64, 0x5089e2b6d7481a63u64, 0x6a734f12fe055e79u64, 0x1dc20daa743cb30eu64,
+    // nibble 2 (bits 8..11)
+    0x0000000000000000u64, 0x783f84b302b1e581u64, 0x376a3887b5d70c17u64, 0x4f55bc34b766e996u64,
+    0xb9e2f9dcbe31f93cu64, 0xc1dd7d6fbc801cbdu64, 0x8e88c15b0be6f52bu64, 0xf6b745e8095710aau64,
+    0x2995bc5aa3fe8e77u64, 0x51aa38e9a14f6bf6u64, 0x1eff84dd16298260u64, 0x66c0006e149867e1u64,
+    0x907745861dcf774bu64, 0xe848c1351f7e92cau64, 0xa71d7d01a8187b5cu64, 0xdf22f9b2aaa99eddu64,
+    // nibble 3 (bits 12..15)
+    0x0000000000000000u64, 0x25e360e6e5b6af0du64, 0x4c15475e1b7ca332u64, 0x69f627b8feca0c3fu64,
+    0x4d14f8c7923ab846u64, 0x68f79821778c174bu64, 0x0101bf9989461b74u64, 0x24e2df7f6cf0b479u64,
+    0xd77010afcbcf621eu64, 0xf29370492e79cd13u64, 0x9b6557f1d0b3c12cu64, 0xbe86371735056e21u64,
+    0x9a64e86859f5da58u64, 0xbf87888ebc437555u64, 0xd671af364289796au64, 0xf392cfd0a73fd667u64,
+    // nibble 4 (bits 16..19)
+    0x0000000000000000u64, 0x3107d9bb78aea085u64, 0x4165dd5e92062a92u64, 0x706204e5eaa88a17u64,
+    0x9c32c2c64845bc1fu64, 0xad351b7d30eb1c9au64, 0xdd571f98da43968du64, 0xec50c623a2ed3608u64,
+    0x7e0feb6e3b5a8253u64, 0x4f0832d543f422d6u64, 0x3f6a3630a95ca8c1u64, 0x0e6def8bd1f20844u64,
+    0xe23d29a8731f3e4cu64, 0xd33af0130bb19ec9u64, 0xa358f4f6e11914deu64, 0x925f2d4d99b7b45bu64,
+    // nibble 5 (bits 20..23)
+    0x0000000000000000u64, 0x2f482f168980b95bu64, 0x33fe382f9cf4a41du64, 0x1cb6173915741d46u64,
+    0x55e802d3bce3d27fu64, 0x7aa02dc535636b24u64, 0x66163afc20177662u64, 0x495e15eaa997cf39u64,
+    0x4eb717ff1c7e4192u64, 0x61ff38e995fef8c9u64, 0x7d492fd0808ae58fu64, 0x520100c6090a5cd4u64,
+    0x1b5f152ca09d93edu64, 0x34173a3a291d2ab6u64, 0x28a12d033c6937f0u64, 0x07e90215b5e98eabu64,
+    // nibble 6 (bits 24..27)
+    0x0000000000000000u64, 0xce275fa24609baabu64, 0x43ac9c7d5d7e82b7u64, 0x8d8bc3df1b77381cu64,
+    0x9c68e6fe2f61d0efu64, 0x524fb95c69686a44u64, 0xdfc47a83721f5258u64, 0x11e325213416e8f3u64,
+    0xc3050a022aef383cu64, 0x0d2255a06ce68297u64, 0x80a9967f7791ba8bu64, 0x4e8ec9dd31980020u64,
+    0x5f6decfc058ee8d3u64, 0x914ab35e43875278u64, 0x1cc1708158f06a64u64, 0xd2e62f231ef9d0cfu64,
+    // nibble 7 (bits 28..31)
+    0x0000000000000000u64, 0xb70b0670fcdfc546u64, 0xb3b22aff024a0775u64, 0x04b92c8ffe95c233u64,
+    0x5f41a1af41c74699u64, 0xe84aa7dfbd1883dfu64, 0xecf38b50438d41ecu64, 0x5bf88d20bf5284aau64,
+    0xf4093ba89c457f7du64, 0x43023dd8609aba3bu64, 0x47bb11579e0f7808u64, 0xf0b0172762d0bd4eu64,
+    0xab489a07dd8239e4u64, 0x1c439c77215dfca2u64, 0x18fab0f8dfc83e91u64, 0xaff1b6882317fbd7u64,
+    // nibble 8 (bits 32..35)
+    0x0000000000000000u64, 0xc64acdc353d294f1u64, 0x6cda3952e91adf2bu64, 0xaa90f491bac84bdau64,
+    0x950e372ab0021441u64, 0x5344fae9e3d080b0u64, 0xf9d40e785918cb6au64, 0x3f9ec3bb0aca5f9bu64,
+    0x9e73eea32ca87e72u64, 0x583923607f7aea83u64, 0xf2a9d7f1c5b2a159u64, 0x34e31a32966035a8u64,
+    0x0b7dd9899caa6a33u64, 0xcd37144acf78fec2u64, 0x67a7e0db75b0b518u64, 0xa1ed2d18266221e9u64,
+    // nibble 9 (bits 36..39)
+    0x0000000000000000u64, 0x35a408ba250cbfb4u64, 0xb8b4983f51a8ce51u64, 0x8d10908574a471e5u64,
+    0x4ead0a8696ae3c27u64, 0x7b09023cb3a28393u64, 0xf61992b9c706f276u64, 0xc3bd9a03e20a4dc2u64,
+    0xff071db4ed84a813u64, 0xcaa3150ec88817a7u64, 0x47b3858bbc2c6642u64, 0x72178d319920d9f6u64,
+    0xb1aa17327b2a9434u64, 0x840e1f885e262b80u64, 0x091e8f0d2a825a65u64, 0x3cba87b70f8ee5d1u64,
+    // nibble 10 (bits 40..43)
+    0x0000000000000000u64, 0x52f8f2fb27bd2bf6u64, 0xee2481cde2c8682cu64, 0xbcdc7336c57543dau64,
+    0xd8119e702212ad4cu64, 0x8ae96c8b05af86bau64, 0x36351fbdc0dac560u64, 0x64cded46e767ee96u64,
+    0x9c3098d49d94ab72u64, 0xcec86a2fba298084u64, 0x721419197f5cc35eu64, 0x20ecebe258e1e8a8u64,
+    0x442106a4bf86063eu64, 0x16d9f45f983b2dc8u64, 0xaa0587695d4e6e12u64, 0xf8fd75927af345e4u64,
+    // nibble 11 (bits 44..47)
+    0x0000000000000000u64, 0x360e743fd41704a6u64, 0x5a6ae2cd4cad0a9eu64, 0x6c6496f298ba0e38u64,
+    0x9922d8c77e6e6ff6u64, 0xaf2cacf8aa796b50u64, 0xc3483a0a32c36568u64, 0xf5464e35e6d461ceu64,
+    0xd7c0527ce94e98cbu64, 0xe1ce26433d599c6du64, 0x8daab0b1a5e39255u64, 0xbba4c48e71f496f3u64,
+    0x4ee28abb9720f73du64, 0x78ecfe844337f39bu64, 0x14886876db8dfda3u64, 0x22861c490f9af905u64,
+    // nibble 12 (bits 48..51)
+    0x0000000000000000u64, 0x0466403f72bc2e7cu64, 0xde29ba1b0694e6ffu64, 0xda4ffa247428c883u64,
+    0x0cab8a1b183984dcu64, 0x08cdca246a85aaa0u64, 0xd28230001ead6223u64, 0xd6e4703f6c114c5fu64,
+    0xb95f1afbcbe7345au64, 0xbd395ac4b95b1a26u64, 0x6776a0e0cd73d2a5u64, 0x6310e0dfbfcffcd9u64,
+    0xb5f490e0d3deb086u64, 0xb192d0dfa1629efau64, 0x6bdd2afbd54a5679u64, 0x6fbb6ac4a7f67805u64,
+    // nibble 13 (bits 52..55)
+    0x0000000000000000u64, 0xcc078056a39ee0c8u64, 0x60ea3dbc748fe6c7u64, 0xacedbdead711060fu64,
+    0xdca725946de188d9u64, 0x10a0a5c2ce7f6811u64, 0xbc4d1828196e6e1eu64, 0x704a987ebaf08ed6u64,
+    0xf75d1f5cec57acdau64, 0x3b5a9f0a4fc94c12u64, 0x97b722e098d84a1du64, 0x5bb0a2b63b46aad5u64,
+    0x2bfa3ac881b62403u64, 0xe7fdba9e2228c4cbu64, 0x4b100774f539c2c4u64, 0x8717872256a7220cu64,
+    // nibble 14 (bits 56..59)
+    0x0000000000000000u64, 0xbb25f3bd52cdcb9cu64, 0x2409ea5228c21a80u64, 0x9f2c19ef7a0fd11cu64,
+    0x386a2c2b5172441du64, 0x834fdf9603bf8f81u64, 0x1c63c67979b05e9du64, 0xa74635c42b7d9501u64,
+    0x25d0a995f92942f0u64, 0x9ef55a28abe4896cu64, 0x01d943c7d1eb5870u64, 0xbafcb07a832693ecu64,
+    0x1dba85bea85b06edu64, 0xa69f7603fa96cd71u64, 0x39b36fec80991c6du64, 0x82969c51d254d7f1u64,
+    // nibble 15 (bits 60..63)
+    0x0000000000000000u64, 0x564e004da748a55bu64, 0x12dcef419348223cu64, 0x4492ef0c34008767u64,
+    0xcb8e260c5120c1d6u64, 0x9dc02641f668648du64, 0xd952c94dc268e3eau64, 0x8f1cc900652046b1u64,
+    0x5b5873265e99da48u64, 0x0d16736bf9d17f13u64, 0x49849c67cdd1f874u64, 0x1fca9c2a6a995d2fu64,
+    0x90d6552a0fb91b9eu64, 0xc6985567a8f1bec5u64, 0x820aba6b9cf139a2u64, 0xd444ba263bb99cf9u64,
+];
+
+#[inline(always)]
+fn jump256_nibble(k: usize, nib: usize) -> u64
+    requires { (k < 16) × (nib < 16) }
+    ensures { result ≡ specs.xorshift64_state_after (nib * 2 ^ (4 * k)) 256 }
+{
+    JUMP256_NIBBLE[k * 16 + nib]
+}
+
+/// Exact GF(2)^64 jump-ahead by 256 steps via 16-nibble lookup in `.rodata`.
+#[inline(never)]
+fn xorshift64_jump256(s: u64) -> u64
+    ensures { result ≡ specs.xorshift64_state_after s 256 }
+{
+    let t0 = jump256_nibble(0, (s & 15u64) as usize)
+        ^ jump256_nibble(1, ((s >> 4) & 15u64) as usize)
+        ^ jump256_nibble(2, ((s >> 8) & 15u64) as usize)
+        ^ jump256_nibble(3, ((s >> 12) & 15u64) as usize);
+    let t1 = jump256_nibble(4, ((s >> 16) & 15u64) as usize)
+        ^ jump256_nibble(5, ((s >> 20) & 15u64) as usize)
+        ^ jump256_nibble(6, ((s >> 24) & 15u64) as usize)
+        ^ jump256_nibble(7, ((s >> 28) & 15u64) as usize);
+    let t2 = jump256_nibble(8, ((s >> 32) & 15u64) as usize)
+        ^ jump256_nibble(9, ((s >> 36) & 15u64) as usize)
+        ^ jump256_nibble(10, ((s >> 40) & 15u64) as usize)
+        ^ jump256_nibble(11, ((s >> 44) & 15u64) as usize);
+    let t3 = jump256_nibble(12, ((s >> 48) & 15u64) as usize)
+        ^ jump256_nibble(13, ((s >> 52) & 15u64) as usize)
+        ^ jump256_nibble(14, ((s >> 56) & 15u64) as usize)
+        ^ jump256_nibble(15, ((s >> 60) & 15u64) as usize);
+    (t0 ^ t1) ^ (t2 ^ t3)
+}
+
+#[inline(always)]
+fn xorshift64_step_scalar(state: u64) -> (u64, u64)
+    ensures next_state { result.0 ≡ specs.xorshift64_step_state state }
+    ensures value { result.1 ≡ specs.xorshift64_output (specs.xorshift64_step_state state) }
+{
+    let mut s = state;
+    s = s ^ (s >> 12);
+    s = s ^ (s << 25);
+    s = s ^ (s >> 27);
+    let out = s.wrapping_mul(2685821657736338717u64).wrapping_sub(1u64);
+    (s, out)
+}
+
+#[inline(always)]
+fn xorshift64_step_u64x4_mul(state: u64x4) -> (u64x4, u64x4)
+    ensures next_state { result.0 ≡ specs.floor_xorshift64_step_vec state }
+    ensures value { result.1 ≡ specs.floor_xorshift64_mul_vec state }
+{
+    let mut s = state;
+    s = s ^ (s >> u64x4::splat(12u64));
+    s = s ^ (s << u64x4::splat(25u64));
+    s = s ^ (s >> u64x4::splat(27u64));
+    let out = s * u64x4::splat(2685821657736338717u64);
+    (s, out)
+}
+
+/// Pure 256-bit `%ymm` 16-stream step+multiply tile (64 steps x 16 streams = 1024 outputs).
+/// Kept `#[inline(never)]` so Rattle widens every `u64x4` operation to 256-bit `%ymm` with 0 spills.
+#[inline(never)]
+fn xorshift64_fill_16x64_mul(
+    s0: u64x4,
+    s1: u64x4,
+    s2: u64x4,
+    s3: u64x4,
+    buf: &mut [u64],
+) -> (u64x4, u64x4, u64x4, u64x4)
+    requires { length buf.old ≡ 1024 }
+    ensures len { length buf.new ≡ 1024 }
+    ensures st0 {
+        (l : ℕ) → l < 4 → get_elem? result.0 l ≡ Some (specs.xorshift64_state_after (specs.floor_lane_u64 s0 l) 64)
+    }
+    ensures st1 {
+        (l : ℕ) → l < 4 → get_elem? result.1 l ≡ Some (specs.xorshift64_state_after (specs.floor_lane_u64 s1 l) 64)
+    }
+    ensures st2 {
+        (l : ℕ) → l < 4 → get_elem? result.2 l ≡ Some (specs.xorshift64_state_after (specs.floor_lane_u64 s2 l) 64)
+    }
+    ensures st3 {
+        (l : ℕ) → l < 4 → get_elem? result.3 l ≡ Some (specs.xorshift64_state_after (specs.floor_lane_u64 s3 l) 64)
+    }
+    ensures buf_elems {
+        (j : ℕ) → j < 64 → (k : ℕ) → k < 16 →
+            get_elem? buf.new (j * 16 + k) ≡
+                Some (specs.floor_xorshift64_mul (specs.xorshift64_step_state (specs.xorshift64_state_after (specs.floor_lane16 s0 s1 s2 s3 k) j)))
+    }
+{
+    let mut v0 = s0;
+    let mut v1 = s1;
+    let mut v2 = s2;
+    let mut v3 = s3;
+    let mut j: usize = 0;
+    'rng_fill_tile: while j < 64 {
+        let (n0, o0) = xorshift64_step_u64x4_mul(v0);
+        let (n1, o1) = xorshift64_step_u64x4_mul(v1);
+        let (n2, o2) = xorshift64_step_u64x4_mul(v2);
+        let (n3, o3) = xorshift64_step_u64x4_mul(v3);
+        v0 = n0;
+        v1 = n1;
+        v2 = n2;
+        v3 = n3;
+        let off = j * 16;
+        store_u64x4(buf, off, o0);
+        store_u64x4(buf, off + 4, o1);
+        store_u64x4(buf, off + 8, o2);
+        store_u64x4(buf, off + 12, o3);
+        j += 1;
+    }
+    (v0, v1, v2, v3)
+}
+
+/// Pure SIMD `u64x2::interleave` transpose + `- 1` (`vpunpcklqdq`/`vpunpckhqdq` + `vpsubq %xmm`).
+/// Kept `#[inline(never)]` to prevent scalarization and preserve 0-spill vector register allocation.
+#[inline(never)]
+fn xorshift64_transpose_sub1_16x64(buf: &[u64], out: &mut [u64], base: usize, stride: usize)
+    requires {
+        (length buf.now ≡ 1024) × (64 ≤ stride) × (base + 15 * stride + 64 ≤ length out.old)
+    }
+    ensures len { length out.new ≡ length out.old }
+    ensures written {
+        (s : ℕ) → s < 16 → (j : ℕ) → j < 64 →
+            get_elem? out.new (base + s * stride + j) ≡
+                Some (specs.floor_sub1_u64 (specs.floor_lane_u64 buf.now (j * 16 + s)))
+    }
+    ensures outside {
+        (idx : ℕ) →
+            ((s : ℕ) → s < 16 → (j : ℕ) → j < 64 → idx ≢ base + s * stride + j) →
+            get_elem? out.new idx ≡ get_elem? out.old idx
+    }
+{
+    let one = u64x2::splat(1u64);
+    let mut s: usize = 0;
+    'rng_transp_s: while s < 16 {
+        let dst0 = base + s * stride;
+        let dst1 = base + (s + 1) * stride;
+        let mut j: usize = 0;
+        'rng_transp_j: while j < 64 {
+            let r0 = load_u64x2(buf, j * 16 + s);
+            let r1 = load_u64x2(buf, (j + 1) * 16 + s);
+            let (c0, c1) = r0.interleave(r1);
+            store_u64x2(out, dst0 + j, c0 - one);
+            store_u64x2(out, dst1 + j, c1 - one);
+            j += 2;
+        }
+        s += 2;
+    }
+}
+
+#[inline(never)]
+pub fn xorshift64_batch_floor(seed: u64, out: &mut [u64]) -> u64
+    ensures state {
+        result ≡ specs.xorshift64_state_after (specs.xorshift64_init seed) (length out.old)
+    }
+    ensures len { length out.new ≡ length out.old }
+    ensures seq {
+        out.new ≡ specs.xorshift64_seq (specs.xorshift64_init seed) (length out.old)
+    }
+{
+    let n = out.len();
+    let limit = n - (n % 4096);
+    let mut s: u64 = if seed == 0 { 1318319u64 } else { seed };
+    let mut buf = [0u64; 1024];
+    let mut base: usize = 0;
+
+    'rng_floor_block: while base < limit {
+        let s0 = s;
+        let s1 = xorshift64_jump256(s0);
+        let s2 = xorshift64_jump256(s1);
+        let s3 = xorshift64_jump256(s2);
+        let s4 = xorshift64_jump256(s3);
+        let s5 = xorshift64_jump256(s4);
+        let s6 = xorshift64_jump256(s5);
+        let s7 = xorshift64_jump256(s6);
+        let s8 = xorshift64_jump256(s7);
+        let s9 = xorshift64_jump256(s8);
+        let s10 = xorshift64_jump256(s9);
+        let s11 = xorshift64_jump256(s10);
+        let s12 = xorshift64_jump256(s11);
+        let s13 = xorshift64_jump256(s12);
+        let s14 = xorshift64_jump256(s13);
+        let s15 = xorshift64_jump256(s14);
+
+        let mut v0 = u64x4::from_array([s0, s1, s2, s3]);
+        let mut v1 = u64x4::from_array([s4, s5, s6, s7]);
+        let mut v2 = u64x4::from_array([s8, s9, s10, s11]);
+        let mut v3 = u64x4::from_array([s12, s13, s14, s15]);
+        let mut t: usize = 0;
+
+        'rng_floor_tile: while t < 256 {
+            let (n0, n1, n2, n3) = xorshift64_fill_16x64_mul(v0, v1, v2, v3, &mut buf[..]);
+            v0 = n0;
+            v1 = n1;
+            v2 = n2;
+            v3 = n3;
+            xorshift64_transpose_sub1_16x64(&buf[..], out, base + t, 256);
+            t += 64;
+        }
+
+        s = v3.to_array()[3];
+        base += 4096;
+    }
+
+    'rng_floor_tail: while base < n {
+        let (ns, v) = xorshift64_step_scalar(s);
+        s = ns;
+        out[base] = v;
+        base += 1;
+    }
+    s
+}
+
+// ============================================================================
+// Unit & Oracle Tests
+// ============================================================================
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kokkos_scan_reduce_prng::{
+        exscan_u64_base, inscan_u64_base, reduce_sum_u64_base, xorshift64_batch_base,
+    };
+
+    #[test]
+    fn test_xorshift64_floor_oracle_and_lengths()
+        panics_only_if { ⊤ }
+    {
+        // 1. Exact parity across lengths 0, 1, 7, 64, 511, 512, 513, 1025, 4095, 4096, 4097
+        let lens: [usize; 11] = [0, 1, 7, 64, 511, 512, 513, 1025, 4095, 4096, 4097];
+        let mut out_base = std::vec![0u64; 4097];
+        let mut out_floor = std::vec![0u64; 4097];
+        for li in 0..11 {
+            let len = lens[li];
+            assert!(len <= 4097);
+            assert!(out_base.len() == 4097);
+            assert!(out_floor.len() == 4097);
+            let sb = xorshift64_batch_base(123456789u64, &mut out_base.as_mut_slice()[..len]);
+            let sf = xorshift64_batch_floor(123456789u64, &mut out_floor.as_mut_slice()[..len]);
+            assert_eq!(sb, sf);
+            assert!(out_base.len() == 4097);
+            assert!(out_floor.len() == 4097);
+            for k in 0..len {
+                assert_eq!(out_base[k], out_floor[k]);
+            }
+
+            // Zero-seed fallback (1318319)
+            let zb = xorshift64_batch_base(0u64, &mut out_base.as_mut_slice()[..len]);
+            let zf = xorshift64_batch_floor(0u64, &mut out_floor.as_mut_slice()[..len]);
+            assert_eq!(zb, zf);
+            assert!(out_base.len() == 4097);
+            assert!(out_floor.len() == 4097);
+            for k in 0..len {
+                assert_eq!(out_base[k], out_floor[k]);
+            }
+        }
+
+        // 2. Full N = 65536 Kokkos C++ oracle verification (16 full 4096-elem SIMD blocks)
+        let mut big = std::vec![0u64; 65536];
+        let st = xorshift64_batch_floor(123456789u64, big.as_mut_slice());
+        assert_eq!(big[0], 17131907776045769686u64);
+        assert_eq!(big[1], 9120621550721899594u64);
+        assert_eq!(big[2], 5237368999691878259u64);
+        assert_eq!(big[3], 2352804886863130740u64);
+        assert_eq!(big[4], 11490144281350267833u64);
+        assert_eq!(big[65535], 4151854302579168734u64);
+        assert_eq!(st, 12528520300856121899u64);
+    }
+
+    #[test]
+    fn test_reduce_and_scans_floor_equiv_and_wrapping()
+        panics_only_if { ⊤ }
+    {
+        let mut inp = [0u64; 1025];
+        for i in 0..1025 {
+            let idx = i as u64;
+            inp[i] = idx.wrapping_mul(2654435761u64).wrapping_add(17u64) & 0xFFFFu64;
+        }
+
+        let lens: [usize; 8] = [0, 1, 7, 64, 511, 512, 513, 1025];
+        for li in 0..8 {
+            let len = lens[li];
+            assert!(len <= 1025);
+            let s_base = reduce_sum_u64_base(&inp[..len]);
+            let s_floor = reduce_sum_u64_floor(&inp[..len]);
+            assert_eq!(s_base, s_floor);
+
+            let mut ex_base = [0u64; 1025];
+            let mut ex_floor = [0u64; 1025];
+            let ex_tb = exscan_u64_base(&inp[..len], &mut ex_base[..len]);
+            let ex_tf = exscan_u64_floor(&inp[..len], &mut ex_floor[..len]);
+            assert_eq!(ex_tb, s_base);
+            assert_eq!(ex_tf, s_base);
+
+            let mut in_base = [0u64; 1025];
+            let mut in_floor = [0u64; 1025];
+            let in_tb = inscan_u64_base(&inp[..len], &mut in_base[..len]);
+            let in_tf = inscan_u64_floor(&inp[..len], &mut in_floor[..len]);
+            assert_eq!(in_tb, s_base);
+            assert_eq!(in_tf, s_base);
+
+            for j in 0..len {
+                assert_eq!(ex_base[j], ex_floor[j]);
+                assert_eq!(in_base[j], in_floor[j]);
+            }
+        }
+
+        // Wrapping 64-bit overflow stress test (size 41 = 1x32 + 9)
+        let mut wrap_in = [0u64; 41];
+        for i in 0..41 {
+            wrap_in[i] = u64::MAX.wrapping_sub((i as u64).wrapping_mul(17u64));
+        }
+        assert_eq!(reduce_sum_u64_base(&wrap_in[..]), reduce_sum_u64_floor(&wrap_in[..]));
+        let mut wex_b = [0u64; 41];
+        let mut wex_f = [0u64; 41];
+        let mut win_b = [0u64; 41];
+        let mut win_f = [0u64; 41];
+        assert_eq!(
+            exscan_u64_base(&wrap_in[..], &mut wex_b[..]),
+            exscan_u64_floor(&wrap_in[..], &mut wex_f[..])
+        );
+        assert_eq!(
+            inscan_u64_base(&wrap_in[..], &mut win_b[..]),
+            inscan_u64_floor(&wrap_in[..], &mut win_f[..])
+        );
+        for k in 0..41 {
+            assert_eq!(wex_b[k], wex_f[k]);
+            assert_eq!(win_b[k], win_f[k]);
+        }
+
+        // Full N = 65536 Kokkos C++ oracle sum check
+        let mut big_in = std::vec![0u64; 65536];
+        let mut big_ex = std::vec![0u64; 65536];
+        let mut big_inc = std::vec![0u64; 65536];
+        for i in 0..65536 {
+            assert!(big_in.len() == 65536);
+            let idx = i as u64;
+            big_in[i] = idx.wrapping_mul(2654435761u64).wrapping_add(17u64) & 0xFFFFu64;
+        }
+        assert!(big_in.len() == 65536);
+        assert!(big_ex.len() == 65536);
+        assert!(big_inc.len() == 65536);
+        assert_eq!(reduce_sum_u64_floor(big_in.as_slice()), 2147450880u64);
+        assert_eq!(exscan_u64_floor(big_in.as_slice(), big_ex.as_mut_slice()), 2147450880u64);
+        assert_eq!(big_ex[65535], 2147416480u64);
+        assert_eq!(inscan_u64_floor(big_in.as_slice(), big_inc.as_mut_slice()), 2147450880u64);
+        assert_eq!(big_inc[65535], 2147450880u64);
+    }
+}
