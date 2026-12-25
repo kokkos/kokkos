@@ -100,15 +100,20 @@ unsigned hip_internal_get_block_size(const HIPInternal *hip_instance,
   // translate LB from CUDA to HIP
   const unsigned min_waves_per_eu =
       LaunchBounds::minBperSM ? LaunchBounds::minBperSM : 1;
+  // A workgroup cannot use the whole multiprocessor pool. On RDNA the
+  // per-CU LDS capacity is larger than sharedMemPerBlock (64 KiB).
+  const unsigned shmem_per_block =
+      static_cast<unsigned>(hip_instance->m_deviceProp.sharedMemPerBlock);
   const unsigned shmem_per_sm =
       hip_instance->m_deviceProp.maxSharedMemoryPerMultiProcessor;
-  const unsigned shmem_per_block = hip_instance->m_deviceProp.sharedMemPerBlock;
-  unsigned block_size            = tperb_reg;
-  unsigned min_block_size        = 0;
+  unsigned block_size     = tperb_reg;
+  unsigned min_block_size = 0;
   do {
     unsigned total_shmem = f(block_size);
     // find how many threads we can fit with this blocksize based on LDS usage
-    unsigned tperb_shmem = total_shmem > shmem_per_block ? 0 : block_size;
+    const bool shmem_fits =
+        total_shmem <= shmem_per_block && total_shmem <= shmem_per_sm;
+    unsigned tperb_shmem = shmem_fits ? block_size : 0;
 
     if constexpr (BlockSize == BlockType::Max) {
       // we want the maximum blocksize possible
@@ -133,7 +138,7 @@ unsigned hip_internal_get_block_size(const HIPInternal *hip_instance,
       }
     }
     block_size >>= 1;
-  } while (block_size >= 1);
+  } while (block_size >= 1u);
 
   return min_block_size;
 }

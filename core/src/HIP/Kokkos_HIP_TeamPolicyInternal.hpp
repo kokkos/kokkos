@@ -139,7 +139,7 @@ class TeamPolicyInternal<HIP, Properties...>
 
   inline bool impl_auto_vector_length() const { return m_tune_vector_length; }
   inline bool impl_auto_team_size() const { return m_tune_team_size; }
-  static int vector_length_max() { return HIPTraits::WarpSize; }
+  static int vector_length_max() { return HIPTraits::WarpSize(); }
 
   static int impl_determine_vector_length(int requested) {
     // restrict requested between 1 and max
@@ -198,7 +198,7 @@ class TeamPolicyInternal<HIP, Properties...>
         m_vector_length(0),
         m_team_scratch_size{0, 0},
         m_thread_scratch_size{0, 0},
-        m_chunk_size(HIPTraits::WarpSize),
+        m_chunk_size(HIPTraits::WarpSize()),
         m_tune_team_size(false),
         m_tune_vector_length(false) {}
 
@@ -211,7 +211,7 @@ class TeamPolicyInternal<HIP, Properties...>
         m_vector_length(impl_determine_vector_length(vector_length_request)),
         m_team_scratch_size{0, 0},
         m_thread_scratch_size{0, 0},
-        m_chunk_size(HIPTraits::WarpSize),
+        m_chunk_size(HIPTraits::WarpSize()),
         m_tune_team_size(bool(team_size_request <= 0)),
         m_tune_vector_length(bool(vector_length_request <= 0)) {
     // Make sure league size is permissible
@@ -334,8 +334,8 @@ class TeamPolicyInternal<HIP, Properties...>
   template <BlockType BlockSize, class ClosureType, class ValueType,
             class FunctorType>
   int internal_team_size_common(FunctorType const& f) const {
-    const unsigned shmem_block = team_scratch_size(0) + 2 * sizeof(double);
-    unsigned shmem_thread      = thread_scratch_size(0) + sizeof(double);
+    unsigned shmem_block  = team_scratch_size(0) + 2 * sizeof(double);
+    unsigned shmem_thread = thread_scratch_size(0) + sizeof(double);
     using Tag = typename PatternTagFromImplSpecialization<ClosureType>::type;
     if constexpr (std::is_same_v<Tag, ParallelReduceTag>) {
       using Interface =
@@ -343,8 +343,14 @@ class TeamPolicyInternal<HIP, Properties...>
       using Analysis =
           Impl::FunctorAnalysis<Interface, typename ClosureType::Policy,
                                 FunctorType, ValueType>;
-      shmem_thread +=
-          ((Analysis::StaticValueSize != 0) ? 0 : Analysis::value_size(f));
+      // Dynamic array reductions do not use the shuffle path. The launch
+      // reserves (team_size + 2) * value_size bytes; the per-thread term
+      // covers team_size and the extra two slots are block-level.
+      if (Analysis::StaticValueSize == 0) {
+        const unsigned value_size = Analysis::value_size(f);
+        shmem_thread += value_size;
+        shmem_block += 2 * value_size;
+      }
     }
     const int vector_length = impl_vector_length();
 
@@ -369,9 +375,9 @@ class TeamPolicyInternal<HIP, Properties...>
     }
 
     if (block_size == 0) {
-      Kokkos::Impl::throw_runtime_exception(std::string(
+      Kokkos::Impl::throw_runtime_exception(
           "Kokkos::Impl::ParallelFor/Reduce< HIP > could not find a valid "
-          "team size."));
+          "team size.");
     }
     if constexpr (std::is_same_v<Tag, ParallelForTag>) {
       return block_size / impl_vector_length();
