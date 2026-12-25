@@ -12,8 +12,8 @@ from Rattle.dsp_core.specs.Exp use
     exp_estrin5_fma32, poly5_estrin_q, poly5_horner_q, tanh_rational32
 from Rattle.dsp_core.specs.Lanes use clane_f32, lane_f32, lane_z
 from Rattle.dsp_core.specs.Lemmas.Canon use
-    canon, canon-idem, canon-neg, div-canon-l, div-canon-r, fma-canon-a, fma-canon-b, fma-canon-c,
-    mul-canon-l, mul-canon-r, sub-canon-l
+    canon, canon-idem, canon-neg, canon_cond, div-canon-l, div-canon-r, fma-canon-a, fma-canon-b,
+    fma-canon-c, mul-canon-l, mul-canon-r, sub-canon-l
 from Rattle.dsp_core.specs.Lemmas.ExpAlgebra use estrin5_eq_horner5_q
 from Rattle.dsp_core.specs.Lemmas.SimdLanes use
     get_or-map-lt, get_or_replicate, simd_abs, simd_cmp, simd_f32_op, simd_fma, simd_lt, simd_mul,
@@ -46,12 +46,15 @@ from RattleSep.Proofs.Ieee.Bits use of_bits-to_bits, to_bits-lt
 from RattleSep.Proofs.Ieee.Class use fits
 from RattleSep.Proofs.Ieee.Nan use is_nan-add, is_nan-mul_add
 from RattleTriples.Tests use T
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
 from native.Bool use leb
 from native.List use elements, get_elem?, get_or, get_or-map, length, lengths, replicate
-from reals.Rational.Rat use ℚ
+from native.Rat use inv-pos, mul-inv
+from reals.Rational.Rat use inv, ℚ, 𝟘, 𝟙, ◌*◌ as ◌*ℚ◌, ◌+◌ as ◌+ℚ◌, ◌-◌ as ◌-ℚ◌, ◌<◌ as ◌<ℚ◌, ◌≤◌ as ◌≤ℚ◌
+from reals.Rational.RatLaws use total
 from std.Bool use Bool, cond, false, not, true
 from std.List use List, [], map, zip_with, ◌∷◌
-from std.Logic use inl, inr, ◌⊎◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
 from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -143,10 +146,6 @@ simd_f32_exact_bin op a b r l eq ia ib =
 splat_z_lane : (v : ℤ) (xs : List ℤ) (l : ℕ) → xs ≡ replicate 8 v → l < 8 → lane_z xs l ≡ v
 splat_z_lane v xs l eq lt =
     ap (λ ys. get_or ys l (pos 0)) eq ∙ get_or_replicate 8 v (pos 0) l lt
-
-canon_cond : (b : Bool) (x y : Float) → canonicalize (cond b x y) ≡ cond b (canonicalize x) (canonicalize y)
-canon_cond true _ _ = refl
-canon_cond false _ _ = refl
 
 -- Generic preservation lemma for 16-wide (2x f32x8) batch loop step.
 batch_step16_lanes :
@@ -383,14 +382,14 @@ exp_f32_batch_opt-loop-i-preserved known =
     , omega
     , λ k lt.
         batch_step16_lanes exp_spec known.args.inp.now known.loop-i.out
-          known.borrow-store_f32x8_at.new known.borrow-store_f32x8_at-2.new
-          known.load_f32x8_at-vx0.result known.load_f32x8_at-vx1.result
+          known.borrow-store_f32x8.new known.borrow-store_f32x8-2.new
+          known.load_f32x8-vx0.result known.load_f32x8-vx1.result
           known.exp_f32x8-vy0.result known.exp_f32x8-vy1.result known.loop-i.i
           known.loop-i.invariant.2
-          known.load_f32x8_at-vx0.ensures.value known.load_f32x8_at-vx1.ensures.value
+          known.load_f32x8-vx0.ensures.value known.load_f32x8-vx1.ensures.value
           known.exp_f32x8-vy0.ensures.value known.exp_f32x8-vy1.ensures.value
-          known.store_f32x8_at.ensures.inside known.store_f32x8_at.ensures.before
-          known.store_f32x8_at-2.ensures.inside known.store_f32x8_at-2.ensures.before
+          known.store_f32x8.ensures.inside known.store_f32x8.ensures.before
+          known.store_f32x8-2.ensures.inside known.store_f32x8-2.ensures.before
           k (omega only (lt, known.i.is)) )
 
 pub exp_f32_batch_opt-loop-i-2-preserved {𝓁} : exp_f32_batch_opt-loop-i-2-preserved-goal {𝓁}
@@ -399,12 +398,12 @@ exp_f32_batch_opt-loop-i-2-preserved known =
     , omega
     , λ k lt.
         batch_step8_lanes exp_spec known.args.inp.now known.loop-i-2.out
-          known.borrow-store_f32x8_at-3.new
-          known.load_f32x8_at-vx.result known.exp_f32x8-vy.result known.loop-i-2.i
+          known.borrow-store_f32x8-3.new
+          known.load_f32x8-vx.result known.exp_f32x8-vy.result known.loop-i-2.i
           known.loop-i-2.invariant.2
-          known.load_f32x8_at-vx.ensures.value
+          known.load_f32x8-vx.ensures.value
           known.exp_f32x8-vy.ensures.value
-          known.store_f32x8_at-3.ensures.inside known.store_f32x8_at-3.ensures.before
+          known.store_f32x8-3.ensures.inside known.store_f32x8-3.ensures.before
           k (omega only (lt, known.i.is)) )
 
 -- ============================================================================
@@ -505,14 +504,14 @@ tanh_f32_batch_opt-loop-i-preserved known =
     , omega
     , λ k lt.
         batch_step16_lanes tanh_spec known.args.inp.now known.loop-i.out
-          known.borrow-store_f32x8_at.new known.borrow-store_f32x8_at-2.new
-          known.load_f32x8_at-vx0.result known.load_f32x8_at-vx1.result
+          known.borrow-store_f32x8.new known.borrow-store_f32x8-2.new
+          known.load_f32x8-vx0.result known.load_f32x8-vx1.result
           known.tanh_f32x8-vy0.result known.tanh_f32x8-vy1.result known.loop-i.i
           known.loop-i.invariant.2
-          known.load_f32x8_at-vx0.ensures.value known.load_f32x8_at-vx1.ensures.value
+          known.load_f32x8-vx0.ensures.value known.load_f32x8-vx1.ensures.value
           known.tanh_f32x8-vy0.ensures.value known.tanh_f32x8-vy1.ensures.value
-          known.store_f32x8_at.ensures.inside known.store_f32x8_at.ensures.before
-          known.store_f32x8_at-2.ensures.inside known.store_f32x8_at-2.ensures.before
+          known.store_f32x8.ensures.inside known.store_f32x8.ensures.before
+          known.store_f32x8-2.ensures.inside known.store_f32x8-2.ensures.before
           k (omega only (lt, known.i.is)) )
 
 pub tanh_f32_batch_opt-loop-i-2-preserved {𝓁} : tanh_f32_batch_opt-loop-i-2-preserved-goal {𝓁}
@@ -521,12 +520,12 @@ tanh_f32_batch_opt-loop-i-2-preserved known =
     , omega
     , λ k lt.
         batch_step8_lanes tanh_spec known.args.inp.now known.loop-i-2.out
-          known.borrow-store_f32x8_at-3.new
-          known.load_f32x8_at-vx.result known.tanh_f32x8-vy.result known.loop-i-2.i
+          known.borrow-store_f32x8-3.new
+          known.load_f32x8-vx.result known.tanh_f32x8-vy.result known.loop-i-2.i
           known.loop-i-2.invariant.2
-          known.load_f32x8_at-vx.ensures.value
+          known.load_f32x8-vx.ensures.value
           known.tanh_f32x8-vy.ensures.value
-          known.store_f32x8_at-3.ensures.inside known.store_f32x8_at-3.ensures.before
+          known.store_f32x8-3.ensures.inside known.store_f32x8-3.ensures.before
           k (omega only (lt, known.i.is)) )
 
 -- ============================================================================
@@ -549,3 +548,109 @@ exp_spec_neg_inf = refl
 
 pub tanh_spec_nan : (s q : Bool) (p : ℕ) → tanh_spec (nan s q p) ≡ canonical_nan
 tanh_spec_nan _ _ _ = refl
+
+-- Exact ℚ identity & range bound for monotonic tanh split: 1 - 2/(e + 1) = (e - 1)/(e + 1) ∈ [0, 1] for e ≥ 1.
+pub tanh_split_identity_q :
+    (e : ℚ) → (e +ℚ 𝟙) ≢ 𝟘
+    → 𝟙 -ℚ (𝟙 +ℚ 𝟙) *ℚ inv (e +ℚ 𝟙) ≡ (e -ℚ 𝟙) *ℚ inv (e +ℚ 𝟙)
+tanh_split_identity_q e hne =
+    let hinv : (e +ℚ 𝟙) *ℚ inv (e +ℚ 𝟙) ≡ 𝟙 = mul-inv (e +ℚ 𝟙) hne in
+    let h1 : 𝟙 -ℚ (𝟙 +ℚ 𝟙) *ℚ inv (e +ℚ 𝟙) ≡ (e +ℚ 𝟙) *ℚ inv (e +ℚ 𝟙) -ℚ (𝟙 +ℚ 𝟙) *ℚ inv (e +ℚ 𝟙) =
+        ap (λ x. x -ℚ (𝟙 +ℚ 𝟙) *ℚ inv (e +ℚ 𝟙)) (sym hinv) in
+    h1 ∙ ring (reify atom) unfold alike in tt
+
+pub tanh_split_range_q :
+    (e : ℚ) → 𝟙 ≤ℚ e
+    → (𝟘 ≤ℚ (e -ℚ 𝟙) *ℚ inv (e +ℚ 𝟙)) × ((e -ℚ 𝟙) *ℚ inv (e +ℚ 𝟙) ≤ℚ 𝟙)
+tanh_split_range_q e hge =
+    let hp : 𝟘 <ℚ e +ℚ 𝟙 = λ hle. lin (hge & hle) (reify atom) unfold follows in tt in
+    let hpos : 𝟘 ≤ℚ inv (e +ℚ 𝟙) = total (inv (e +ℚ 𝟙)) 𝟘 (inv-pos (e +ℚ 𝟙) hp) in
+    let hne : (e +ℚ 𝟙) ≢ 𝟘 = λ eq. lin (hge & eq) (reify atom) unfold follows in tt in
+    let hinv : (e +ℚ 𝟙) *ℚ inv (e +ℚ 𝟙) ≡ 𝟙 = mul-inv (e +ℚ 𝟙) hne in
+    let h0 : 𝟘 ≤ℚ e -ℚ 𝟙 = lin hge (reify atom) unfold follows in tt in
+    let hlo : 𝟘 ≤ℚ (e -ℚ 𝟙) *ℚ inv (e +ℚ 𝟙) = lin (h0 ✕ hpos) (reify atom) unfold follows in tt in
+    let h2 : 𝟘 ≤ℚ (𝟙 +ℚ 𝟙) *ℚ inv (e +ℚ 𝟙) = lin hpos (reify atom) unfold follows in tt in
+    let hhi : (e -ℚ 𝟙) *ℚ inv (e +ℚ 𝟙) ≤ℚ 𝟙 =
+        lin (hinv & h2) (reify atom) unfold follows in tt in
+    (hlo, hhi)
+
+-- ============================================================================
+-- 5. Regime C `ℝ` forward error bounds (`Near` / `Estimate`, 0 axioms)
+-- ============================================================================
+
+mod _ where
+  from Rattle.dsp_core.specs.Exp use cw_reduce_fma32
+  from Rattle.dsp_core.specs.Lemmas.ErrorFloats use IsFinite, huge, real, tiny
+  from Rattle.dsp_core.specs.Lemmas.ErrorLinear use
+      atom as ratom, follows as rfollows, linear, ◌&◌ as ◌&ʳ◌, ◌≤±◌, ◌✕◌ as ◌✕ʳ◌
+  from Rattle.dsp_core.specs.Lemmas.Estimate use add as est_add, add_product, check, given
+  from Rattle.dsp_core.specs.Lemmas.Near use Near, Near-self, ulp
+  from reals.Dedekind use ℝ
+  from reals.Dedekind.Real use ℝ_field
+  from reals.Field.CompleteField use In, whole, 𝟘 as rzero, ◌*◌ as ◌*ʳ◌, ◌+◌ as ◌+ʳ◌, ◌≤◌ as ◌≤ʳ◌
+
+  -- Exact `ℝ` forward rounding bound for 2-step FMA Cody-Waite range reduction:
+  -- `cw_reduce_fma32 x q c_hi c_lo = fma(q, c_lo, fma(q, c_hi, x))`.
+  -- Two fused roundings give error `≤ ulp binary32 * (2 * (sx + sq * shi) + sq * slo)`.
+  pub cw_reduce_fma32_near :
+      (x q c_hi c_lo : Float) (sx sq shi slo : ℝ)
+      → IsFinite x → IsFinite q → IsFinite c_hi → IsFinite c_lo
+      → (real x ≤± sx) × (real q ≤± sq)
+      → (real c_hi ≤± shi) × (real c_lo ≤± slo)
+      → (whole 2 *ʳ tiny ≤ʳ sx +ʳ sq *ʳ shi) × (sx +ʳ sq *ʳ shi +ʳ sq *ʳ slo ≤ʳ huge)
+      → Near (sx +ʳ sq *ʳ shi +ʳ sq *ʳ slo)
+          (ulp binary32 *ʳ (whole 2 *ʳ (sx +ʳ sq *ʳ shi) +ʳ sq *ʳ slo))
+          (cw_reduce_fma32 x q c_hi c_lo)
+          ((real x +ʳ real q *ʳ real c_hi) +ʳ real q *ʳ real c_lo)
+  unfolding rfollows
+  cw_reduce_fma32_near x q c_hi c_lo sx sq shi slo fx fq fhi flo bxq bhl range =
+      let hq : rzero ≤ʳ sq = linear bxq.1 (reify ratom) in
+      let hlo : rzero ≤ʳ slo = linear bhl.1 (reify ratom) in
+      let est = add_product binary32
+          (given (Near-self sq q fq bxq.1))
+          (given (Near-self slo c_lo flo bhl.1))
+          (add_product binary32
+            (given (Near-self sq q fq bxq.1))
+            (given (Near-self shi c_hi fhi bhl.0))
+            (given (Near-self sx x fx bxq.0))) in
+      check est (linear (bxq &ʳ bhl &ʳ range &ʳ (hq ✕ʳ hlo)) (reify ratom))
+
+  -- Inductive `ℝ` forward rounding bound for one Horner/Estrin FMA polynomial step:
+  -- `fma(r, acc, c)` with incoming error `ea` on `acc` propagates as `sr * ea + ulp * (sr * sa + sc)`.
+  pub exp_horner_step_near :
+      (r acc c : Float) (sr sa ea sc v_acc : ℝ)
+      → IsFinite r → IsFinite c
+      → (real r ≤± sr) × (real c ≤± sc)
+      → Near sa ea acc v_acc
+      → In (whole 8 *ʳ (sr *ʳ ea) +ʳ tiny) huge (sr *ʳ sa +ʳ sc)
+      → Near (sr *ʳ sa +ʳ sc) (sr *ʳ ea +ʳ ulp binary32 *ʳ (sr *ʳ sa +ʳ sc))
+          (mul_add binary32 r acc c) (real c +ʳ real r *ʳ v_acc)
+  unfolding rfollows
+  exp_horner_step_near r acc c sr sa ea sc v_acc fr fc bounds h_acc range =
+      let est = add_product binary32
+          (given (Near-self sr r fr bounds.0))
+          (given h_acc)
+          (given (Near-self sc c fc bounds.1)) in
+      check est (linear (bounds &ʳ h_acc.1 &ʳ range) (reify ratom))
+
+  -- Exact `ℝ` forward rounding bound for the monotonic `tanh` denominator
+  -- `fma(y, scale, scale + one)`: two roundings give error `≤ ulp binary32 * (sy * ss + 2 * (ss + s1))`.
+  pub tanh_denom_near :
+      (y scale one : Float) (sy ss s1 : ℝ)
+      → IsFinite y → IsFinite scale → IsFinite one
+      → (real y ≤± sy) × (real scale ≤± ss) × (real one ≤± s1)
+      → (whole 2 *ʳ tiny ≤ʳ ss +ʳ s1) × (sy *ʳ ss +ʳ (ss +ʳ s1) ≤ʳ huge)
+      → Near (sy *ʳ ss +ʳ (ss +ʳ s1)) (ulp binary32 *ʳ (sy *ʳ ss +ʳ whole 2 *ʳ (ss +ʳ s1)))
+          (mul_add binary32 y scale (add binary32 scale one))
+          ((real scale +ʳ real one) +ʳ real y *ʳ real scale)
+  unfolding rfollows
+  tanh_denom_near y scale one sy ss s1 fy fs f1 bounds range =
+      let hy : rzero ≤ʳ sy = linear bounds.0 (reify ratom) in
+      let hs : rzero ≤ʳ ss = linear bounds.1 (reify ratom) in
+      let est = add_product binary32
+          (given (Near-self sy y fy bounds.0))
+          (given (Near-self ss scale fs bounds.1))
+          (est_add binary32
+            (given (Near-self ss scale fs bounds.1))
+            (given (Near-self s1 one f1 bounds.2))) in
+      check est (linear (bounds &ʳ range &ʳ (hy ✕ʳ hs)) (reify ratom))

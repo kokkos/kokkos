@@ -4,7 +4,10 @@ rattle_library(
     name = "kokkos_scan_reduce_prng",
     proved = True,
     visibility = ["//visibility:public"],
-    deps = ["@rattle//library/std"],
+    deps = [
+        "@rattle//library/std",
+        "@rattle_dsp_proofs//dsp_core",
+    ],
 )
 
 rattle_test(

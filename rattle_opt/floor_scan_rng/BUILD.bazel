@@ -7,6 +7,7 @@ rattle_library(
     deps = [
         "//scan_reduce_prng:kokkos_scan_reduce_prng",
         "@rattle//library/std",
+        "@rattle_dsp_proofs//dsp_core",
     ],
 )
 

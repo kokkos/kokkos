@@ -3,11 +3,10 @@
 
 use core::simd::StdFloat;
 use core::simd::prelude::*;
-use core::slice::{chunk_at_mut, copy_chunk_at};
 
 use dsp_core::{
     add32, cw_reduce_fma32, cw_reduce_fma_f32x8, div32, exp_estrin5_fma_f32x8,
-    hypot_core_fma_f32x8, mul32, neg32, sub32,
+    hypot_core_fma_f32x8, load_f32x8, mul32, neg32, store_f32x8, sub32,
 };
 use kokkos_simd_exp_tanh::exp_f32;
 use kokkos_simd_hypot_log::{hypot_f32_scalar, log_f32_scalar};
@@ -61,24 +60,6 @@ fn floor_u32x8_to_f32x8(v: u32x8) -> f32x8
         f32::from_bits(a[0]), f32::from_bits(a[1]), f32::from_bits(a[2]), f32::from_bits(a[3]),
         f32::from_bits(a[4]), f32::from_bits(a[5]), f32::from_bits(a[6]), f32::from_bits(a[7]),
     ])
-}
-
-#[inline(always)]
-fn floor_load8(s: &[f32], idx: usize) -> f32x8
-    requires { idx + 8 ≤ length s.now }
-    ensures { (l : ℕ) → l < 8 → specs.lane_f32 result l ≡ specs.lane_f32 s.now (idx + l) }
-{
-    f32x8::from_array(copy_chunk_at::<f32, 8>(s, idx))
-}
-
-#[inline(always)]
-fn floor_store8(out: &mut [f32], idx: usize, v: f32x8)
-    requires { idx + 8 ≤ length out.old }
-    ensures len { length out.new ≡ length out.old }
-    ensures inside { (l : ℕ) → l < 8 → specs.lane_f32 out.new (idx + l) ≡ specs.lane_f32 v l }
-    ensures before { (k : ℕ) → k < idx → specs.lane_f32 out.new k ≡ specs.lane_f32 out.old k }
-{
-    *chunk_at_mut::<f32, 8>(out, idx) = v.to_array();
 }
 
 // ============================================================================
@@ -147,18 +128,18 @@ fn exp_block32_at(inp: &[f32], out: &mut [f32], idx: usize)
 {
     let abs_m = u32x8::splat(0x7fff_ffffu32);
     let lim = i32x8::splat(0x42a8_0000_i32);
-    let m0 = (floor_f32x8_to_u32x8(floor_load8(inp, idx)) & abs_m).cast_signed();
-    let m1 = (floor_f32x8_to_u32x8(floor_load8(inp, idx + 8)) & abs_m).cast_signed();
-    let m2 = (floor_f32x8_to_u32x8(floor_load8(inp, idx + 16)) & abs_m).cast_signed();
-    let m3 = (floor_f32x8_to_u32x8(floor_load8(inp, idx + 24)) & abs_m).cast_signed();
+    let m0 = (floor_f32x8_to_u32x8(load_f32x8(inp, idx)) & abs_m).cast_signed();
+    let m1 = (floor_f32x8_to_u32x8(load_f32x8(inp, idx + 8)) & abs_m).cast_signed();
+    let m2 = (floor_f32x8_to_u32x8(load_f32x8(inp, idx + 16)) & abs_m).cast_signed();
+    let m3 = (floor_f32x8_to_u32x8(load_f32x8(inp, idx + 24)) & abs_m).cast_signed();
     let m01 = m0.simd_max(m1);
     let m23 = m2.simd_max(m3);
     let mx = m01.simd_max(m23);
     if mx.simd_le(lim).all() {
-        floor_store8(out, idx, exp_core_single_f32x8(floor_load8(inp, idx)));
-        floor_store8(out, idx + 8, exp_core_single_f32x8(floor_load8(inp, idx + 8)));
-        floor_store8(out, idx + 16, exp_core_single_f32x8(floor_load8(inp, idx + 16)));
-        floor_store8(out, idx + 24, exp_core_single_f32x8(floor_load8(inp, idx + 24)));
+        store_f32x8(out, idx, exp_core_single_f32x8(load_f32x8(inp, idx)));
+        store_f32x8(out, idx + 8, exp_core_single_f32x8(load_f32x8(inp, idx + 8)));
+        store_f32x8(out, idx + 16, exp_core_single_f32x8(load_f32x8(inp, idx + 16)));
+        store_f32x8(out, idx + 24, exp_core_single_f32x8(load_f32x8(inp, idx + 24)));
     } else {
         exp_slow_at(inp, out, idx, 32);
     }
@@ -177,11 +158,11 @@ fn exp_block16_at(inp: &[f32], out: &mut [f32], idx: usize)
 {
     let abs_m = u32x8::splat(0x7fff_ffffu32);
     let lim = i32x8::splat(0x42a8_0000_i32);
-    let m0 = (floor_f32x8_to_u32x8(floor_load8(inp, idx)) & abs_m).cast_signed();
-    let m1 = (floor_f32x8_to_u32x8(floor_load8(inp, idx + 8)) & abs_m).cast_signed();
+    let m0 = (floor_f32x8_to_u32x8(load_f32x8(inp, idx)) & abs_m).cast_signed();
+    let m1 = (floor_f32x8_to_u32x8(load_f32x8(inp, idx + 8)) & abs_m).cast_signed();
     if m0.simd_max(m1).simd_le(lim).all() {
-        floor_store8(out, idx, exp_core_single_f32x8(floor_load8(inp, idx)));
-        floor_store8(out, idx + 8, exp_core_single_f32x8(floor_load8(inp, idx + 8)));
+        store_f32x8(out, idx, exp_core_single_f32x8(load_f32x8(inp, idx)));
+        store_f32x8(out, idx + 8, exp_core_single_f32x8(load_f32x8(inp, idx + 8)));
     } else {
         exp_slow_at(inp, out, idx, 16);
     }
@@ -332,10 +313,10 @@ fn tanh_block32_at(inp: &[f32], out: &mut [f32], idx: usize)
     }
     ensures before { (k : ℕ) → k < idx → specs.lane_f32 out.new k ≡ specs.lane_f32 out.old k }
 {
-    floor_store8(out, idx, tanh_core_branchless_f32x8(floor_load8(inp, idx)));
-    floor_store8(out, idx + 8, tanh_core_branchless_f32x8(floor_load8(inp, idx + 8)));
-    floor_store8(out, idx + 16, tanh_core_branchless_f32x8(floor_load8(inp, idx + 16)));
-    floor_store8(out, idx + 24, tanh_core_branchless_f32x8(floor_load8(inp, idx + 24)));
+    store_f32x8(out, idx, tanh_core_branchless_f32x8(load_f32x8(inp, idx)));
+    store_f32x8(out, idx + 8, tanh_core_branchless_f32x8(load_f32x8(inp, idx + 8)));
+    store_f32x8(out, idx + 16, tanh_core_branchless_f32x8(load_f32x8(inp, idx + 16)));
+    store_f32x8(out, idx + 24, tanh_core_branchless_f32x8(load_f32x8(inp, idx + 24)));
 }
 
 #[inline(always)]
@@ -349,8 +330,8 @@ fn tanh_block16_at(inp: &[f32], out: &mut [f32], idx: usize)
     }
     ensures before { (k : ℕ) → k < idx → specs.lane_f32 out.new k ≡ specs.lane_f32 out.old k }
 {
-    floor_store8(out, idx, tanh_core_branchless_f32x8(floor_load8(inp, idx)));
-    floor_store8(out, idx + 8, tanh_core_branchless_f32x8(floor_load8(inp, idx + 8)));
+    store_f32x8(out, idx, tanh_core_branchless_f32x8(load_f32x8(inp, idx)));
+    store_f32x8(out, idx + 8, tanh_core_branchless_f32x8(load_f32x8(inp, idx + 8)));
 }
 
 /// Scalar reference batch `tanh(f32)` matching `specs::tanh_floor_spec` (`<= 1 ULP`, monotonic).
@@ -434,14 +415,14 @@ fn hypot_block16_at(x: &[f32], y: &[f32], out: &mut [f32], idx: usize)
     }
     ensures before { (k : ℕ) → k < idx → specs.lane_f32 out.new k ≡ specs.lane_f32 out.old k }
 {
-    let ax0 = floor_load8(x, idx).abs();
-    let ay0 = floor_load8(y, idx).abs();
+    let ax0 = load_f32x8(x, idx).abs();
+    let ay0 = load_f32x8(y, idx).abs();
     let s0 = ax0.simd_lt(ay0);
     let mx0 = s0.select(ay0, ax0);
     let mn0 = s0.select(ax0, ay0);
 
-    let ax1 = floor_load8(x, idx + 8).abs();
-    let ay1 = floor_load8(y, idx + 8).abs();
+    let ax1 = load_f32x8(x, idx + 8).abs();
+    let ay1 = load_f32x8(y, idx + 8).abs();
     let s1 = ax1.simd_lt(ay1);
     let mx1 = s1.select(ay1, ax1);
     let mn1 = s1.select(ax1, ay1);
@@ -453,8 +434,8 @@ fn hypot_block16_at(x: &[f32], y: &[f32], out: &mut [f32], idx: usize)
     if ok.all() {
         let r0 = hypot_core_fma_f32x8(mn0, mx0);
         let r1 = hypot_core_fma_f32x8(mn1, mx1);
-        floor_store8(out, idx, r0);
-        floor_store8(out, idx + 8, r1);
+        store_f32x8(out, idx, r0);
+        store_f32x8(out, idx + 8, r1);
     } else {
         hypot_slow_at(x, y, out, idx, 16);
     }
@@ -562,18 +543,18 @@ fn log_block32_at(inp: &[f32], out: &mut [f32], idx: usize)
 {
     let vshift = u32x8::splat(0x7f80_0000u32);
     let vlim = i32x8::splat(-0x0100_0000_i32);
-    let m0 = (floor_f32x8_to_u32x8(floor_load8(inp, idx)) + vshift).cast_signed();
-    let m1 = (floor_f32x8_to_u32x8(floor_load8(inp, idx + 8)) + vshift).cast_signed();
-    let m2 = (floor_f32x8_to_u32x8(floor_load8(inp, idx + 16)) + vshift).cast_signed();
-    let m3 = (floor_f32x8_to_u32x8(floor_load8(inp, idx + 24)) + vshift).cast_signed();
+    let m0 = (floor_f32x8_to_u32x8(load_f32x8(inp, idx)) + vshift).cast_signed();
+    let m1 = (floor_f32x8_to_u32x8(load_f32x8(inp, idx + 8)) + vshift).cast_signed();
+    let m2 = (floor_f32x8_to_u32x8(load_f32x8(inp, idx + 16)) + vshift).cast_signed();
+    let m3 = (floor_f32x8_to_u32x8(load_f32x8(inp, idx + 24)) + vshift).cast_signed();
     let m01 = m0.simd_max(m1);
     let m23 = m2.simd_max(m3);
     let mx = m01.simd_max(m23);
     if mx.simd_lt(vlim).all() {
-        floor_store8(out, idx, log_core_fast_f32x8(floor_load8(inp, idx)));
-        floor_store8(out, idx + 8, log_core_fast_f32x8(floor_load8(inp, idx + 8)));
-        floor_store8(out, idx + 16, log_core_fast_f32x8(floor_load8(inp, idx + 16)));
-        floor_store8(out, idx + 24, log_core_fast_f32x8(floor_load8(inp, idx + 24)));
+        store_f32x8(out, idx, log_core_fast_f32x8(load_f32x8(inp, idx)));
+        store_f32x8(out, idx + 8, log_core_fast_f32x8(load_f32x8(inp, idx + 8)));
+        store_f32x8(out, idx + 16, log_core_fast_f32x8(load_f32x8(inp, idx + 16)));
+        store_f32x8(out, idx + 24, log_core_fast_f32x8(load_f32x8(inp, idx + 24)));
     } else {
         log_slow_at(inp, out, idx, 32);
     }
@@ -592,11 +573,11 @@ fn log_block16_at(inp: &[f32], out: &mut [f32], idx: usize)
 {
     let vshift = u32x8::splat(0x7f80_0000u32);
     let vlim = i32x8::splat(-0x0100_0000_i32);
-    let m0 = (floor_f32x8_to_u32x8(floor_load8(inp, idx)) + vshift).cast_signed();
-    let m1 = (floor_f32x8_to_u32x8(floor_load8(inp, idx + 8)) + vshift).cast_signed();
+    let m0 = (floor_f32x8_to_u32x8(load_f32x8(inp, idx)) + vshift).cast_signed();
+    let m1 = (floor_f32x8_to_u32x8(load_f32x8(inp, idx + 8)) + vshift).cast_signed();
     if m0.simd_max(m1).simd_lt(vlim).all() {
-        floor_store8(out, idx, log_core_fast_f32x8(floor_load8(inp, idx)));
-        floor_store8(out, idx + 8, log_core_fast_f32x8(floor_load8(inp, idx + 8)));
+        store_f32x8(out, idx, log_core_fast_f32x8(load_f32x8(inp, idx)));
+        store_f32x8(out, idx + 8, log_core_fast_f32x8(load_f32x8(inp, idx + 8)));
     } else {
         log_slow_at(inp, out, idx, 16);
     }

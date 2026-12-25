@@ -6,7 +6,7 @@ from Prim.Native.Nat use ◌^◌
 from Rattle.core.specs.Numbers.F64.Plain use greatest, least
 from Rattle.core.specs.Numbers.Int use signed, unsigned, wrapped
 from Rattle.dsp_core.specs.Exp use cw_reduce_fma32, exp_estrin5_fma32, tanh_rational32
-from Rattle.dsp_core.specs.Lanes use clane_f32, lane_f32, lane_z
+from Rattle.dsp_core.specs.Lanes use clane_f32, lane_f32, lane_z, zero32
 from RattleIeee.Arithmetic use add, mul, mul_add, sub
 from RattleIeee.Bits use of_bits, to_bits
 from RattleIeee.Compare use lt
@@ -17,7 +17,7 @@ from std.Bool use cond, false
 from std.Path use ◌≡◌
 
 pub from Rattle.dsp_core.specs.Exp use cw_reduce_fma32, exp_estrin5_fma32, tanh_rational32
-pub from Rattle.dsp_core.specs.Lanes use clane_f32, lane_f32, lane_z
+pub from Rattle.dsp_core.specs.Lanes use clane_f32, lane_f32, lane_z, zero32
 
 -- Exact IEEE-754 binary32 constants.
 abbrev pub inv_ln2_32 : Float
@@ -61,9 +61,6 @@ exp_hi32 = of_bits binary32 0x42b17218
 
 abbrev pub tanh_sat32 : Float
 tanh_sat32 = of_bits binary32 0x41180000
-
-abbrev pub zero32 : Float
-zero32 = of_bits binary32 0x00000000
 
 abbrev pub one32 : Float
 one32 = of_bits binary32 0x3f800000

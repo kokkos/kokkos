@@ -12,7 +12,7 @@ use core::simd::prelude::*;
 use dsp_core::{
     cmac_fma32, cmac_fma64, cmac_fma_f32x8, cmac_fma_f64x4, cmul_fma32, cmul_fma64,
     cmul_fma_f32x8, cmul_fma_f64x4, conj_cmul_fma32, conj_cmul_fma64, conj_cmul_fma_f32x8,
-    conj_cmul_fma_f64x4, mag_fma_f32x8, mul32,
+    conj_cmul_fma_f64x4, load_f32x8, load_f64x4, mag_fma_f32x8, mul32, store_f32x8, store_f64x4,
 };
 
 ghost { from RattleIeee.Float use canonicalize };
@@ -29,50 +29,6 @@ pub fn mag_fma32(re: f32, im: f32) -> f32
     let im2 = mul32(im, im);
     let msq = re.mul_add(re, im2);
     msq.sqrt()
-}
-
-// ============================================================================
-// Unchecked SIMD slice load/store helpers with full elementwise contracts
-// ============================================================================
-
-#[inline(always)]
-fn load_f32x8(s: &[f32], off: usize) -> f32x8
-    requires { off + 8 ≤ length s.now }
-    ensures { (l : ℕ) → l < 8 → specs.lane_f32 result l ≡ specs.lane_f32 s.now (off + l) }
-{
-    unsafe { f32x8::from_slice_unchecked(s.split_at_unchecked(off).1) }
-}
-
-#[inline(always)]
-fn store_f32x8(s: &mut [f32], off: usize, v: f32x8)
-    requires { off + 8 ≤ length s.old }
-    ensures len { length s.new ≡ length s.old }
-    ensures written { (l : ℕ) → l < 8 → specs.lane_f32 s.new (off + l) ≡ specs.lane_f32 v l }
-    ensures outside {
-        (k : ℕ) → (k < off) ⊎ (off + 8 ≤ k) → specs.lane_f32 s.new k ≡ specs.lane_f32 s.old k
-    }
-{
-    unsafe { v.copy_to_slice_unchecked(s.split_at_mut_unchecked(off).1) };
-}
-
-#[inline(always)]
-fn load_f64x4(s: &[f64], off: usize) -> f64x4
-    requires { off + 4 ≤ length s.now }
-    ensures { (l : ℕ) → l < 4 → specs.lane_f64 result l ≡ specs.lane_f64 s.now (off + l) }
-{
-    unsafe { f64x4::from_slice_unchecked(s.split_at_unchecked(off).1) }
-}
-
-#[inline(always)]
-fn store_f64x4(s: &mut [f64], off: usize, v: f64x4)
-    requires { off + 4 ≤ length s.old }
-    ensures len { length s.new ≡ length s.old }
-    ensures written { (l : ℕ) → l < 4 → specs.lane_f64 s.new (off + l) ≡ specs.lane_f64 v l }
-    ensures outside {
-        (k : ℕ) → (k < off) ⊎ (off + 4 ≤ k) → specs.lane_f64 s.new k ≡ specs.lane_f64 s.old k
-    }
-{
-    unsafe { v.copy_to_slice_unchecked(s.split_at_mut_unchecked(off).1) };
 }
 
 // ============================================================================

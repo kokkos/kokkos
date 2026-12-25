@@ -1,12 +1,13 @@
 load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 
+# Thin re-export of `@rattle_dsp_proofs//math_f64` (promoted from Kokkos).
 rattle_library(
     name = "kokkos_floor_simd_math_f64",
     proved = True,
     visibility = ["//visibility:public"],
     deps = [
         "@rattle//library/std",
-        "@rattle_dsp_proofs//dsp_core",
+        "@rattle_dsp_proofs//math_f64",
     ],
 )
 

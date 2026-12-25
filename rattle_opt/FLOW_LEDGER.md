@@ -112,7 +112,29 @@ Full hardware roofline analysis, `llvm-mca -mcpu=znver4` port-pressure proofs, 4
   - `kokkos_rattle_tanh_f32_floor`: **exhaustive all $2^{32}$ binary32 floats** — Max 1 ULP, **0 monotonicity / 0 range / 0 odd-sym / 0 NaN violations**, `0.498 ns/elem`.
   - `kokkos_rattle_exp_f64_floor` (`0.867 ns`, 1 ULP, 0 mono), `tanh_f64_floor` (`1.663 ns`, 1 ULP, 0 mono/range/odd), `hypot_f64_floor` (`0.683 ns`, 2 ULP, 0 lb/comm/mono), `log_f64_floor` (`1.408 ns`, 1 ULP, 0 mono).
   - 2/2 planted-bug checks caught RED by AnTT, restored GREEN.
+  - **Additional 0-Axiom `ℚ` & IEEE-754 Theorems:** `simd_exp_tanh` (`tanh_split_identity_q`, `tanh_split_range_q` proving `1 - 2/(e+1) = (e-1)/(e+1) ∈ [0, 1]` for `e ≥ 1`; planted sign-flip bug caught RED by AnTT) and `simd_hypot_log` (`hypot_sq_comm_q`, `hypot_sq_nonneg_q`, `hypot_sq_ge_legs_q`, `hypot_spec_pos_inf_nan`, `hypot_spec_zero_zero`).
 - **Live Downstream C++ Integration vs Installed `kokkos` (`opt/avx512-simd-math` `204a01c29`):**
   - **Cabana:** 52/52 core CTest tests PASS (`100%`).
   - **ArborX:** 9/9 non-Boost CTest examples PASS (`100%`).
   - **EKAT + `Kokkos::Experimental::simd<double>` (AVX-512F+FMA):** Murphy-Koop (2005) SVP **`2.45 ns/elem`** vs `18.77 ns/elem` scalar `std::` (**7.66×**) and `17.39 ns/elem` `ekat::Pack<double, 8>` (**7.10×**), `max_rel = 2.40e-14 < 1e-13`, `0` libm calls.
+
+## Stage 9: `dsp_core` + `@rattle_dsp_proofs//math_f64` Deduplication & Regime C `ℝ` Forward Error Proofs
+
+- **Deduplication against `@rattle_dsp_proofs//dsp_core` and `@rattle_dsp_proofs//math_f64` (commit `2bf953f98`, 27 files, `-5,211 / +555` lines, net `-4,656` lines):**
+  - `scan_reduce_prng`: replaced local `U64_MOD`, `XORSHIFT64_*`, `xorshift64_*` specs with `pub from Rattle.dsp_core.specs.{Lanes, XorShift64}` and delegated `xorshift64_step` to `dsp_core::xorshift64_step_scalar`.
+  - `floor_scan_rng`: deleted local `store_u64x4`, `JUMP256_NIBBLE`, `jump256_nibble`, `xorshift64_jump256`, `xorshift64_step_scalar`, `xorshift64_step_u64x4_mul`, and ~474 lines of GF(2)^64 jump-table / step proofs; imported directly from `dsp_core`.
+  - `floor_simd_math_f64` + `BUILD.bazel` + `src/lib.rt`: converted `floor_simd_math_f64` to a thin re-export wrapper around `@rattle_dsp_proofs//math_f64` (removing ~4,200 duplicated lines) and wired `kokkos_bridge` directly to `math_f64::{exp,tanh,hypot,log}_f64_batch_floor`, preserving all 45 `kokkos_rattle_*` C ABI exports in `build/libkokkos_rattle.so`.
+  - `simd_exp_tanh`, `simd_hypot_log`, `complex_simd`, `floor_simd_math`: replaced all local `zero32`/`f32_zero`, `canon_cond`/`floor_canon_cond`, `load_f32x8`/`store_f32x8`, `load_f64x4`/`store_f64x4`, and `floor_load8`/`floor_store8` helpers with `dsp_core` imports, eliminating every `unsafe { ... }` block across `kokkos/rattle_opt/`.
+- **New 0-Axiom Regime C `ℝ` Forward Error Bounds (`Near` / `Estimate`):**
+  - `simd_exp_tanh/proofs/Lib.antt`:
+    - `cw_reduce_fma32_near`: 2-step FMA Cody-Waite range reduction `cw_reduce_fma32 x q c_hi c_lo` within `ulp binary32 * (2 * (sx + sq * shi) + sq * slo)` of `(real x + real q * real c_hi) + real q * real c_lo`.
+    - `exp_horner_step_near`: inductive FMA Horner/Estrin step `mul_add binary32 r acc c` propagates incoming error `ea` as `sr * ea + ulp binary32 * (sr * sa + sc)`.
+    - `tanh_denom_near`: monotonic `tanh` denominator `mul_add binary32 y scale (add binary32 scale one)` within `ulp binary32 * (sy * ss + 2 * (ss + s1))` of `(real scale + real one) + real y * real scale`.
+  - `simd_hypot_log/proofs/Lib.antt`:
+    - `hypot_scaled_sq_near`: scaled-square FMA `mul_add binary32 r r one` within `ulp binary32 * (sr * sr + s1)` of `real one + real r * real r`.
+    - `hypot_scaled_sq_unit_near`: unit-ratio specialization (`|r| ≤ 1`, `f32_one`) within `2 * ulp binary32` of `1 + real r * real r`.
+- **Planted-Bug Verification (Regime C):** tightened `cw_reduce_fma32_near` error coefficient from `whole 2 * (sx + sq * shi) + sq * slo` to `(sx + sq * shi) + sq * slo` -> `bazel test //simd_exp_tanh:all` failed **RED** (`NotByTheseFacts` at `simd_exp_tanh/proofs/Lib.antt:616`); restored and re-verified **GREEN**.
+- **Full Verification Gates:**
+  - `bash scripts/check.sh` (updated to include `@rattle_dsp_proofs//math_f64:math_f64_test`): **exit code `0`** (ALL 7 gates PASS, 10/10 Bazel tests PASS, `libkokkos_rattle.so` SIMD audit: `fma=1571, ymm=5122, syms=45`, C++ & Zokkos FFI parity PASS, cross-arch QEMU/macOS/WASM PASS).
+  - `dup_scan.py --min 2 --extra /home/offlineartisan/code/rattle-scratchpad/kokkos/rattle_opt`: **0 `DUPLICATE` lines** (0 cross-library duplicates).
+  - 0-axiom / 0-`unsafe`-block audit: **0 axioms**, **0 `unproved`**, **0 `proved = False`**, **0 `unsafe { ... }` blocks** (only Rust 2024 `#[unsafe(no_mangle)]` FFI export attributes in `src/lib.rt`).

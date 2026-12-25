@@ -12,6 +12,7 @@ echo "=== [1/7] Bazel 0-axiom formal proof & test verification ==="
 cd "$KRO"
 bazel test --disk_cache="$CACHE" --nocache_test_results \
   @rattle_dsp_proofs//dsp_core:dsp_core_test \
+  @rattle_dsp_proofs//math_f64:math_f64_test \
   //simd_exp_tanh:all \
   //simd_hypot_log:all \
   //complex_simd:all \

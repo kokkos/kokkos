@@ -42,16 +42,16 @@ kokkos_simd_cmul_step :
     → ((l : ℕ) → l < w → lane_f32 lbi l ≡ lane_f32 bi (i + l))
     → ((l : ℕ) → l < w → (clane_f32 vr l, clane_f32 vi l) ≡ spec (lane_f32 lar l) (lane_f32 lai l) (lane_f32 lbr l) (lane_f32 lbi l))
     → ((l : ℕ) → l < w → lane_f32 or_new (i + l) ≡ lane_f32 vr l)
-    → ((k : ℕ) → (k < i) ⊎ (i + w ≤ k) → lane_f32 or_new k ≡ lane_f32 or_old k)
+    → ((k : ℕ) → k < i → lane_f32 or_new k ≡ lane_f32 or_old k)
     → ((l : ℕ) → l < w → lane_f32 oi_new (i + l) ≡ lane_f32 vi l)
-    → ((k : ℕ) → (k < i) ⊎ (i + w ≤ k) → lane_f32 oi_new k ≡ lane_f32 oi_old k)
+    → ((k : ℕ) → k < i → lane_f32 oi_new k ≡ lane_f32 oi_old k)
     → (i_next ≤ n)
       × (length or_new ≡ n)
       × (length oi_new ≡ n)
       × ((k : ℕ) → k < i_next → (clane_f32 or_new k, clane_f32 oi_new k) ≡ spec (lane_f32 ar k) (lane_f32 ai k) (lane_f32 br k) (lane_f32 bi k))
 kokkos_simd_cmul_step w spec ar ai br bi or_old oi_old or_new oi_new lar lai lbr lbi vr vi i i_next n
     h_le h_rem h_next h_lor h_loi h_lor' h_loi' h_prev
-    h_ar h_ai h_br h_bi h_op h_wr_r h_out_r h_wr_i h_out_i =
+    h_ar h_ai h_br h_bi h_op h_wr_r h_bef_r h_wr_i h_bef_i =
     ( omega
     , omega
     , omega
@@ -59,8 +59,8 @@ kokkos_simd_cmul_step w spec ar ai br bi or_old oi_old or_new oi_new lar lai lbr
         let split : (k < i) ⊎ (i ≤ k) = omega in
         elim split [
           | inl lt ↦
-              let hr = h_out_r k (inl lt) in
-              let hi = h_out_i k (inl lt) in
+              let hr = h_bef_r k lt in
+              let hi = h_bef_i k lt in
               let hp = h_prev k lt in
               grind_qf only (hr, hi, hp)
           | inr ge ↦
@@ -95,9 +95,11 @@ kokkos_simd_cmac_step :
     → ((l : ℕ) → l < w → lane_f32 lbi l ≡ lane_f32 bi (i + l))
     → ((l : ℕ) → l < w → (clane_f32 vr l, clane_f32 vi l) ≡ spec (lane_f32 lacr l) (lane_f32 laci l) (lane_f32 lar l) (lane_f32 lai l) (lane_f32 lbr l) (lane_f32 lbi l))
     → ((l : ℕ) → l < w → lane_f32 acc_r_new (i + l) ≡ lane_f32 vr l)
-    → ((k : ℕ) → (k < i) ⊎ (i + w ≤ k) → lane_f32 acc_r_new k ≡ lane_f32 acc_r k)
+    → ((k : ℕ) → k < i → lane_f32 acc_r_new k ≡ lane_f32 acc_r k)
+    → ((k : ℕ) → i + w ≤ k → lane_f32 acc_r_new k ≡ lane_f32 acc_r k)
     → ((l : ℕ) → l < w → lane_f32 acc_i_new (i + l) ≡ lane_f32 vi l)
-    → ((k : ℕ) → (k < i) ⊎ (i + w ≤ k) → lane_f32 acc_i_new k ≡ lane_f32 acc_i k)
+    → ((k : ℕ) → k < i → lane_f32 acc_i_new k ≡ lane_f32 acc_i k)
+    → ((k : ℕ) → i + w ≤ k → lane_f32 acc_i_new k ≡ lane_f32 acc_i k)
     → (i_next ≤ n)
       × (length acc_r_new ≡ n)
       × (length acc_i_new ≡ n)
@@ -106,7 +108,7 @@ kokkos_simd_cmac_step :
 kokkos_simd_cmac_step w spec ar ai br bi acc_r0 acc_i0 acc_r acc_i acc_r_new acc_i_new
     lacr laci lar lai lbr lbi vr vi i i_next n
     h_le h_rem h_next h_lr h_li h_lr' h_li' h_prev h_suf
-    h_acr h_aci h_ar h_ai h_br h_bi h_op h_wr_r h_out_r h_wr_i h_out_i =
+    h_acr h_aci h_ar h_ai h_br h_bi h_op h_wr_r h_bef_r h_aft_r h_wr_i h_bef_i h_aft_i =
     ( omega
     , omega
     , omega
@@ -114,8 +116,8 @@ kokkos_simd_cmac_step w spec ar ai br bi acc_r0 acc_i0 acc_r acc_i acc_r_new acc
         let split : (k < i) ⊎ (i ≤ k) = omega in
         elim split [
           | inl lt ↦
-              let hr = h_out_r k (inl lt) in
-              let hi = h_out_i k (inl lt) in
+              let hr = h_bef_r k lt in
+              let hi = h_bef_i k lt in
               let hp = h_prev k lt in
               grind_qf only (hr, hi, hp)
           | inr ge ↦
@@ -135,8 +137,8 @@ kokkos_simd_cmac_step w spec ar ai br bi acc_r0 acc_i0 acc_r acc_i acc_r_new acc
               grind_qf only (eq_k, hsuf, hwr, hwi, hop, hacr, haci, har, hai, hbr, hbi)
         ]
     , λ k h_ge h_kn.
-        let hr = h_out_r k (inr omega) in
-        let hi = h_out_i k (inr omega) in
+        let hr = h_aft_r k omega in
+        let hi = h_aft_i k omega in
         let hs = h_suf k omega h_kn in
         grind_qf only (hr, hi, hs)
     )
@@ -150,19 +152,19 @@ kokkos_simd_mag_step :
     → ((l : ℕ) → l < w → lane_f32 lim l ≡ lane_f32 im (i + l))
     → ((l : ℕ) → l < w → clane_f32 vm l ≡ mag_fma32 (lane_f32 lre l) (lane_f32 lim l))
     → ((l : ℕ) → l < w → lane_f32 out_new (i + l) ≡ lane_f32 vm l)
-    → ((k : ℕ) → (k < i) ⊎ (i + w ≤ k) → lane_f32 out_new k ≡ lane_f32 out_old k)
+    → ((k : ℕ) → k < i → lane_f32 out_new k ≡ lane_f32 out_old k)
     → (i_next ≤ n)
       × (length out_new ≡ n)
       × ((k : ℕ) → k < i_next → clane_f32 out_new k ≡ mag_fma32 (lane_f32 re k) (lane_f32 im k))
 kokkos_simd_mag_step w re im out_old out_new lre lim vm i i_next n
-    h_le h_rem h_next h_lo h_lo' h_prev h_re h_im h_op h_wr h_out =
+    h_le h_rem h_next h_lo h_lo' h_prev h_re h_im h_op h_wr h_bef =
     ( omega
     , omega
     , λ k h_lt.
         let split : (k < i) ⊎ (i ≤ k) = omega in
         elim split [
           | inl lt ↦
-              let ho = h_out k (inl lt) in
+              let ho = h_bef k lt in
               let hp = h_prev k lt in
               grind_qf only (ho, hp)
           | inr ge ↦
@@ -197,8 +199,8 @@ cmul_f32_batch_opt-loop-n-preserved known =
       known.load_f32x8.ensures.value known.load_f32x8-2.ensures.value
       known.load_f32x8-3.ensures.value known.load_f32x8-4.ensures.value
       known.cmul_fma_f32x8-vr.ensures.value
-      known.store_f32x8.ensures.written known.store_f32x8.ensures.outside
-      known.store_f32x8-2.ensures.written known.store_f32x8-2.ensures.outside
+      known.store_f32x8.ensures.inside known.store_f32x8.ensures.before
+      known.store_f32x8-2.ensures.inside known.store_f32x8-2.ensures.before
 
 pub conj_cmul_f32_batch_opt-loop-n-preserved {𝓁} : needs.conj_cmul_f32_batch_opt-loop-n-preserved-goal {𝓁}
 conj_cmul_f32_batch_opt-loop-n-preserved known =
@@ -216,8 +218,8 @@ conj_cmul_f32_batch_opt-loop-n-preserved known =
       known.load_f32x8.ensures.value known.load_f32x8-2.ensures.value
       known.load_f32x8-3.ensures.value known.load_f32x8-4.ensures.value
       known.conj_cmul_fma_f32x8-vr.ensures.value
-      known.store_f32x8.ensures.written known.store_f32x8.ensures.outside
-      known.store_f32x8-2.ensures.written known.store_f32x8-2.ensures.outside
+      known.store_f32x8.ensures.inside known.store_f32x8.ensures.before
+      known.store_f32x8-2.ensures.inside known.store_f32x8-2.ensures.before
 
 pub cmac_f32_batch_opt-loop-n-preserved {𝓁} : needs.cmac_f32_batch_opt-loop-n-preserved-goal {𝓁}
 cmac_f32_batch_opt-loop-n-preserved known =
@@ -238,8 +240,8 @@ cmac_f32_batch_opt-loop-n-preserved known =
       known.load_f32x8-3.ensures.value known.load_f32x8-4.ensures.value
       known.load_f32x8-5.ensures.value known.load_f32x8-6.ensures.value
       known.cmac_fma_f32x8-vr.ensures.value
-      known.store_f32x8.ensures.written known.store_f32x8.ensures.outside
-      known.store_f32x8-2.ensures.written known.store_f32x8-2.ensures.outside
+      known.store_f32x8.ensures.inside known.store_f32x8.ensures.before known.store_f32x8.ensures.after
+      known.store_f32x8-2.ensures.inside known.store_f32x8-2.ensures.before known.store_f32x8-2.ensures.after
 
 pub mag_f32_batch_opt-loop-n-preserved {𝓁} : needs.mag_f32_batch_opt-loop-n-preserved-goal {𝓁}
 mag_f32_batch_opt-loop-n-preserved known =
@@ -253,7 +255,7 @@ mag_f32_batch_opt-loop-n-preserved known =
       known.loop-n.invariant.2
       known.load_f32x8.ensures.value known.load_f32x8-2.ensures.value
       known.mag_fma_f32x8-vm.ensures.value
-      known.store_f32x8.ensures.written known.store_f32x8.ensures.outside
+      known.store_f32x8.ensures.inside known.store_f32x8.ensures.before
 
 pub cmul_f64_batch_opt-loop-n-preserved {𝓁} : needs.cmul_f64_batch_opt-loop-n-preserved-goal {𝓁}
 cmul_f64_batch_opt-loop-n-preserved known =
@@ -271,8 +273,8 @@ cmul_f64_batch_opt-loop-n-preserved known =
       known.load_f64x4.ensures.value known.load_f64x4-2.ensures.value
       known.load_f64x4-3.ensures.value known.load_f64x4-4.ensures.value
       known.cmul_fma_f64x4-vr.ensures.value
-      known.store_f64x4.ensures.written known.store_f64x4.ensures.outside
-      known.store_f64x4-2.ensures.written known.store_f64x4-2.ensures.outside
+      known.store_f64x4.ensures.inside known.store_f64x4.ensures.before
+      known.store_f64x4-2.ensures.inside known.store_f64x4-2.ensures.before
 
 pub conj_cmul_f64_batch_opt-loop-n-preserved {𝓁} : needs.conj_cmul_f64_batch_opt-loop-n-preserved-goal {𝓁}
 conj_cmul_f64_batch_opt-loop-n-preserved known =
@@ -290,8 +292,8 @@ conj_cmul_f64_batch_opt-loop-n-preserved known =
       known.load_f64x4.ensures.value known.load_f64x4-2.ensures.value
       known.load_f64x4-3.ensures.value known.load_f64x4-4.ensures.value
       known.conj_cmul_fma_f64x4-vr.ensures.value
-      known.store_f64x4.ensures.written known.store_f64x4.ensures.outside
-      known.store_f64x4-2.ensures.written known.store_f64x4-2.ensures.outside
+      known.store_f64x4.ensures.inside known.store_f64x4.ensures.before
+      known.store_f64x4-2.ensures.inside known.store_f64x4-2.ensures.before
 
 pub cmac_f64_batch_opt-loop-n-preserved {𝓁} : needs.cmac_f64_batch_opt-loop-n-preserved-goal {𝓁}
 cmac_f64_batch_opt-loop-n-preserved known =
@@ -312,8 +314,8 @@ cmac_f64_batch_opt-loop-n-preserved known =
       known.load_f64x4-3.ensures.value known.load_f64x4-4.ensures.value
       known.load_f64x4-5.ensures.value known.load_f64x4-6.ensures.value
       known.cmac_fma_f64x4-vr.ensures.value
-      known.store_f64x4.ensures.written known.store_f64x4.ensures.outside
-      known.store_f64x4-2.ensures.written known.store_f64x4-2.ensures.outside
+      known.store_f64x4.ensures.inside known.store_f64x4.ensures.before known.store_f64x4.ensures.after
+      known.store_f64x4-2.ensures.inside known.store_f64x4-2.ensures.before known.store_f64x4-2.ensures.after
 
 -- ============================================================================
 -- Reusable batch-level ℚ algebraic theorems via `dsp_core.ComplexAlgebra`

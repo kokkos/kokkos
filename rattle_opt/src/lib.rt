@@ -413,7 +413,7 @@ pub extern "C" fn kokkos_rattle_exp_f64_floor(inp: &[f64], out: &mut [f64])
     requires { length inp.now ≡ length out.old }
     ensures { length out.new ≡ length out.old }
 {
-    kokkos_floor_simd_math_f64::exp_f64_batch_floor(inp, out);
+    math_f64::exp_f64_batch_floor(inp, out);
 }
 
 #[unsafe(no_mangle)]
@@ -421,7 +421,7 @@ pub extern "C" fn kokkos_rattle_tanh_f64_floor(inp: &[f64], out: &mut [f64])
     requires { length inp.now ≡ length out.old }
     ensures { length out.new ≡ length out.old }
 {
-    kokkos_floor_simd_math_f64::tanh_f64_batch_floor(inp, out);
+    math_f64::tanh_f64_batch_floor(inp, out);
 }
 
 #[unsafe(no_mangle)]
@@ -429,7 +429,7 @@ pub extern "C" fn kokkos_rattle_hypot_f64_floor(x: &[f64], y: &[f64], out: &mut 
     requires { (length x.now ≡ length out.old) × (length y.now ≡ length out.old) }
     ensures { length out.new ≡ length out.old }
 {
-    kokkos_floor_simd_math_f64::hypot_f64_batch_floor(x, y, out);
+    math_f64::hypot_f64_batch_floor(x, y, out);
 }
 
 #[unsafe(no_mangle)]
@@ -437,7 +437,7 @@ pub extern "C" fn kokkos_rattle_log_f64_floor(inp: &[f64], out: &mut [f64])
     requires { length inp.now ≡ length out.old }
     ensures { length out.new ≡ length out.old }
 {
-    kokkos_floor_simd_math_f64::log_f64_batch_floor(inp, out);
+    math_f64::log_f64_batch_floor(inp, out);
 }
 
 #[unsafe(no_mangle)]
