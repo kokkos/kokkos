@@ -150,6 +150,16 @@ void kokkos_rattle_hypot_f32_floor(const float* x_ptr, size_t x_len,
 void kokkos_rattle_log_f32_floor(const float* inp_ptr, size_t inp_len,
                                  float* out_ptr, size_t out_len);
 
+void kokkos_rattle_exp_f64_floor(const double* inp_ptr, size_t inp_len,
+                                 double* out_ptr, size_t out_len);
+void kokkos_rattle_tanh_f64_floor(const double* inp_ptr, size_t inp_len,
+                                  double* out_ptr, size_t out_len);
+void kokkos_rattle_hypot_f64_floor(const double* x_ptr, size_t x_len,
+                                   const double* y_ptr, size_t y_len,
+                                   double* out_ptr, size_t out_len);
+void kokkos_rattle_log_f64_floor(const double* inp_ptr, size_t inp_len,
+                                 double* out_ptr, size_t out_len);
+
 void kokkos_rattle_cmul_f32_floor(const float* ar_ptr, size_t ar_len,
                                   const float* ai_ptr, size_t ai_len,
                                   const float* br_ptr, size_t br_len,

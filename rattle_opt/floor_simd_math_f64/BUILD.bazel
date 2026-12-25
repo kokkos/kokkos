@@ -1,0 +1,19 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "kokkos_floor_simd_math_f64",
+    proved = True,
+    visibility = ["//visibility:public"],
+    deps = [
+        "@rattle//library/std",
+        "@rattle_dsp_proofs//dsp_core",
+    ],
+)
+
+rattle_test(
+    name = "kokkos_floor_simd_math_f64_test",
+    size = "small",
+    crate = ":kokkos_floor_simd_math_f64",
+    o3 = True,
+    proved = True,
+)

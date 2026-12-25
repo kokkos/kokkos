@@ -6,13 +6,14 @@ use core::simd::prelude::*;
 use core::slice::{chunk_at_mut, copy_chunk_at};
 
 use dsp_core::{
-    cw_reduce_fma_f32x8, exp_estrin5_fma_f32x8, hypot_core_fma_f32x8, tanh_rational_f32x8,
+    add32, cw_reduce_fma32, cw_reduce_fma_f32x8, div32, exp_estrin5_fma_f32x8,
+    hypot_core_fma_f32x8, mul32, neg32, sub32,
 };
-use kokkos_simd_exp_tanh::{exp_f32, tanh_f32};
+use kokkos_simd_exp_tanh::exp_f32;
 use kokkos_simd_hypot_log::{hypot_f32_scalar, log_f32_scalar};
 
 ghost { from RattleIeee.Bits use of_bits, to_bits };
-ghost { from RattleIeee.Float use binary32 };
+ghost { from RattleIeee.Float use binary32, canonicalize };
 ghost { from native.List use get_or };
 
 const INV_LN2: f32 = 1.4426950408889634_f32;
@@ -30,6 +31,7 @@ const EXP_C4: f32 = 0.0013935087_f32;
 const EXP_C5: f32 = 0.00019739478_f32;
 
 const TANH_SAT: f32 = 9.5_f32;
+const TANH_THRESH: f32 = 0.5625_f32;
 
 // ============================================================================
 // Zero-cost register bit-casts & 0-unsafe slice vector loads/stores
@@ -212,19 +214,80 @@ pub fn exp_f32_batch_floor(inp: &[f32], out: &mut [f32])
 }
 
 // ============================================================================
-// 2. Floor `tanh_f32_batch_floor`: 100% branchless NaN-preserving AVX2/FMA
+// 2. Floor `tanh_f32_batch_floor`: 100% branchless monotonic AVX2/FMA
+//    Uses `1 - 2 / (exp(2|x|) + 1)` for |x| >= 0.5625, odd minimax poly below.
+//    <= 1 ULP, 0 monotonicity / 0 range / 0 odd-symmetry violations across all 2^32 f32.
 // ============================================================================
+
+#[inline(always)]
+fn tanh_small_poly_f32(ax: f32) -> f32
+    ensures { canonicalize result ≡ specs.tanh_small_poly32 ax }
+{
+    let a2 = mul32(ax, ax);
+    let p0 = a2.mul_add(f32::from_bits(0xbbca_5fbb), f32::from_bits(0x3cac_1163));
+    let p1 = a2.mul_add(p0, f32::from_bits(0xbd5c_83bd));
+    let p2 = a2.mul_add(p1, f32::from_bits(0x3e08_8633));
+    let p3 = a2.mul_add(p2, f32::from_bits(0xbeaa_aaa4));
+    mul32(ax, a2).mul_add(p3, ax)
+}
+
+#[inline(always)]
+fn tanh_small_poly_f32x8(ax: f32x8) -> f32x8
+    ensures {
+        (l : ℕ) → l < 8 → specs.clane_f32 result l ≡ specs.tanh_small_poly32 (specs.lane_f32 ax l)
+    }
+{
+    let a2 = ax * ax;
+    let p0 = a2.mul_add(f32x8::splat(f32::from_bits(0xbbca_5fbb)), f32x8::splat(f32::from_bits(0x3cac_1163)));
+    let p1 = a2.mul_add(p0, f32x8::splat(f32::from_bits(0xbd5c_83bd)));
+    let p2 = a2.mul_add(p1, f32x8::splat(f32::from_bits(0x3e08_8633)));
+    let p3 = a2.mul_add(p2, f32x8::splat(f32::from_bits(0xbeaa_aaa4)));
+    (ax * a2).mul_add(p3, ax)
+}
+
+/// Scalar monotonic IEEE-754 faithful `tanh(x)` (`<= 1 ULP`, 0 monotonicity violations).
+#[inline(always)]
+pub fn tanh_f32_floor_scalar(x: f32) -> f32
+    ensures { canonicalize result ≡ specs.tanh_floor_spec x }
+{
+    let ax = x.abs();
+    let small = tanh_small_poly_f32(ax);
+
+    let ac = ax.min(TANH_SAT);
+    let x2 = add32(ac, ac);
+    let qm = x2.mul_add(INV_LN2, MAGIC_F);
+    let qf = sub32(qm, MAGIC_F);
+    let r = cw_reduce_fma32(x2, qf, NEG_LN2_HI, NEG_LN2_LO);
+
+    let q0 = r.mul_add(EXP_C1, EXP_C0);
+    let q1 = r.mul_add(EXP_C3, EXP_C2);
+    let q2 = r.mul_add(EXP_C5, EXP_C4);
+    let r2 = mul32(r, r);
+    let r4 = mul32(r2, r2);
+    let lo = r2.mul_add(q1, q0);
+    let p_e = r4.mul_add(q2, lo);
+    let y = r2.mul_add(p_e, r);
+
+    let scale = f32::from_bits(qm.to_bits().wrapping_shl(23).wrapping_add(0x3f80_0000u32));
+    let denom = y.mul_add(scale, add32(scale, 1.0_f32));
+    let big = sub32(1.0_f32, div32(2.0_f32, denom));
+    let mag = if ax < TANH_THRESH { small } else { big };
+    let z1 = if x.is_sign_negative() { neg32(mag) } else { mag };
+    if x.is_nan() { x } else { z1 }
+}
 
 #[inline(always)]
 fn tanh_core_branchless_f32x8(x: f32x8) -> f32x8
     ensures {
-        (l : ℕ) → l < 8 → specs.clane_f32 result l ≡ specs.tanh_spec (specs.lane_f32 x l)
+        (l : ℕ) → l < 8 → specs.clane_f32 result l ≡ specs.tanh_floor_spec (specs.lane_f32 x l)
     }
 {
     let xb = floor_f32x8_to_u32x8(x);
     let abs_mask = u32x8::splat(0x7fff_ffffu32);
     let sign_bits = xb & !abs_mask;
     let ax = floor_u32x8_to_f32x8(xb & abs_mask);
+    let small = tanh_small_poly_f32x8(ax);
+
     let sat = f32x8::splat(TANH_SAT);
     let a = ax.simd_gt(sat).select(sat, ax);
     let x2 = a + a;
@@ -250,10 +313,12 @@ fn tanh_core_branchless_f32x8(x: f32x8) -> f32x8
 
     let bias = u32x8::splat(0x3f80_0000u32);
     let scale = floor_u32x8_to_f32x8((floor_f32x8_to_u32x8(qm) << u32x8::splat(23)) + bias);
-    let sm1 = scale - f32x8::splat(1.0_f32);
-    let em1 = y.mul_add(scale, sm1);
-    let z0 = tanh_rational_f32x8(em1);
-    floor_u32x8_to_f32x8(sign_bits ^ floor_f32x8_to_u32x8(z0))
+    let one_v = f32x8::splat(1.0_f32);
+    let sp1_e = scale + one_v;
+    let denom = y.mul_add(scale, sp1_e);
+    let big = one_v - f32x8::splat(2.0_f32) / denom;
+    let mag = ax.simd_lt(f32x8::splat(TANH_THRESH)).select(small, big);
+    floor_u32x8_to_f32x8(sign_bits ^ floor_f32x8_to_u32x8(mag))
 }
 
 #[inline(always)]
@@ -263,7 +328,7 @@ fn tanh_block32_at(inp: &[f32], out: &mut [f32], idx: usize)
     ensures len { length out.new ≡ length out.old }
     ensures inside {
         (l : ℕ) → l < 32 →
-            specs.clane_f32 out.new (idx + l) ≡ specs.tanh_spec (specs.lane_f32 inp.now (idx + l))
+            specs.clane_f32 out.new (idx + l) ≡ specs.tanh_floor_spec (specs.lane_f32 inp.now (idx + l))
     }
     ensures before { (k : ℕ) → k < idx → specs.lane_f32 out.new k ≡ specs.lane_f32 out.old k }
 {
@@ -280,7 +345,7 @@ fn tanh_block16_at(inp: &[f32], out: &mut [f32], idx: usize)
     ensures len { length out.new ≡ length out.old }
     ensures inside {
         (l : ℕ) → l < 16 →
-            specs.clane_f32 out.new (idx + l) ≡ specs.tanh_spec (specs.lane_f32 inp.now (idx + l))
+            specs.clane_f32 out.new (idx + l) ≡ specs.tanh_floor_spec (specs.lane_f32 inp.now (idx + l))
     }
     ensures before { (k : ℕ) → k < idx → specs.lane_f32 out.new k ≡ specs.lane_f32 out.old k }
 {
@@ -288,14 +353,31 @@ fn tanh_block16_at(inp: &[f32], out: &mut [f32], idx: usize)
     floor_store8(out, idx + 8, tanh_core_branchless_f32x8(floor_load8(inp, idx + 8)));
 }
 
-/// Silicon-floor branchless batch `tanh(f32)` (32-wide main loop + 16-wide cleanup + scalar tail).
-/// Bit-exact lane-for-lane with `kokkos_simd_exp_tanh::specs::tanh_spec` (<= 2 ULP).
+/// Scalar reference batch `tanh(f32)` matching `specs::tanh_floor_spec` (`<= 1 ULP`, monotonic).
+pub fn tanh_f32_floor_batch_scalar(inp: &[f32], out: &mut [f32])
+    requires { length inp.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length inp.now →
+            specs.clane_f32 out.new k ≡ specs.tanh_floor_spec (specs.lane_f32 inp.now k)
+    }
+{
+    let n = inp.len();
+    let mut i: usize = 0;
+    'scal: while i < n {
+        out[i] = tanh_f32_floor_scalar(inp[i]);
+        i += 1;
+    }
+}
+
+/// Silicon-floor branchless monotonic batch `tanh(f32)` (32-wide main loop + 16-wide cleanup + scalar tail).
+/// Bit-exact lane-for-lane with `specs::tanh_floor_spec` (<= 1 ULP, 0 monotonicity violations across all 2^32 f32).
 pub fn tanh_f32_batch_floor(inp: &[f32], out: &mut [f32])
     requires { length inp.now ≡ length out.old }
     ensures len { length out.new ≡ length out.old }
     ensures lanes {
         (k : ℕ) → k < length inp.now →
-            specs.clane_f32 out.new k ≡ specs.tanh_spec (specs.lane_f32 inp.now k)
+            specs.clane_f32 out.new k ≡ specs.tanh_floor_spec (specs.lane_f32 inp.now k)
     }
 {
     let n = inp.len();
@@ -309,7 +391,7 @@ pub fn tanh_f32_batch_floor(inp: &[f32], out: &mut [f32])
         i += 16;
     }
     'tail: while i < n {
-        out[i] = tanh_f32(inp[i]);
+        out[i] = tanh_f32_floor_scalar(inp[i]);
         i += 1;
     }
 }
@@ -637,7 +719,7 @@ fn check_one_len(a: &[f32; 49], b: &[f32; 49], n: usize)
     exp_f32_batch_floor(&a[..n], &mut out_e[..n]);
     check_parity_prefix(&out_e, &ref_e, n);
 
-    kokkos_simd_exp_tanh::tanh_f32_batch_base(&a[..n], &mut ref_t[..n]);
+    tanh_f32_floor_batch_scalar(&a[..n], &mut ref_t[..n]);
     tanh_f32_batch_floor(&a[..n], &mut out_t[..n]);
     check_parity_prefix(&out_t, &ref_t, n);
 

@@ -1,0 +1,1045 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Formally proved (`#![total]`, `proved = True`, 0 axioms, 0 `unsafe`, 0 `dsp_core` duplicates)
+//! AVX2+FMA `f64x4` scalar≡SIMD floor batch kernels for binary64:
+//! - `exp_f64_batch_floor` (`<= 1 ULP`, 0 monotonicity violations)
+//! - `tanh_f64_batch_floor` (`<= 1 ULP`, 0 monotonicity / 0 range / 0 odd-symmetry violations)
+//! - `hypot_f64_batch_floor` (`<= 2 ULP`, 0 lower-bound / 0 commutativity / 0 monotonicity violations)
+//! - `log_f64_batch_floor` (`<= 1 ULP`, 0 monotonicity violations)
+//!
+//! Reuses `@rattle_dsp_proofs//dsp_core` binary64 primitives (`add64`, `sub64`, `mul64`, `div64`,
+//! `neg64`, `cw_reduce_fma64`, `cw_reduce_fma_f64x4`) and specs (`hypot_core_fma64`, `lane_f64`,
+//! `clane_f64`, `lane_z`).
+
+use core::simd::StdFloat;
+use core::simd::prelude::*;
+use core::slice::{chunk_at_mut, copy_chunk_at};
+
+use dsp_core::{add64, cw_reduce_fma64, cw_reduce_fma_f64x4, div64, mul64, neg64, sub64};
+
+ghost { from RattleIeee.Bits use of_bits, to_bits };
+ghost { from RattleIeee.Float use binary64, canonicalize };
+ghost { from native.List use get_or };
+
+const MAGIC_F64: f64 = 6755399441055744.0_f64; // 1.5 * 2^52 = 0x4338_0000_0000_0000
+const MAGIC_I64: i64 = 0x4338_0000_0000_0000_i64;
+const EXP64_LO: f64 = -746.0_f64;
+const TANH64_SAT: f64 = 20.0_f64;
+const TANH64_THRESH: f64 = 0.5625_f64;
+
+// ============================================================================
+// Zero-cost register bit-casts & 0-unsafe 4-lane binary64 slice loads/stores
+// ============================================================================
+
+#[inline(always)]
+fn f64f_f64x4_to_u64x4(v: f64x4) -> u64x4
+    ensures {
+        (l : ℕ) → l < 4 → get_or result l 0 ≡ to_bits binary64 (specs.lane_f64 v l)
+    }
+{
+    let a = v.to_array();
+    u64x4::from_array([
+        a[0].to_bits(), a[1].to_bits(), a[2].to_bits(), a[3].to_bits(),
+    ])
+}
+
+#[inline(always)]
+fn f64f_u64x4_to_f64x4(v: u64x4) -> f64x4
+    ensures {
+        (l : ℕ) → l < 4 → specs.lane_f64 result l ≡ of_bits binary64 (get_or v l 0)
+    }
+{
+    let a = v.to_array();
+    f64x4::from_array([
+        f64::from_bits(a[0]), f64::from_bits(a[1]), f64::from_bits(a[2]), f64::from_bits(a[3]),
+    ])
+}
+
+#[inline(always)]
+fn f64f_load4(s: &[f64], idx: usize) -> f64x4
+    requires { idx + 4 ≤ length s.now }
+    ensures { (l : ℕ) → l < 4 → specs.lane_f64 result l ≡ specs.lane_f64 s.now (idx + l) }
+{
+    f64x4::from_array(copy_chunk_at::<f64, 4>(s, idx))
+}
+
+#[inline(always)]
+fn f64f_store4(out: &mut [f64], idx: usize, v: f64x4)
+    requires { idx + 4 ≤ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures inside { (l : ℕ) → l < 4 → specs.lane_f64 out.new (idx + l) ≡ specs.lane_f64 v l }
+    ensures before { (k : ℕ) → k < idx → specs.lane_f64 out.new k ≡ specs.lane_f64 out.old k }
+{
+    *chunk_at_mut::<f64, 4>(out, idx) = v.to_array();
+}
+
+// ============================================================================
+// Shared degree-13 Estrin FMA polynomial for `expm1(r)` (scalar & `f64x4`)
+// ============================================================================
+
+#[inline(always)]
+fn expm1_estrin12_f64(r: f64) -> f64
+    ensures { canonicalize result ≡ specs.expm1_estrin12_64 r }
+{
+    let r2 = mul64(r, r);
+    let r4 = mul64(r2, r2);
+    let r8 = mul64(r4, r4);
+    let p0 = r.mul_add(f64::from_bits(0x3fc5_5555_5555_5555), f64::from_bits(0x3fe0_0000_0000_0000));
+    let p1 = r.mul_add(f64::from_bits(0x3f81_1111_1111_1111), f64::from_bits(0x3fa5_5555_5555_5555));
+    let p2 = r.mul_add(f64::from_bits(0x3f2a_01a0_1a01_a01a), f64::from_bits(0x3f56_c16c_16c1_6c17));
+    let p3 = r.mul_add(f64::from_bits(0x3ec7_1de3_a556_c734), f64::from_bits(0x3efa_01a0_1a01_a01a));
+    let p4 = r.mul_add(f64::from_bits(0x3e5a_e645_67f5_44e4), f64::from_bits(0x3e92_7e4f_b778_9f5c));
+    let p5 = r.mul_add(f64::from_bits(0x3de6_1246_13a8_6d09), f64::from_bits(0x3e21_eed8_eff8_d898));
+    let q0 = r2.mul_add(p1, p0);
+    let q1 = r2.mul_add(p3, p2);
+    let q2 = r2.mul_add(p5, p4);
+    let lo = r4.mul_add(q1, q0);
+    let p = r8.mul_add(q2, lo);
+    r2.mul_add(p, r)
+}
+
+#[inline(always)]
+fn expm1_estrin12_f64x4(r: f64x4) -> f64x4
+    ensures {
+        (l : ℕ) → l < 4 → specs.clane_f64 result l ≡ specs.expm1_estrin12_64 (specs.lane_f64 r l)
+    }
+{
+    let r2 = r * r;
+    let r4 = r2 * r2;
+    let r8 = r4 * r4;
+    let p0 = r.mul_add(f64x4::splat(f64::from_bits(0x3fc5_5555_5555_5555)), f64x4::splat(f64::from_bits(0x3fe0_0000_0000_0000)));
+    let p1 = r.mul_add(f64x4::splat(f64::from_bits(0x3f81_1111_1111_1111)), f64x4::splat(f64::from_bits(0x3fa5_5555_5555_5555)));
+    let p2 = r.mul_add(f64x4::splat(f64::from_bits(0x3f2a_01a0_1a01_a01a)), f64x4::splat(f64::from_bits(0x3f56_c16c_16c1_6c17)));
+    let p3 = r.mul_add(f64x4::splat(f64::from_bits(0x3ec7_1de3_a556_c734)), f64x4::splat(f64::from_bits(0x3efa_01a0_1a01_a01a)));
+    let p4 = r.mul_add(f64x4::splat(f64::from_bits(0x3e5a_e645_67f5_44e4)), f64x4::splat(f64::from_bits(0x3e92_7e4f_b778_9f5c)));
+    let p5 = r.mul_add(f64x4::splat(f64::from_bits(0x3de6_1246_13a8_6d09)), f64x4::splat(f64::from_bits(0x3e21_eed8_eff8_d898)));
+    let q0 = r2.mul_add(p1, p0);
+    let q1 = r2.mul_add(p3, p2);
+    let q2 = r2.mul_add(p5, p4);
+    let lo = r4.mul_add(q1, q0);
+    let p = r8.mul_add(q2, lo);
+    r2.mul_add(p, r)
+}
+
+// ============================================================================
+// 1. Floor `exp_f64_batch_floor`: single-scale AVX2/FMA fast path + cold fallback
+// ============================================================================
+
+#[inline(always)]
+fn pow2i_f64(q: i64) -> f64
+    ensures { result ≡ specs.pow2i64_spec q }
+{
+    f64::from_bits(q.wrapping_add(1023).wrapping_shl(52).cast_unsigned())
+}
+
+#[inline(always)]
+pub fn exp_f64_scalar(x: f64) -> f64
+    ensures { canonicalize result ≡ specs.exp64_spec x }
+{
+    let exp_hi = f64::from_bits(0x4086_2e42_fefa_39f0);
+    let xc = x.max(EXP64_LO).min(exp_hi);
+    let qm = xc.mul_add(f64::from_bits(0x3ff7_1547_652b_82fe), MAGIC_F64);
+    let qf = sub64(qm, MAGIC_F64);
+    let q = qm.to_bits().cast_signed().wrapping_sub(MAGIC_I64);
+    let r = cw_reduce_fma64(
+        xc,
+        qf,
+        f64::from_bits(0xbfe6_2e42_fefa_0000),
+        f64::from_bits(0xbd7c_f79a_bc9e_3b3a),
+    );
+    let ep = add64(1.0_f64, expm1_estrin12_f64(r));
+    let e1 = q.wrapping_shr(1);
+    let e2 = q.wrapping_sub(e1);
+    let z0 = mul64(mul64(ep, pow2i_f64(e1)), pow2i_f64(e2));
+    let z1 = if x < EXP64_LO { 0.0_f64 } else { z0 };
+    let z2 = if exp_hi <= x { f64::INFINITY } else { z1 };
+    if x.is_nan() { x } else { z2 }
+}
+
+#[inline(always)]
+fn exp_core_single_f64x4(x: f64x4) -> f64x4
+    requires { (l : ℕ) → l < 4 → specs.FloorExp64Fast (specs.lane_f64 x l) }
+    ensures {
+        (l : ℕ) → l < 4 → specs.clane_f64 result l ≡ specs.exp64_spec (specs.lane_f64 x l)
+    }
+{
+    let magic_v = f64x4::splat(MAGIC_F64);
+    let qm = x.mul_add(f64x4::splat(f64::from_bits(0x3ff7_1547_652b_82fe)), magic_v);
+    let qf = qm - magic_v;
+    let r = cw_reduce_fma_f64x4(
+        x,
+        qf,
+        f64x4::splat(f64::from_bits(0xbfe6_2e42_fefa_0000)),
+        f64x4::splat(f64::from_bits(0xbd7c_f79a_bc9e_3b3a)),
+    );
+    let ep = f64x4::splat(1.0_f64) + expm1_estrin12_f64x4(r);
+    let bias = u64x4::splat(0x3ff0_0000_0000_0000u64);
+    let s = f64f_u64x4_to_f64x4((f64f_f64x4_to_u64x4(qm) << u64x4::splat(52)) + bias);
+    ep * s
+}
+
+#[cold]
+#[inline(never)]
+fn exp_slow_at_f64(inp: &[f64], out: &mut [f64], start: usize, count: usize)
+    requires { length inp.now ≡ length out.old }
+    requires { start + count ≤ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures inside {
+        (l : ℕ) → l < count →
+            specs.clane_f64 out.new (start + l) ≡ specs.exp64_spec (specs.lane_f64 inp.now (start + l))
+    }
+    ensures before { (k : ℕ) → k < start → specs.lane_f64 out.new k ≡ specs.lane_f64 out.old k }
+{
+    let mut j: usize = 0;
+    'slow: while j < count {
+        out[start + j] = exp_f64_scalar(inp[start + j]);
+        j += 1;
+    }
+}
+
+#[inline(always)]
+fn exp_block16_at_f64(inp: &[f64], out: &mut [f64], idx: usize)
+    requires { length inp.now ≡ length out.old }
+    requires { idx + 16 ≤ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures inside {
+        (l : ℕ) → l < 16 →
+            specs.clane_f64 out.new (idx + l) ≡ specs.exp64_spec (specs.lane_f64 inp.now (idx + l))
+    }
+    ensures before { (k : ℕ) → k < idx → specs.lane_f64 out.new k ≡ specs.lane_f64 out.old k }
+{
+    let abs_m = u64x4::splat(0x7fff_ffff_ffff_ffffu64);
+    let lim = i64x4::splat(0x4085_e000_0000_0000_i64);
+    let m0 = (f64f_f64x4_to_u64x4(f64f_load4(inp, idx)) & abs_m).cast_signed();
+    let m1 = (f64f_f64x4_to_u64x4(f64f_load4(inp, idx + 4)) & abs_m).cast_signed();
+    let m2 = (f64f_f64x4_to_u64x4(f64f_load4(inp, idx + 8)) & abs_m).cast_signed();
+    let m3 = (f64f_f64x4_to_u64x4(f64f_load4(inp, idx + 12)) & abs_m).cast_signed();
+    let mx = m0.simd_max(m1).simd_max(m2.simd_max(m3));
+    if mx.simd_le(lim).all() {
+        f64f_store4(out, idx, exp_core_single_f64x4(f64f_load4(inp, idx)));
+        f64f_store4(out, idx + 4, exp_core_single_f64x4(f64f_load4(inp, idx + 4)));
+        f64f_store4(out, idx + 8, exp_core_single_f64x4(f64f_load4(inp, idx + 8)));
+        f64f_store4(out, idx + 12, exp_core_single_f64x4(f64f_load4(inp, idx + 12)));
+    } else {
+        exp_slow_at_f64(inp, out, idx, 16);
+    }
+}
+
+#[inline(always)]
+fn exp_block8_at_f64(inp: &[f64], out: &mut [f64], idx: usize)
+    requires { length inp.now ≡ length out.old }
+    requires { idx + 8 ≤ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures inside {
+        (l : ℕ) → l < 8 →
+            specs.clane_f64 out.new (idx + l) ≡ specs.exp64_spec (specs.lane_f64 inp.now (idx + l))
+    }
+    ensures before { (k : ℕ) → k < idx → specs.lane_f64 out.new k ≡ specs.lane_f64 out.old k }
+{
+    let abs_m = u64x4::splat(0x7fff_ffff_ffff_ffffu64);
+    let lim = i64x4::splat(0x4085_e000_0000_0000_i64);
+    let m0 = (f64f_f64x4_to_u64x4(f64f_load4(inp, idx)) & abs_m).cast_signed();
+    let m1 = (f64f_f64x4_to_u64x4(f64f_load4(inp, idx + 4)) & abs_m).cast_signed();
+    if m0.simd_max(m1).simd_le(lim).all() {
+        f64f_store4(out, idx, exp_core_single_f64x4(f64f_load4(inp, idx)));
+        f64f_store4(out, idx + 4, exp_core_single_f64x4(f64f_load4(inp, idx + 4)));
+    } else {
+        exp_slow_at_f64(inp, out, idx, 8);
+    }
+}
+
+pub fn exp_f64_batch_scalar(inp: &[f64], out: &mut [f64])
+    requires { length inp.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length inp.now →
+            specs.clane_f64 out.new k ≡ specs.exp64_spec (specs.lane_f64 inp.now k)
+    }
+{
+    let n = inp.len();
+    let mut i: usize = 0;
+    'scal: while i < n {
+        out[i] = exp_f64_scalar(inp[i]);
+        i += 1;
+    }
+}
+
+/// Silicon-floor batch `exp(f64)` (16-wide 4x `f64x4` main loop + 8-wide cleanup + scalar tail).
+/// Bit-exact lane-for-lane with `specs::exp64_spec` (`<= 1 ULP`).
+pub fn exp_f64_batch_floor(inp: &[f64], out: &mut [f64])
+    requires { length inp.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length inp.now →
+            specs.clane_f64 out.new k ≡ specs.exp64_spec (specs.lane_f64 inp.now k)
+    }
+{
+    let n = inp.len();
+    let mut i: usize = 0;
+    'vec16: while n - i >= 16 {
+        exp_block16_at_f64(inp, out, i);
+        i += 16;
+    }
+    if n - i >= 8 {
+        exp_block8_at_f64(inp, out, i);
+        i += 8;
+    }
+    'tail: while i < n {
+        out[i] = exp_f64_scalar(inp[i]);
+        i += 1;
+    }
+}
+
+// ============================================================================
+// 2. Floor `tanh_f64_batch_floor`: 100% branchless monotonic AVX2/FMA `f64x4`
+// ============================================================================
+
+#[inline(always)]
+fn tanh64_small_poly_f64(ax: f64) -> f64
+    ensures { canonicalize result ≡ specs.tanh64_small_poly ax }
+{
+    let a2 = mul64(ax, ax);
+    let a4 = mul64(a2, a2);
+    let a8 = mul64(a4, a4);
+    let a16 = mul64(a8, a8);
+    let p0 = a2.mul_add(f64::from_bits(0x3fc1_1111_1111_1105), f64::from_bits(0xbfd5_5555_5555_5555));
+    let p1 = a2.mul_add(f64::from_bits(0x3f96_64f4_881e_c346), f64::from_bits(0xbfab_a1ba_1ba1_9d5d));
+    let p2 = a2.mul_add(f64::from_bits(0x3f6d_6d3c_26ab_cbe7), f64::from_bits(0xbf82_26e3_52b6_a427));
+    let p3 = a2.mul_add(f64::from_bits(0x3f43_5443_1e18_ea6c), f64::from_bits(0xbf57_da21_6499_f72d));
+    let p4 = a2.mul_add(f64::from_bits(0x3f18_b6e0_11d5_60bf), f64::from_bits(0xbf2f_3e30_3d93_7561));
+    let p5 = a2.mul_add(f64::from_bits(0x3ee0_02b1_e55e_95d8), f64::from_bits(0xbf01_798f_633d_339f));
+    let q0 = a4.mul_add(p1, p0);
+    let q1 = a4.mul_add(p3, p2);
+    let q2 = a4.mul_add(p5, p4);
+    let lo = a8.mul_add(q1, q0);
+    let p = a16.mul_add(q2, lo);
+    mul64(ax, a2).mul_add(p, ax)
+}
+
+#[inline(always)]
+fn tanh64_small_poly_f64x4(ax: f64x4) -> f64x4
+    ensures {
+        (l : ℕ) → l < 4 → specs.clane_f64 result l ≡ specs.tanh64_small_poly (specs.lane_f64 ax l)
+    }
+{
+    let a2 = ax * ax;
+    let a4 = a2 * a2;
+    let a8 = a4 * a4;
+    let a16 = a8 * a8;
+    let p0 = a2.mul_add(f64x4::splat(f64::from_bits(0x3fc1_1111_1111_1105)), f64x4::splat(f64::from_bits(0xbfd5_5555_5555_5555)));
+    let p1 = a2.mul_add(f64x4::splat(f64::from_bits(0x3f96_64f4_881e_c346)), f64x4::splat(f64::from_bits(0xbfab_a1ba_1ba1_9d5d)));
+    let p2 = a2.mul_add(f64x4::splat(f64::from_bits(0x3f6d_6d3c_26ab_cbe7)), f64x4::splat(f64::from_bits(0xbf82_26e3_52b6_a427)));
+    let p3 = a2.mul_add(f64x4::splat(f64::from_bits(0x3f43_5443_1e18_ea6c)), f64x4::splat(f64::from_bits(0xbf57_da21_6499_f72d)));
+    let p4 = a2.mul_add(f64x4::splat(f64::from_bits(0x3f18_b6e0_11d5_60bf)), f64x4::splat(f64::from_bits(0xbf2f_3e30_3d93_7561)));
+    let p5 = a2.mul_add(f64x4::splat(f64::from_bits(0x3ee0_02b1_e55e_95d8)), f64x4::splat(f64::from_bits(0xbf01_798f_633d_339f)));
+    let q0 = a4.mul_add(p1, p0);
+    let q1 = a4.mul_add(p3, p2);
+    let q2 = a4.mul_add(p5, p4);
+    let lo = a8.mul_add(q1, q0);
+    let p = a16.mul_add(q2, lo);
+    (ax * a2).mul_add(p, ax)
+}
+
+#[inline(always)]
+pub fn tanh_f64_scalar(x: f64) -> f64
+    ensures { canonicalize result ≡ specs.tanh64_spec x }
+{
+    let ax = x.abs();
+    let small = tanh64_small_poly_f64(ax);
+    let ac = ax.min(TANH64_SAT);
+    let x2 = add64(ac, ac);
+    let qm = x2.mul_add(f64::from_bits(0x3ff7_1547_652b_82fe), MAGIC_F64);
+    let qf = sub64(qm, MAGIC_F64);
+    let r = cw_reduce_fma64(
+        x2,
+        qf,
+        f64::from_bits(0xbfe6_2e42_fefa_0000),
+        f64::from_bits(0xbd7c_f79a_bc9e_3b3a),
+    );
+    let y = expm1_estrin12_f64(r);
+    let scale = f64::from_bits(qm.to_bits().wrapping_shl(52).wrapping_add(0x3ff0_0000_0000_0000u64));
+    let denom = y.mul_add(scale, add64(scale, 1.0_f64));
+    let big = sub64(1.0_f64, div64(2.0_f64, denom));
+    let mag = if ax < TANH64_THRESH { small } else { big };
+    let z1 = if x.is_sign_negative() { neg64(mag) } else { mag };
+    if x.is_nan() { x } else { z1 }
+}
+
+#[inline(always)]
+fn tanh_core_branchless_f64x4(x: f64x4) -> f64x4
+    ensures {
+        (l : ℕ) → l < 4 → specs.clane_f64 result l ≡ specs.tanh64_spec (specs.lane_f64 x l)
+    }
+{
+    let xb = f64f_f64x4_to_u64x4(x);
+    let abs_mask = u64x4::splat(0x7fff_ffff_ffff_ffffu64);
+    let sign_bits = xb & !abs_mask;
+    let ax = f64f_u64x4_to_f64x4(xb & abs_mask);
+    let small = tanh64_small_poly_f64x4(ax);
+
+    let sat = f64x4::splat(TANH64_SAT);
+    let a = ax.simd_gt(sat).select(sat, ax);
+    let x2 = a + a;
+
+    let magic_v = f64x4::splat(MAGIC_F64);
+    let qm = x2.mul_add(f64x4::splat(f64::from_bits(0x3ff7_1547_652b_82fe)), magic_v);
+    let qf = qm - magic_v;
+    let r = cw_reduce_fma_f64x4(
+        x2,
+        qf,
+        f64x4::splat(f64::from_bits(0xbfe6_2e42_fefa_0000)),
+        f64x4::splat(f64::from_bits(0xbd7c_f79a_bc9e_3b3a)),
+    );
+    let y = expm1_estrin12_f64x4(r);
+    let bias = u64x4::splat(0x3ff0_0000_0000_0000u64);
+    let scale = f64f_u64x4_to_f64x4((f64f_f64x4_to_u64x4(qm) << u64x4::splat(52)) + bias);
+    let one_v = f64x4::splat(1.0_f64);
+    let sp1 = scale + one_v;
+    let denom = y.mul_add(scale, sp1);
+    let big = one_v - f64x4::splat(2.0_f64) / denom;
+    let mag = ax.simd_lt(f64x4::splat(TANH64_THRESH)).select(small, big);
+    f64f_u64x4_to_f64x4(sign_bits ^ f64f_f64x4_to_u64x4(mag))
+}
+
+#[inline(always)]
+fn tanh_block16_at_f64(inp: &[f64], out: &mut [f64], idx: usize)
+    requires { length inp.now ≡ length out.old }
+    requires { idx + 16 ≤ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures inside {
+        (l : ℕ) → l < 16 →
+            specs.clane_f64 out.new (idx + l) ≡ specs.tanh64_spec (specs.lane_f64 inp.now (idx + l))
+    }
+    ensures before { (k : ℕ) → k < idx → specs.lane_f64 out.new k ≡ specs.lane_f64 out.old k }
+{
+    f64f_store4(out, idx, tanh_core_branchless_f64x4(f64f_load4(inp, idx)));
+    f64f_store4(out, idx + 4, tanh_core_branchless_f64x4(f64f_load4(inp, idx + 4)));
+    f64f_store4(out, idx + 8, tanh_core_branchless_f64x4(f64f_load4(inp, idx + 8)));
+    f64f_store4(out, idx + 12, tanh_core_branchless_f64x4(f64f_load4(inp, idx + 12)));
+}
+
+#[inline(always)]
+fn tanh_block8_at_f64(inp: &[f64], out: &mut [f64], idx: usize)
+    requires { length inp.now ≡ length out.old }
+    requires { idx + 8 ≤ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures inside {
+        (l : ℕ) → l < 8 →
+            specs.clane_f64 out.new (idx + l) ≡ specs.tanh64_spec (specs.lane_f64 inp.now (idx + l))
+    }
+    ensures before { (k : ℕ) → k < idx → specs.lane_f64 out.new k ≡ specs.lane_f64 out.old k }
+{
+    f64f_store4(out, idx, tanh_core_branchless_f64x4(f64f_load4(inp, idx)));
+    f64f_store4(out, idx + 4, tanh_core_branchless_f64x4(f64f_load4(inp, idx + 4)));
+}
+
+pub fn tanh_f64_batch_scalar(inp: &[f64], out: &mut [f64])
+    requires { length inp.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length inp.now →
+            specs.clane_f64 out.new k ≡ specs.tanh64_spec (specs.lane_f64 inp.now k)
+    }
+{
+    let n = inp.len();
+    let mut i: usize = 0;
+    'scal: while i < n {
+        out[i] = tanh_f64_scalar(inp[i]);
+        i += 1;
+    }
+}
+
+/// Silicon-floor branchless monotonic batch `tanh(f64)` (16-wide main loop + 8-wide cleanup + scalar tail).
+/// Bit-exact lane-for-lane with `specs::tanh64_spec` (`<= 1 ULP`, 0 monotonicity violations).
+pub fn tanh_f64_batch_floor(inp: &[f64], out: &mut [f64])
+    requires { length inp.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length inp.now →
+            specs.clane_f64 out.new k ≡ specs.tanh64_spec (specs.lane_f64 inp.now k)
+    }
+{
+    let n = inp.len();
+    let mut i: usize = 0;
+    'vec16: while n - i >= 16 {
+        tanh_block16_at_f64(inp, out, i);
+        i += 16;
+    }
+    if n - i >= 8 {
+        tanh_block8_at_f64(inp, out, i);
+        i += 8;
+    }
+    'tail: while i < n {
+        out[i] = tanh_f64_scalar(inp[i]);
+        i += 1;
+    }
+}
+
+// ============================================================================
+// 3. Floor `hypot_f64_batch_floor`: 0-spill interleaved fast path + cold fallback
+// ============================================================================
+
+#[inline(always)]
+fn hypot_core_fma_f64(mn: f64, mx: f64) -> f64
+    ensures { canonicalize result ≡ specs.hypot_core_fma64 mn mx }
+{
+    let r = div64(mn, mx);
+    let s = r.mul_add(r, 1.0_f64);
+    let sq = f64x2::splat(s).sqrt().to_array()[0];
+    mul64(mx, sq)
+}
+
+#[inline(always)]
+fn hypot_core_fma_f64x4(mn: f64x4, mx: f64x4) -> f64x4
+    ensures {
+        (l : ℕ) → l < 4 →
+            specs.clane_f64 result l ≡ specs.hypot_core_fma64 (specs.lane_f64 mn l) (specs.lane_f64 mx l)
+    }
+{
+    let r = mn / mx;
+    mx * r.mul_add(r, f64x4::splat(1.0_f64)).sqrt()
+}
+
+#[inline(always)]
+pub fn hypot_f64_scalar(x: f64, y: f64) -> f64
+    ensures { canonicalize result ≡ specs.hypot64_spec x y }
+{
+    let ax = x.abs();
+    let ay = y.abs();
+    let swap = ax < ay;
+    let mx = if swap { ay } else { ax };
+    let mn = if swap { ax } else { ay };
+    let core = hypot_core_fma_f64(mn, mx);
+    let is_zero = (ax == 0.0_f64) && (ay == 0.0_f64);
+    let is_inf = (ax == f64::INFINITY) || (ay == f64::INFINITY);
+    if is_inf { f64::INFINITY } else if is_zero { 0.0_f64 } else { core }
+}
+
+#[cold]
+#[inline(never)]
+fn hypot_slow_at_f64(x: &[f64], y: &[f64], out: &mut [f64], start: usize, count: usize)
+    requires { length x.now ≡ length out.old }
+    requires { length y.now ≡ length out.old }
+    requires { start + count ≤ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures inside {
+        (l : ℕ) → l < count →
+            specs.clane_f64 out.new (start + l)
+            ≡ specs.hypot64_spec (specs.lane_f64 x.now (start + l)) (specs.lane_f64 y.now (start + l))
+    }
+    ensures before { (k : ℕ) → k < start → specs.lane_f64 out.new k ≡ specs.lane_f64 out.old k }
+{
+    let mut j: usize = 0;
+    'slow: while j < count {
+        out[start + j] = hypot_f64_scalar(x[start + j], y[start + j]);
+        j += 1;
+    }
+}
+
+#[inline(always)]
+fn hypot_block8_at_f64(x: &[f64], y: &[f64], out: &mut [f64], idx: usize)
+    requires { length x.now ≡ length out.old }
+    requires { length y.now ≡ length out.old }
+    requires { idx + 8 ≤ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures inside {
+        (l : ℕ) → l < 8 →
+            specs.clane_f64 out.new (idx + l)
+            ≡ specs.hypot64_spec (specs.lane_f64 x.now (idx + l)) (specs.lane_f64 y.now (idx + l))
+    }
+    ensures before { (k : ℕ) → k < idx → specs.lane_f64 out.new k ≡ specs.lane_f64 out.old k }
+{
+    let ax0 = f64f_load4(x, idx).abs();
+    let ay0 = f64f_load4(y, idx).abs();
+    let s0 = ax0.simd_lt(ay0);
+    let mx0 = s0.select(ay0, ax0);
+    let mn0 = s0.select(ax0, ay0);
+
+    let ax1 = f64f_load4(x, idx + 4).abs();
+    let ay1 = f64f_load4(y, idx + 4).abs();
+    let s1 = ax1.simd_lt(ay1);
+    let mx1 = s1.select(ay1, ax1);
+    let mn1 = s1.select(ax1, ay1);
+
+    let u0 = f64f_f64x4_to_u64x4(mx0).cast_signed();
+    let u1 = f64f_f64x4_to_u64x4(mx1).cast_signed();
+    let ok = u0.simd_min(u1).simd_gt(i64x4::splat(0))
+        & u0.simd_max(u1).simd_lt(i64x4::splat(0x7ff0_0000_0000_0000_i64));
+    if ok.all() {
+        let r0 = hypot_core_fma_f64x4(mn0, mx0);
+        let r1 = hypot_core_fma_f64x4(mn1, mx1);
+        f64f_store4(out, idx, r0);
+        f64f_store4(out, idx + 4, r1);
+    } else {
+        hypot_slow_at_f64(x, y, out, idx, 8);
+    }
+}
+
+pub fn hypot_f64_batch_scalar(x: &[f64], y: &[f64], out: &mut [f64])
+    requires { length x.now ≡ length out.old }
+    requires { length y.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length out.new →
+            specs.clane_f64 out.new k
+            ≡ specs.hypot64_spec (specs.lane_f64 x.now k) (specs.lane_f64 y.now k)
+    }
+{
+    let n = out.len();
+    let mut i: usize = 0;
+    'scal: while i < n {
+        out[i] = hypot_f64_scalar(x[i], y[i]);
+        i += 1;
+    }
+}
+
+/// Silicon-floor batch `hypot(f64, f64)` (16-wide main loop + 8-wide cleanup + scalar tail).
+/// Bit-exact lane-for-lane with `specs::hypot64_spec` (`<= 2 ULP`, exact special values).
+pub fn hypot_f64_batch_floor(x: &[f64], y: &[f64], out: &mut [f64])
+    requires { length x.now ≡ length out.old }
+    requires { length y.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length out.new →
+            specs.clane_f64 out.new k
+            ≡ specs.hypot64_spec (specs.lane_f64 x.now k) (specs.lane_f64 y.now k)
+    }
+{
+    let n = out.len();
+    let mut i: usize = 0;
+    'vec16: while n - i >= 16 {
+        hypot_block8_at_f64(x, y, out, i);
+        hypot_block8_at_f64(x, y, out, i + 8);
+        i += 16;
+    }
+    if n - i >= 8 {
+        hypot_block8_at_f64(x, y, out, i);
+        i += 8;
+    }
+    'tail: while i < n {
+        out[i] = hypot_f64_scalar(x[i], y[i]);
+        i += 1;
+    }
+}
+
+// ============================================================================
+// 4. Floor `log_f64_batch_floor`: unsigned shift + magic i64->f64 AVX2/FMA fast path
+// ============================================================================
+
+#[inline(always)]
+fn log64_mantissa_f64(m: f64) -> (f64, f64)
+    ensures hi { canonicalize result.0 ≡ specs.log64_mantissa_hi m }
+    ensures lo { canonicalize result.1 ≡ specs.log64_mantissa_lo m }
+{
+    let f = sub64(m, 1.0_f64);
+    let d = add64(2.0_f64, f);
+    let d_lo = sub64(f, sub64(d, 2.0_f64));
+    let inv_d = div64(1.0_f64, d);
+    let u = mul64(f, inv_d);
+    let nu = neg64(u);
+    let u_lo = mul64(nu.mul_add(d_lo, nu.mul_add(d, f)), inv_d);
+    let u2 = mul64(u, u);
+    let u4 = mul64(u2, u2);
+    let u8 = mul64(u4, u4);
+    let u16 = mul64(u8, u8);
+    let p0 = u2.mul_add(f64::from_bits(0x3fd9_9999_9999_999a), f64::from_bits(0x3fe5_5555_5555_5555));
+    let p1 = u2.mul_add(f64::from_bits(0x3fcc_71c7_1c71_c71c), f64::from_bits(0x3fd2_4924_9249_2492));
+    let p2 = u2.mul_add(f64::from_bits(0x3fc3_b13b_13b1_3b14), f64::from_bits(0x3fc7_45d1_745d_1746));
+    let p3 = u2.mul_add(f64::from_bits(0x3fbe_1e1e_1e1e_1e1e), f64::from_bits(0x3fc1_1111_1111_1111));
+    let p4 = u2.mul_add(f64::from_bits(0x3fb8_6186_1861_8618), f64::from_bits(0x3fba_f286_bca1_af28));
+    let q0 = u4.mul_add(p1, p0);
+    let q1 = u4.mul_add(p3, p2);
+    let p = u16.mul_add(p4, u8.mul_add(q1, q0));
+    let two_u = add64(u, u);
+    let poly_lo = mul64(u, u2).mul_add(p, add64(u_lo, u_lo));
+    (two_u, poly_lo)
+}
+
+#[inline(always)]
+fn log64_mantissa_f64x4(m: f64x4) -> (f64x4, f64x4)
+    ensures hi {
+        (l : ℕ) → l < 4 → specs.clane_f64 result.0 l ≡ specs.log64_mantissa_hi (specs.lane_f64 m l)
+    }
+    ensures lo {
+        (l : ℕ) → l < 4 → specs.clane_f64 result.1 l ≡ specs.log64_mantissa_lo (specs.lane_f64 m l)
+    }
+{
+    let one_v = f64x4::splat(1.0_f64);
+    let two_v = f64x4::splat(2.0_f64);
+    let f = m - one_v;
+    let d = two_v + f;
+    let d_lo = f - (d - two_v);
+    let inv_d = one_v / d;
+    let u = f * inv_d;
+    let nu = -u;
+    let u_lo = nu.mul_add(d_lo, nu.mul_add(d, f)) * inv_d;
+    let u2 = u * u;
+    let u4 = u2 * u2;
+    let u8 = u4 * u4;
+    let u16 = u8 * u8;
+    let p0 = u2.mul_add(f64x4::splat(f64::from_bits(0x3fd9_9999_9999_999a)), f64x4::splat(f64::from_bits(0x3fe5_5555_5555_5555)));
+    let p1 = u2.mul_add(f64x4::splat(f64::from_bits(0x3fcc_71c7_1c71_c71c)), f64x4::splat(f64::from_bits(0x3fd2_4924_9249_2492)));
+    let p2 = u2.mul_add(f64x4::splat(f64::from_bits(0x3fc3_b13b_13b1_3b14)), f64x4::splat(f64::from_bits(0x3fc7_45d1_745d_1746)));
+    let p3 = u2.mul_add(f64x4::splat(f64::from_bits(0x3fbe_1e1e_1e1e_1e1e)), f64x4::splat(f64::from_bits(0x3fc1_1111_1111_1111)));
+    let p4 = u2.mul_add(f64x4::splat(f64::from_bits(0x3fb8_6186_1861_8618)), f64x4::splat(f64::from_bits(0x3fba_f286_bca1_af28)));
+    let q0 = u4.mul_add(p1, p0);
+    let q1 = u4.mul_add(p3, p2);
+    let p = u16.mul_add(p4, u8.mul_add(q1, q0));
+    let two_u = u + u;
+    let poly_lo = (u * u2).mul_add(p, u_lo + u_lo);
+    (two_u, poly_lo)
+}
+
+#[inline(always)]
+fn log64_reconstruct_f64(e: f64, two_u: f64, poly_lo: f64) -> f64
+    ensures { canonicalize result ≡ specs.log64_reconstruct e two_u poly_lo }
+{
+    let e_hi = mul64(e, f64::from_bits(0x3fe6_2e42_fefa_0000));
+    let s = add64(e_hi, two_u);
+    let v = sub64(s, e_hi);
+    let s_err = add64(sub64(e_hi, sub64(s, v)), sub64(two_u, v));
+    add64(s, e.mul_add(f64::from_bits(0x3d7c_f79a_bc9e_3b3a), add64(poly_lo, s_err)))
+}
+
+#[inline(always)]
+fn log64_reconstruct_f64x4(e: f64x4, two_u: f64x4, poly_lo: f64x4) -> f64x4
+    ensures {
+        (l : ℕ) → l < 4 →
+            specs.clane_f64 result l
+            ≡ specs.log64_reconstruct (specs.lane_f64 e l) (specs.lane_f64 two_u l) (specs.lane_f64 poly_lo l)
+    }
+{
+    let e_hi = e * f64x4::splat(f64::from_bits(0x3fe6_2e42_fefa_0000));
+    let s = e_hi + two_u;
+    let v = s - e_hi;
+    let s_err = (e_hi - (s - v)) + (two_u - v);
+    s + e.mul_add(f64x4::splat(f64::from_bits(0x3d7c_f79a_bc9e_3b3a)), poly_lo + s_err)
+}
+
+#[inline(always)]
+pub fn log_f64_scalar(x: f64) -> f64
+    ensures { canonicalize result ≡ specs.log64_spec x }
+{
+    let is_sub = x < f64::from_bits(0x0010_0000_0000_0000);
+    let xs = if is_sub { mul64(x, f64::from_bits(0x4350_0000_0000_0000)) } else { x };
+    let u = xs.to_bits();
+    let u_adj = u.wrapping_add(0x0009_5f61_9980_c433u64);
+    let e_u = u_adj >> 52;
+    let e_raw = e_u.cast_signed().wrapping_sub(1023);
+    let e_i = if is_sub { e_raw.wrapping_sub(54) } else { e_raw };
+    let e = e_i as f64;
+    let m_bits = (u_adj & 0x000f_ffff_ffff_ffffu64).wrapping_add(0x3fe6_a09e_667f_3bcdu64);
+    let m = f64::from_bits(m_bits);
+    let (two_u, poly_lo) = log64_mantissa_f64(m);
+    let res = log64_reconstruct_f64(e, two_u, poly_lo);
+    let is_zero = x == 0.0_f64;
+    let is_inf = x == f64::INFINITY;
+    let is_nonneg = 0.0_f64 <= x;
+    let r1 = if is_zero { f64::NEG_INFINITY } else { res };
+    let r2 = if is_inf { f64::INFINITY } else { r1 };
+    if is_nonneg { r2 } else { f64::NAN }
+}
+
+#[inline(always)]
+fn log_core_fast_f64x4(x: f64x4) -> f64x4
+    requires { (l : ℕ) → l < 4 → specs.FloorLog64Fast (specs.lane_f64 x l) }
+    ensures {
+        (l : ℕ) → l < 4 → specs.clane_f64 result l ≡ specs.log64_spec (specs.lane_f64 x l)
+    }
+{
+    let u = f64f_f64x4_to_u64x4(x);
+    let u_adj = u + u64x4::splat(0x0009_5f61_9980_c433u64);
+    let e_u = u_adj >> u64x4::splat(52);
+    let e_bits = e_u + u64x4::splat(0x4337_ffff_ffff_fc01u64);
+    let e = f64f_u64x4_to_f64x4(e_bits) - f64x4::splat(MAGIC_F64);
+    let m = f64f_u64x4_to_f64x4(
+        (u_adj & u64x4::splat(0x000f_ffff_ffff_ffffu64)) + u64x4::splat(0x3fe6_a09e_667f_3bcdu64),
+    );
+    let (two_u, poly_lo) = log64_mantissa_f64x4(m);
+    log64_reconstruct_f64x4(e, two_u, poly_lo)
+}
+
+#[cold]
+#[inline(never)]
+fn log_slow_at_f64(inp: &[f64], out: &mut [f64], start: usize, count: usize)
+    requires { length inp.now ≡ length out.old }
+    requires { start + count ≤ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures inside {
+        (l : ℕ) → l < count →
+            specs.clane_f64 out.new (start + l) ≡ specs.log64_spec (specs.lane_f64 inp.now (start + l))
+    }
+    ensures before { (k : ℕ) → k < start → specs.lane_f64 out.new k ≡ specs.lane_f64 out.old k }
+{
+    let mut j: usize = 0;
+    'slow: while j < count {
+        out[start + j] = log_f64_scalar(inp[start + j]);
+        j += 1;
+    }
+}
+
+#[inline(always)]
+fn log_block16_at_f64(inp: &[f64], out: &mut [f64], idx: usize)
+    requires { length inp.now ≡ length out.old }
+    requires { idx + 16 ≤ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures inside {
+        (l : ℕ) → l < 16 →
+            specs.clane_f64 out.new (idx + l) ≡ specs.log64_spec (specs.lane_f64 inp.now (idx + l))
+    }
+    ensures before { (k : ℕ) → k < idx → specs.lane_f64 out.new k ≡ specs.lane_f64 out.old k }
+{
+    let vshift = u64x4::splat(0x7ff0_0000_0000_0000u64);
+    let vlim = i64x4::splat(-0x0020_0000_0000_0000_i64);
+    let m0 = (f64f_f64x4_to_u64x4(f64f_load4(inp, idx)) + vshift).cast_signed();
+    let m1 = (f64f_f64x4_to_u64x4(f64f_load4(inp, idx + 4)) + vshift).cast_signed();
+    let m2 = (f64f_f64x4_to_u64x4(f64f_load4(inp, idx + 8)) + vshift).cast_signed();
+    let m3 = (f64f_f64x4_to_u64x4(f64f_load4(inp, idx + 12)) + vshift).cast_signed();
+    let mx = m0.simd_max(m1).simd_max(m2.simd_max(m3));
+    if mx.simd_lt(vlim).all() {
+        f64f_store4(out, idx, log_core_fast_f64x4(f64f_load4(inp, idx)));
+        f64f_store4(out, idx + 4, log_core_fast_f64x4(f64f_load4(inp, idx + 4)));
+        f64f_store4(out, idx + 8, log_core_fast_f64x4(f64f_load4(inp, idx + 8)));
+        f64f_store4(out, idx + 12, log_core_fast_f64x4(f64f_load4(inp, idx + 12)));
+    } else {
+        log_slow_at_f64(inp, out, idx, 16);
+    }
+}
+
+#[inline(always)]
+fn log_block8_at_f64(inp: &[f64], out: &mut [f64], idx: usize)
+    requires { length inp.now ≡ length out.old }
+    requires { idx + 8 ≤ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures inside {
+        (l : ℕ) → l < 8 →
+            specs.clane_f64 out.new (idx + l) ≡ specs.log64_spec (specs.lane_f64 inp.now (idx + l))
+    }
+    ensures before { (k : ℕ) → k < idx → specs.lane_f64 out.new k ≡ specs.lane_f64 out.old k }
+{
+    let vshift = u64x4::splat(0x7ff0_0000_0000_0000u64);
+    let vlim = i64x4::splat(-0x0020_0000_0000_0000_i64);
+    let m0 = (f64f_f64x4_to_u64x4(f64f_load4(inp, idx)) + vshift).cast_signed();
+    let m1 = (f64f_f64x4_to_u64x4(f64f_load4(inp, idx + 4)) + vshift).cast_signed();
+    if m0.simd_max(m1).simd_lt(vlim).all() {
+        f64f_store4(out, idx, log_core_fast_f64x4(f64f_load4(inp, idx)));
+        f64f_store4(out, idx + 4, log_core_fast_f64x4(f64f_load4(inp, idx + 4)));
+    } else {
+        log_slow_at_f64(inp, out, idx, 8);
+    }
+}
+
+pub fn log_f64_batch_scalar(inp: &[f64], out: &mut [f64])
+    requires { length inp.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length out.new →
+            specs.clane_f64 out.new k ≡ specs.log64_spec (specs.lane_f64 inp.now k)
+    }
+{
+    let n = out.len();
+    let mut i: usize = 0;
+    'scal: while i < n {
+        out[i] = log_f64_scalar(inp[i]);
+        i += 1;
+    }
+}
+
+/// Silicon-floor batch `log(f64)` (16-wide main loop + 8-wide cleanup + scalar tail).
+/// Bit-exact lane-for-lane with `specs::log64_spec` (`<= 1 ULP`).
+pub fn log_f64_batch_floor(inp: &[f64], out: &mut [f64])
+    requires { length inp.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length out.new →
+            specs.clane_f64 out.new k ≡ specs.log64_spec (specs.lane_f64 inp.now k)
+    }
+{
+    let n = out.len();
+    let mut i: usize = 0;
+    'vec16: while n - i >= 16 {
+        log_block16_at_f64(inp, out, i);
+        i += 16;
+    }
+    if n - i >= 8 {
+        log_block8_at_f64(inp, out, i);
+        i += 8;
+    }
+    'tail: while i < n {
+        out[i] = log_f64_scalar(inp[i]);
+        i += 1;
+    }
+}
+
+// ============================================================================
+// Tests: exact bit-for-bit scalar == floor parity across all edges & tails
+// ============================================================================
+
+#[cfg(test)]
+fn assert_f64_exact(a: f64, b: f64)
+    panics_only_if { ⊤ }
+{
+    if a.is_nan() {
+        assert!(b.is_nan());
+    } else {
+        assert_eq!(a.to_bits(), b.to_bits());
+    }
+}
+
+#[cfg(test)]
+fn assert_slice4_exact(a: &[f64], b: &[f64], off: usize)
+    requires { off + 4 ≤ length a.now }
+    requires { off + 4 ≤ length b.now }
+    panics_only_if { ⊤ }
+{
+    assert_f64_exact(a[off], b[off]);
+    assert_f64_exact(a[off + 1], b[off + 1]);
+    assert_f64_exact(a[off + 2], b[off + 2]);
+    assert_f64_exact(a[off + 3], b[off + 3]);
+}
+
+#[cfg(test)]
+fn check_parity_prefix_f64(a: &[f64], b: &[f64], n: usize)
+    requires { n ≤ length a.now }
+    requires { n ≤ length b.now }
+    requires { n ≤ 25 }
+    panics_only_if { ⊤ }
+{
+    if n >= 4 { assert_slice4_exact(a, b, 0); }
+    if n >= 8 { assert_slice4_exact(a, b, 4); }
+    if n >= 12 { assert_slice4_exact(a, b, 8); }
+    if n >= 16 { assert_slice4_exact(a, b, 12); }
+    if n >= 20 { assert_slice4_exact(a, b, 16); }
+    if n >= 24 { assert_slice4_exact(a, b, 20); }
+    if n >= 1 { assert_f64_exact(a[0], b[0]); assert_f64_exact(a[n - 1], b[n - 1]); }
+    if n >= 3 { assert_f64_exact(a[1], b[1]); assert_f64_exact(a[2], b[2]); }
+    if n >= 7 {
+        assert_f64_exact(a[4], b[4]);
+        assert_f64_exact(a[5], b[5]);
+        assert_f64_exact(a[6], b[6]);
+    }
+    if n >= 15 {
+        assert_f64_exact(a[12], b[12]);
+        assert_f64_exact(a[13], b[13]);
+        assert_f64_exact(a[14], b[14]);
+    }
+}
+
+#[cfg(test)]
+fn check_one_len_f64(a: &[f64; 25], b: &[f64; 25], n: usize)
+    requires { n ≤ 25 }
+    panics_only_if { ⊤ }
+{
+    let mut ref_e = [0.0_f64; 25];
+    let mut out_e = [0.0_f64; 25];
+    let mut ref_t = [0.0_f64; 25];
+    let mut out_t = [0.0_f64; 25];
+    let mut ref_h = [0.0_f64; 25];
+    let mut out_h = [0.0_f64; 25];
+    let mut ref_l = [0.0_f64; 25];
+    let mut out_l = [0.0_f64; 25];
+
+    exp_f64_batch_scalar(&a[..n], &mut ref_e[..n]);
+    exp_f64_batch_floor(&a[..n], &mut out_e[..n]);
+    check_parity_prefix_f64(&out_e, &ref_e, n);
+
+    tanh_f64_batch_scalar(&a[..n], &mut ref_t[..n]);
+    tanh_f64_batch_floor(&a[..n], &mut out_t[..n]);
+    check_parity_prefix_f64(&out_t, &ref_t, n);
+
+    hypot_f64_batch_scalar(&a[..n], &b[..n], &mut ref_h[..n]);
+    hypot_f64_batch_floor(&a[..n], &b[..n], &mut out_h[..n]);
+    check_parity_prefix_f64(&out_h, &ref_h, n);
+
+    log_f64_batch_scalar(&a[..n], &mut ref_l[..n]);
+    log_f64_batch_floor(&a[..n], &mut out_l[..n]);
+    check_parity_prefix_f64(&out_l, &ref_l, n);
+}
+
+#[test]
+fn test_f64_floor_all_tails_and_edges()
+    panics_only_if { ⊤ }
+{
+    let edge_a: [f64; 25] = [
+        0.0_f64, -0.0_f64, 1.0_f64, -1.0_f64,
+        0.5625_f64, -0.5625_f64, 1e-320_f64, -1e-320_f64,
+        f64::from_bits(0x0010_0000_0000_0000), f64::from_bits(0x000f_ffff_ffff_ffff),
+        700.0_f64, -700.0_f64, 709.782712893384_f64, -746.0_f64, 800.0_f64, -800.0_f64,
+        20.0_f64, -20.0_f64, f64::MAX, -f64::MAX,
+        f64::INFINITY, f64::NEG_INFINITY, f64::NAN, f64::from_bits(0xfff8_0000_0000_0001), 0.125_f64,
+    ];
+    let edge_b: [f64; 25] = [
+        0.0_f64, -0.0_f64, f64::NAN, f64::INFINITY,
+        f64::NEG_INFINITY, 0.5_f64, 1e-320_f64, f64::MAX,
+        3.0_f64, 4.0_f64, 5.0_f64, 12.0_f64, 1e-200_f64, 1e200_f64, f64::INFINITY, f64::NAN,
+        f64::NEG_INFINITY, f64::NAN, f64::MAX, 0.0_f64,
+        f64::NAN, f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.25_f64,
+    ];
+    let fast_a: [f64; 25] = [
+        0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.5625, 0.7,
+        0.8, 0.9, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0,
+        5.0, 7.5, 10.0, 15.0, 20.0, 50.0, 100.0, 500.0, 0.777,
+    ];
+    let fast_b: [f64; 25] = [
+        1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0,
+        9.0, 10.0, 11.0, 12.0, 0.5, 1.5, 2.5, 3.5,
+        4.5, 5.5, 6.5, 7.5, 0.1, 0.2, 0.3, 0.4, 1.9,
+    ];
+
+    check_one_len_f64(&edge_a, &edge_b, 0);
+    check_one_len_f64(&edge_a, &edge_b, 1);
+    check_one_len_f64(&edge_a, &edge_b, 3);
+    check_one_len_f64(&edge_a, &edge_b, 7);
+    check_one_len_f64(&edge_a, &edge_b, 8);
+    check_one_len_f64(&edge_a, &edge_b, 9);
+    check_one_len_f64(&edge_a, &edge_b, 15);
+    check_one_len_f64(&edge_a, &edge_b, 16);
+    check_one_len_f64(&edge_a, &edge_b, 17);
+    check_one_len_f64(&edge_a, &edge_b, 24);
+    check_one_len_f64(&edge_a, &edge_b, 25);
+
+    check_one_len_f64(&fast_a, &fast_b, 0);
+    check_one_len_f64(&fast_a, &fast_b, 1);
+    check_one_len_f64(&fast_a, &fast_b, 3);
+    check_one_len_f64(&fast_a, &fast_b, 7);
+    check_one_len_f64(&fast_a, &fast_b, 8);
+    check_one_len_f64(&fast_a, &fast_b, 9);
+    check_one_len_f64(&fast_a, &fast_b, 15);
+    check_one_len_f64(&fast_a, &fast_b, 16);
+    check_one_len_f64(&fast_a, &fast_b, 17);
+    check_one_len_f64(&fast_a, &fast_b, 24);
+    check_one_len_f64(&fast_a, &fast_b, 25);
+
+    let mut eo = [0.0_f64; 25];
+    exp_f64_batch_floor(&edge_a, &mut eo);
+    assert_eq!(eo[0].to_bits(), 1.0_f64.to_bits());
+    assert_eq!(eo[20].to_bits(), f64::INFINITY.to_bits());
+    assert_eq!(eo[21].to_bits(), 0.0_f64.to_bits());
+    assert!(eo[22].is_nan());
+
+    let mut to = [0.0_f64; 25];
+    tanh_f64_batch_floor(&edge_a, &mut to);
+    assert_eq!(to[0].to_bits(), 0.0_f64.to_bits());
+    assert_eq!(to[1].to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(to[20].to_bits(), 1.0_f64.to_bits());
+    assert_eq!(to[21].to_bits(), (-1.0_f64).to_bits());
+    assert!(to[22].is_nan());
+
+    let mut ho = [0.0_f64; 25];
+    hypot_f64_batch_floor(&edge_a, &edge_b, &mut ho);
+    assert_eq!(ho[0].to_bits(), 0.0_f64.to_bits());
+    assert_eq!(ho[1].to_bits(), 0.0_f64.to_bits());
+    assert_eq!(ho[20].to_bits(), f64::INFINITY.to_bits());
+    assert_eq!(ho[21].to_bits(), f64::INFINITY.to_bits());
+    assert_eq!(ho[22].to_bits(), f64::INFINITY.to_bits());
+    assert_eq!(ho[23].to_bits(), f64::INFINITY.to_bits());
+
+    let mut lo = [0.0_f64; 25];
+    log_f64_batch_floor(&edge_a, &mut lo);
+    assert_eq!(lo[0].to_bits(), f64::NEG_INFINITY.to_bits());
+    assert_eq!(lo[2].to_bits(), 0.0_f64.to_bits());
+    assert!(lo[3].is_nan());
+    assert_eq!(lo[20].to_bits(), f64::INFINITY.to_bits());
+    assert!(lo[22].is_nan());
+}

@@ -17,6 +17,7 @@ bazel test --disk_cache="$CACHE" --nocache_test_results \
   //complex_simd:all \
   //scan_reduce_prng:all \
   //floor_simd_math:all \
+  //floor_simd_math_f64:all \
   //floor_complex:all \
   //floor_scan_rng:all
 
@@ -27,7 +28,7 @@ cp -f "$KRO/bazel-bin/libkokkos_rattle.so" "$KRO/build/libkokkos_rattle.so"
 echo "=== [2/7] 0-axiom & dup_scan audit ==="
 if rg -n '^\s*axiom\b|\bunproved\b|proved\s*=\s*False' \
     "$KRO/simd_exp_tanh" "$KRO/simd_hypot_log" "$KRO/complex_simd" "$KRO/scan_reduce_prng" \
-    "$KRO/floor_simd_math" "$KRO/floor_complex" "$KRO/floor_scan_rng" \
+    "$KRO/floor_simd_math" "$KRO/floor_simd_math_f64" "$KRO/floor_complex" "$KRO/floor_scan_rng" \
     "$KRO/src" "$KRO/proofs" "$KRO/BUILD.bazel"; then
   echo "ERROR: Found axiom/unproved/proved=False!" >&2
   exit 1
@@ -43,7 +44,7 @@ echo "=== [3/7] objdump -d audit on libkokkos_rattle.so ==="
 FMA_CNT="$(objdump -d "$KRO/build/libkokkos_rattle.so" | grep -c 'vfmadd\|vfmsub\|vfnmadd' || true)"
 YMM_CNT="$(objdump -d "$KRO/build/libkokkos_rattle.so" | grep -c '%ymm' || true)"
 SYM_CNT="$(nm -D --defined-only "$KRO/build/libkokkos_rattle.so" | grep -c ' T kokkos_rattle_' || true)"
-if [ "$FMA_CNT" -lt 500 ] || [ "$YMM_CNT" -lt 2000 ] || [ "$SYM_CNT" -lt 41 ]; then
+if [ "$FMA_CNT" -lt 1000 ] || [ "$YMM_CNT" -lt 4000 ] || [ "$SYM_CNT" -lt 45 ]; then
   echo "ERROR: Unexpectedly low SIMD/FMA/symbol count (fma=$FMA_CNT, ymm=$YMM_CNT, syms=$SYM_CNT)" >&2
   exit 1
 fi
