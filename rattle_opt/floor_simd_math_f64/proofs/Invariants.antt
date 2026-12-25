@@ -1,0 +1,142 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.kokkos_floor_simd_math_f64.crate.given use
+    exp_f64_batch_floor-given, exp_f64_batch_scalar-given, exp_slow_at_f64-given,
+    hypot_f64_batch_floor-given, hypot_f64_batch_scalar-given, hypot_slow_at_f64-given,
+    log_f64_batch_floor-given, log_f64_batch_scalar-given, log_slow_at_f64-given,
+    tanh_f64_batch_floor-given, tanh_f64_batch_scalar-given
+from Rattle.kokkos_floor_simd_math_f64.specs use
+    clane_f64, exp64_spec, hypot64_spec, lane_f64, log64_spec, tanh64_spec
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub exp_slow_at_f64 {𝓁} : exp_slow_at_f64-given {𝓁, _}
+exp_slow_at_f64 = record {
+  slow = λ now.
+      (now.j ≤ now.args.count)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.args.start → lane_f64 now.out.old k ≡ lane_f64 now.args.out.old k)
+      × ((l : ℕ) → l < now.j →
+          clane_f64 now.out.old (now.args.start + l) ≡ exp64_spec (lane_f64 now.inp.now (now.args.start + l)));
+  slow-measure = λ now. now.args.count - now.j;
+}
+
+abbrev pub exp_f64_batch_scalar {𝓁} : exp_f64_batch_scalar-given {𝓁, _}
+exp_f64_batch_scalar = record {
+  scal = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i → clane_f64 now.out.old k ≡ exp64_spec (lane_f64 now.inp.now k));
+  scal-measure = λ now. now.n - now.i;
+}
+
+abbrev pub exp_f64_batch_floor {𝓁} : exp_f64_batch_floor-given {𝓁, _}
+exp_f64_batch_floor = record {
+  vec16 = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i → clane_f64 now.out.old k ≡ exp64_spec (lane_f64 now.inp.now k));
+  vec16-measure = λ now. now.n - now.i;
+  tail = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i → clane_f64 now.out.old k ≡ exp64_spec (lane_f64 now.inp.now k));
+  tail-measure = λ now. now.n - now.i;
+}
+
+abbrev pub tanh_f64_batch_scalar {𝓁} : tanh_f64_batch_scalar-given {𝓁, _}
+tanh_f64_batch_scalar = record {
+  scal = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i → clane_f64 now.out.old k ≡ tanh64_spec (lane_f64 now.inp.now k));
+  scal-measure = λ now. now.n - now.i;
+}
+
+abbrev pub tanh_f64_batch_floor {𝓁} : tanh_f64_batch_floor-given {𝓁, _}
+tanh_f64_batch_floor = record {
+  vec16 = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i → clane_f64 now.out.old k ≡ tanh64_spec (lane_f64 now.inp.now k));
+  vec16-measure = λ now. now.n - now.i;
+  tail = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i → clane_f64 now.out.old k ≡ tanh64_spec (lane_f64 now.inp.now k));
+  tail-measure = λ now. now.n - now.i;
+}
+
+abbrev pub hypot_slow_at_f64 {𝓁} : hypot_slow_at_f64-given {𝓁, _}
+hypot_slow_at_f64 = record {
+  slow = λ now.
+      (now.j ≤ now.args.count)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.args.start → lane_f64 now.out.old k ≡ lane_f64 now.args.out.old k)
+      × ((l : ℕ) → l < now.j →
+          clane_f64 now.out.old (now.args.start + l)
+          ≡ hypot64_spec (lane_f64 now.x.now (now.args.start + l)) (lane_f64 now.y.now (now.args.start + l)));
+  slow-measure = λ now. now.args.count - now.j;
+}
+
+abbrev pub hypot_f64_batch_scalar {𝓁} : hypot_f64_batch_scalar-given {𝓁, _}
+hypot_f64_batch_scalar = record {
+  scal = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i →
+          clane_f64 now.out.old k ≡ hypot64_spec (lane_f64 now.x.now k) (lane_f64 now.y.now k));
+  scal-measure = λ now. now.n - now.i;
+}
+
+abbrev pub hypot_f64_batch_floor {𝓁} : hypot_f64_batch_floor-given {𝓁, _}
+hypot_f64_batch_floor = record {
+  vec16 = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i →
+          clane_f64 now.out.old k ≡ hypot64_spec (lane_f64 now.x.now k) (lane_f64 now.y.now k));
+  vec16-measure = λ now. now.n - now.i;
+  tail = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i →
+          clane_f64 now.out.old k ≡ hypot64_spec (lane_f64 now.x.now k) (lane_f64 now.y.now k));
+  tail-measure = λ now. now.n - now.i;
+}
+
+abbrev pub log_slow_at_f64 {𝓁} : log_slow_at_f64-given {𝓁, _}
+log_slow_at_f64 = record {
+  slow = λ now.
+      (now.j ≤ now.args.count)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.args.start → lane_f64 now.out.old k ≡ lane_f64 now.args.out.old k)
+      × ((l : ℕ) → l < now.j →
+          clane_f64 now.out.old (now.args.start + l) ≡ log64_spec (lane_f64 now.inp.now (now.args.start + l)));
+  slow-measure = λ now. now.args.count - now.j;
+}
+
+abbrev pub log_f64_batch_scalar {𝓁} : log_f64_batch_scalar-given {𝓁, _}
+log_f64_batch_scalar = record {
+  scal = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i → clane_f64 now.out.old k ≡ log64_spec (lane_f64 now.inp.now k));
+  scal-measure = λ now. now.n - now.i;
+}
+
+abbrev pub log_f64_batch_floor {𝓁} : log_f64_batch_floor-given {𝓁, _}
+log_f64_batch_floor = record {
+  vec16 = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i → clane_f64 now.out.old k ≡ log64_spec (lane_f64 now.inp.now k));
+  vec16-measure = λ now. now.n - now.i;
+  tail = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i → clane_f64 now.out.old k ≡ log64_spec (lane_f64 now.inp.now k));
+  tail-measure = λ now. now.n - now.i;
+}

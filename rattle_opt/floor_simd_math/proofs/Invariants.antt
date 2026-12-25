@@ -4,9 +4,10 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.kokkos_floor_simd_math.crate.given use
     exp_f32_batch_floor-given, exp_slow_at-given, hypot_f32_batch_floor-given, hypot_slow_at-given,
-    log_f32_batch_floor-given, log_slow_at-given, tanh_f32_batch_floor-given
+    log_f32_batch_floor-given, log_slow_at-given, tanh_f32_batch_floor-given,
+    tanh_f32_floor_batch_scalar-given
 from Rattle.kokkos_floor_simd_math.specs use
-    clane_f32, exp_spec, hypot_spec, lane_f32, log_spec, tanh_spec
+    clane_f32, exp_spec, hypot_spec, lane_f32, log_spec, tanh_floor_spec
 from native.List use length
 from std.Path use ◌≡◌
 
@@ -35,17 +36,26 @@ exp_f32_batch_floor = record {
   tail-measure = λ now. now.n - now.i;
 }
 
+abbrev pub tanh_f32_floor_batch_scalar {𝓁} : tanh_f32_floor_batch_scalar-given {𝓁, _}
+tanh_f32_floor_batch_scalar = record {
+  scal = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i → clane_f32 now.out.old k ≡ tanh_floor_spec (lane_f32 now.inp.now k));
+  scal-measure = λ now. now.n - now.i;
+}
+
 abbrev pub tanh_f32_batch_floor {𝓁} : tanh_f32_batch_floor-given {𝓁, _}
 tanh_f32_batch_floor = record {
   vec32 = λ now.
       (now.i ≤ now.n)
       × (length now.out.old ≡ length now.args.out.old)
-      × ((k : ℕ) → k < now.i → clane_f32 now.out.old k ≡ tanh_spec (lane_f32 now.inp.now k));
+      × ((k : ℕ) → k < now.i → clane_f32 now.out.old k ≡ tanh_floor_spec (lane_f32 now.inp.now k));
   vec32-measure = λ now. now.n - now.i;
   tail = λ now.
       (now.i ≤ now.n)
       × (length now.out.old ≡ length now.args.out.old)
-      × ((k : ℕ) → k < now.i → clane_f32 now.out.old k ≡ tanh_spec (lane_f32 now.inp.now k));
+      × ((k : ℕ) → k < now.i → clane_f32 now.out.old k ≡ tanh_floor_spec (lane_f32 now.inp.now k));
   tail-measure = λ now. now.n - now.i;
 }
 
