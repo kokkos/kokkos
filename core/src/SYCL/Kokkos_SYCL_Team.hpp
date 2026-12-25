@@ -1060,12 +1060,12 @@ inline size_t sycl_get_scratch_index(sycl::nd_item<2> item,
                          (item.get_local_range(0) * item.get_local_range(1)));
     threadid = item.get_group_linear_id() % wraparound_len;
     while (true) {
-      int expected = 0;
-      sycl::atomic_ref<int32_t, sycl::memory_order::relaxed,
-                       sycl::memory_scope::device,
-                       sycl::access::address_space::global_space>
-          ref(scratch_locks[threadid]);
-      if (ref.compare_exchange_strong(expected, /*desired*/ 1)) break;
+      int32_t expected = 0;
+      if (desul::atomic_compare_exchange_strong(
+              &scratch_locks[threadid], expected, /*desired*/ int32_t(1),
+              desul::MemoryOrderRelaxed(), desul::MemoryOrderRelaxed(),
+              desul::MemoryScopeDevice()))
+        break;
       threadid = (threadid + 1) % wraparound_len;
     }
   }
@@ -1075,13 +1075,14 @@ inline size_t sycl_get_scratch_index(sycl::nd_item<2> item,
 inline void sycl_release_scratch_index(sycl::nd_item<2> item,
                                        int32_t* scratch_locks,
                                        size_t threadid) {
+  // release: publish this block's scratch writes before freeing the lock
+  desul::atomic_thread_fence(desul::MemoryOrderRelease{},
+                             desul::MemoryScopeDevice());
   sycl::group_barrier(item.get_group());
   if (item.get_local_linear_id() == 0) {
-    sycl::atomic_ref<int32_t, sycl::memory_order::relaxed,
-                     sycl::memory_scope::device,
-                     sycl::access::address_space::global_space>
-        ref(scratch_locks[threadid]);
-    ref = 0;
+    desul::atomic_store(&scratch_locks[threadid], int32_t(0),
+                        desul::MemoryOrderRelaxed(),
+                        desul::MemoryScopeDevice());
   }
 }
 
