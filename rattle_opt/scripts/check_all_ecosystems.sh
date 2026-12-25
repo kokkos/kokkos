@@ -80,6 +80,18 @@ taskset -c 0 ./zig-out/bin/c_abi_smoke_static
 
 taskset -c 0 ./zig-out/bin/ecosystem-bench
 
+echo ">>> ARM64 NEON QEMU 10-ecosystem parity + wasm32-wasi 10-ecosystem compile check <<<"
+zig build -Dtarget=aarch64-linux-musl -Doptimize=ReleaseFast
+qemu-aarch64-static ./zig-out/bin/ecosystem-bench
+for f in kokkos_kernels arborx cabana parthenon mfem dealii md_lj; do
+  zig test --test-no-exec -target wasm32-wasi -OReleaseFast "src/ecosystem/${f}.zig"
+done
+zig test --test-no-exec -target wasm32-wasi -OReleaseFast --dep '../simd/math.zig=simd_math' -Mroot=src/ecosystem/trilinos.zig -Msimd_math=src/simd/math.zig
+zig test --test-no-exec -target wasm32-wasi -OReleaseFast --dep '../simd/math.zig=simd_math' -Mroot=src/ecosystem/ekat.zig -Msimd_math=src/simd/math.zig
+zig test --test-no-exec -target wasm32-wasi -OReleaseFast --dep '../algorithms/random.zig=rnd' -Mroot=src/ecosystem/dsmc.zig -Mrnd=src/algorithms/random.zig
+zig build -Doptimize=ReleaseFast -Dcpu=native
+rm -f zig-out/lib/libzokkos.dylib
+
 echo ""
 echo "============================================================================"
 echo " [5/5] Live 3-Way C++ <-> libzokkos.so <-> lib<slug>_rattle.so Parity"
