@@ -11,8 +11,8 @@ from Rattle.core.specs.Numbers.Int use signed, unsigned, wrapped
 from Rattle.core.specs.Numbers.Simd use all, bools, both
 from Rattle.dsp_core.specs.Lanes use clane_f32, lane_f32, lane_z
 from Rattle.dsp_core.specs.Lemmas.Canon use
-    canon, canon-idem, canon-neg, div-canon-l, div-canon-r, fma-canon-a, fma-canon-b, fma-canon-c,
-    mul-canon-l, mul-canon-r, sub-canon-l, sub-canon-r
+    canon, canon-idem, canon-neg, canon_cond, div-canon-l, div-canon-r, fma-canon-a, fma-canon-b,
+    fma-canon-c, mul-canon-l, mul-canon-r, sub-canon-l, sub-canon-r
 from Rattle.dsp_core.specs.Lemmas.SimdLanes use
     get_or-map-lt, get_or_replicate, simd_abs, simd_f32_op, simd_fma, simd_lt, simd_mask_bin,
     simd_mul, simd_mul_cc, simd_select, simd_sub_cr, simd_z_op, splat_lane_eq
@@ -45,7 +45,7 @@ from Rattle.kokkos_floor_simd_math.specs use
     FloorExpFast, FloorHypotFast, FloorLogFast, cw_reduce_fma32, exp_c0_32, exp_c1_32, exp_c2_32,
     exp_c3_32, exp_c4_32, exp_c5_32, exp_estrin5_fma32, exp_hi32, exp_lo32, exp_reduce_q,
     exp_reduce_r, exp_spec, expm1_estrin5_fma32, f32_min_normal, f32_neg_half, f32_neg_inf, f32_one,
-    f32_pos_inf, f32_pow24, f32_qnan, f32_to_i32_bits, f32_zero, hypot_core_fma32, hypot_spec,
+    f32_pos_inf, f32_pow24, f32_qnan, f32_to_i32_bits, hypot_core_fma32, hypot_spec,
     inf32, inv_ln2_32, log_c0, log_c1, log_c2, log_c3, log_c4, log_c5, log_c6, log_c7,
     log_estrin_poly32, log_ln2_hi, log_ln2_lo, log_spec, magic_f32, magic_i32, neg_ln2_hi32,
     neg_ln2_lo32, one32, pow2i_spec, scale_pow2_split_spec, tanh_floor_spec, tanh_p0_32,
@@ -116,11 +116,6 @@ floor_get_or_def_irrel :
 floor_get_or_def_irrel [] _ _ _ lt = absurd (omega only lt)
 floor_get_or_def_irrel (_ ∷ _) zero _ _ _ = refl
 floor_get_or_def_irrel (_ ∷ xs) (suc i) d1 d2 lt = floor_get_or_def_irrel xs i d1 d2 (omega only lt)
-
-floor_canon_cond :
-    (b : Bool) (x y : Float) → canonicalize (cond b x y) ≡ cond b (canonicalize x) (canonicalize y)
-floor_canon_cond true _ _ = refl
-floor_canon_cond false _ _ = refl
 
 floor_canon_not_nan : (r v : Float) → canonicalize r ≡ v → is_nan v ≡ false → r ≡ v
 floor_canon_not_nan (nan _ _ _) v eq nn = absurd (cc only (rw (← eq) at nn))
@@ -757,7 +752,7 @@ tanh_core_branchless_f32x8-returns known l lt =
           let hsmall_eq : clane_f32 known.tanh_small_poly_f32x8-small.result l ≡ tanh_small_poly32 (with_sign false x) =
             hsmall_c ∙ ap tanh_small_poly32 hax in
           let hmag_eq : clane_f32 known.select-mag.result l ≡ cond (RattleIeee.Compare.lt (with_sign false x) tanh_thresh32) (tanh_small_poly32 (with_sign false x)) (sub binary32 one32 (div binary32 two32 (mul_add binary32 (expm1_estrin5_fma32 r_s exp_c0_32 exp_c1_32 exp_c2_32 exp_c3_32 exp_c4_32 exp_c5_32) (pow2i_spec (exp_reduce_q (lane_f32 known.add-x2.result l))) (add binary32 (pow2i_spec (exp_reduce_q (lane_f32 known.add-x2.result l))) one32)))) =
-            ap canonicalize hmag_sel ∙ floor_canon_cond (get_or (bools known.simd_lt.result) l false) (lane_f32 known.tanh_small_poly_f32x8-small.result l) (lane_f32 known.sub-big.result l) ∙ grind_qf only (hlt_m, hax, hthr, hsmall_eq, hbig_eq) in
+            ap canonicalize hmag_sel ∙ canon_cond (get_or (bools known.simd_lt.result) l false) (lane_f32 known.tanh_small_poly_f32x8-small.result l) (lane_f32 known.sub-big.result l) ∙ grind_qf only (hlt_m, hax, hthr, hsmall_eq, hbig_eq) in
           grind_qf only (hres_canon, hcn, hmag_eq, hx2_eq, hnn)
     ] refl
 
@@ -765,29 +760,29 @@ pub tanh_block32_at-returns-clause-inside {𝓁} : tanh_block32_at-returns-claus
 tanh_block32_at-returns-clause-inside known l lt =
     ap (λ xs. clane_f32 xs (known.args.idx + l)) known.end-out
     ∙ floor_block4_lanes (λ k. tanh_floor_spec (lane_f32 known.args.inp.now k))
-        known.args.out.old known.borrow-floor_store8.new known.borrow-floor_store8-2.new
-        known.borrow-floor_store8-3.new known.borrow-floor_store8-4.new
+        known.args.out.old known.borrow-store_f32x8.new known.borrow-store_f32x8-2.new
+        known.borrow-store_f32x8-3.new known.borrow-store_f32x8-4.new
         known.tanh_core_branchless_f32x8.result known.tanh_core_branchless_f32x8-2.result
         known.tanh_core_branchless_f32x8-3.result known.tanh_core_branchless_f32x8-4.result
         known.args.idx
-        (λ j hj. known.tanh_core_branchless_f32x8.ensures.value j hj ∙ ap tanh_floor_spec (known.floor_load8.ensures.value j hj))
-        (λ j hj. known.tanh_core_branchless_f32x8-2.ensures.value j hj ∙ ap tanh_floor_spec (known.floor_load8-2.ensures.value j hj))
-        (λ j hj. known.tanh_core_branchless_f32x8-3.ensures.value j hj ∙ ap tanh_floor_spec (known.floor_load8-3.ensures.value j hj))
-        (λ j hj. known.tanh_core_branchless_f32x8-4.ensures.value j hj ∙ ap tanh_floor_spec (known.floor_load8-4.ensures.value j hj))
-        known.floor_store8.ensures.inside known.floor_store8-2.ensures.inside known.floor_store8-2.ensures.before
-        known.floor_store8-3.ensures.inside known.floor_store8-3.ensures.before
-        known.floor_store8-4.ensures.inside known.floor_store8-4.ensures.before l lt
+        (λ j hj. known.tanh_core_branchless_f32x8.ensures.value j hj ∙ ap tanh_floor_spec (known.load_f32x8.ensures.value j hj))
+        (λ j hj. known.tanh_core_branchless_f32x8-2.ensures.value j hj ∙ ap tanh_floor_spec (known.load_f32x8-2.ensures.value j hj))
+        (λ j hj. known.tanh_core_branchless_f32x8-3.ensures.value j hj ∙ ap tanh_floor_spec (known.load_f32x8-3.ensures.value j hj))
+        (λ j hj. known.tanh_core_branchless_f32x8-4.ensures.value j hj ∙ ap tanh_floor_spec (known.load_f32x8-4.ensures.value j hj))
+        known.store_f32x8.ensures.inside known.store_f32x8-2.ensures.inside known.store_f32x8-2.ensures.before
+        known.store_f32x8-3.ensures.inside known.store_f32x8-3.ensures.before
+        known.store_f32x8-4.ensures.inside known.store_f32x8-4.ensures.before l lt
 
 pub tanh_block16_at-returns-clause-inside {𝓁} : tanh_block16_at-returns-clause-inside-goal {𝓁}
 tanh_block16_at-returns-clause-inside known l lt =
     ap (λ xs. clane_f32 xs (known.args.idx + l)) known.end-out
     ∙ floor_block2_lanes (λ k. tanh_floor_spec (lane_f32 known.args.inp.now k))
-        known.args.out.old known.borrow-floor_store8.new known.borrow-floor_store8-2.new
+        known.args.out.old known.borrow-store_f32x8.new known.borrow-store_f32x8-2.new
         known.tanh_core_branchless_f32x8.result known.tanh_core_branchless_f32x8-2.result
         known.args.idx
-        (λ j hj. known.tanh_core_branchless_f32x8.ensures.value j hj ∙ ap tanh_floor_spec (known.floor_load8.ensures.value j hj))
-        (λ j hj. known.tanh_core_branchless_f32x8-2.ensures.value j hj ∙ ap tanh_floor_spec (known.floor_load8-2.ensures.value j hj))
-        known.floor_store8.ensures.inside known.floor_store8-2.ensures.inside known.floor_store8-2.ensures.before l lt
+        (λ j hj. known.tanh_core_branchless_f32x8.ensures.value j hj ∙ ap tanh_floor_spec (known.load_f32x8.ensures.value j hj))
+        (λ j hj. known.tanh_core_branchless_f32x8-2.ensures.value j hj ∙ ap tanh_floor_spec (known.load_f32x8-2.ensures.value j hj))
+        known.store_f32x8.ensures.inside known.store_f32x8-2.ensures.inside known.store_f32x8-2.ensures.before l lt
 
 pub tanh_f32_batch_floor-vec32-preserved {𝓁} : tanh_f32_batch_floor-vec32-preserved-goal {𝓁}
 tanh_f32_batch_floor-vec32-preserved known =
@@ -932,59 +927,59 @@ hypot_block16_at-returns-clause-inside known l lt =
                   omega only (ap length known.simd_lt-s1.ensures.value, length-zip_with _ known.abs-ax1.result known.abs-ay1.result, known.abs-ax1.range-length, known.abs-ay1.range-length, hj) in
                 let hmx0 = simd_select known.simd_lt-s0.result known.abs-ay0.result known.abs-ax0.result known.select-mx0.result j known.select-mx0.ensures.value hs0_len omega omega in
                 let hmx1 = simd_select known.simd_lt-s1.result known.abs-ay1.result known.abs-ax1.result known.select-mx1.result j known.select-mx1.ensures.value hs1_len omega omega in
-                let hax0 = simd_abs known.floor_load8.result known.abs-ax0.result j known.abs-ax0.ensures.value omega in
-                let hay0 = simd_abs known.floor_load8-2.result known.abs-ay0.result j known.abs-ay0.ensures.value omega in
-                let hax1 = simd_abs known.floor_load8-3.result known.abs-ax1.result j known.abs-ax1.ensures.value omega in
-                let hay1 = simd_abs known.floor_load8-4.result known.abs-ay1.result j known.abs-ay1.ensures.value omega in
+                let hax0 = simd_abs known.load_f32x8.result known.abs-ax0.result j known.abs-ax0.ensures.value omega in
+                let hay0 = simd_abs known.load_f32x8-2.result known.abs-ay0.result j known.abs-ay0.ensures.value omega in
+                let hax1 = simd_abs known.load_f32x8-3.result known.abs-ax1.result j known.abs-ax1.ensures.value omega in
+                let hay1 = simd_abs known.load_f32x8-4.result known.abs-ay1.result j known.abs-ay1.ensures.value omega in
                 let hsgn0 : is_sign_negative (lane_f32 known.select-mx0.result j) ≡ false =
-                  ap is_sign_negative hmx0 ∙ floor_sign_select_nonneg (get_or (bools known.simd_lt-s0.result) j false) (lane_f32 known.abs-ay0.result j) (lane_f32 known.abs-ax0.result j) (ap is_sign_negative hay0 ∙ floor_sign_with_sign_false (lane_f32 known.floor_load8-2.result j)) (ap is_sign_negative hax0 ∙ floor_sign_with_sign_false (lane_f32 known.floor_load8.result j)) in
+                  ap is_sign_negative hmx0 ∙ floor_sign_select_nonneg (get_or (bools known.simd_lt-s0.result) j false) (lane_f32 known.abs-ay0.result j) (lane_f32 known.abs-ax0.result j) (ap is_sign_negative hay0 ∙ floor_sign_with_sign_false (lane_f32 known.load_f32x8-2.result j)) (ap is_sign_negative hax0 ∙ floor_sign_with_sign_false (lane_f32 known.load_f32x8.result j)) in
                 let hsgn1 : is_sign_negative (lane_f32 known.select-mx1.result j) ≡ false =
-                  ap is_sign_negative hmx1 ∙ floor_sign_select_nonneg (get_or (bools known.simd_lt-s1.result) j false) (lane_f32 known.abs-ay1.result j) (lane_f32 known.abs-ax1.result j) (ap is_sign_negative hay1 ∙ floor_sign_with_sign_false (lane_f32 known.floor_load8-4.result j)) (ap is_sign_negative hax1 ∙ floor_sign_with_sign_false (lane_f32 known.floor_load8-3.result j)) in
+                  ap is_sign_negative hmx1 ∙ floor_sign_select_nonneg (get_or (bools known.simd_lt-s1.result) j false) (lane_f32 known.abs-ay1.result j) (lane_f32 known.abs-ax1.result j) (ap is_sign_negative hay1 ∙ floor_sign_with_sign_false (lane_f32 known.load_f32x8-4.result j)) (ap is_sign_negative hax1 ∙ floor_sign_with_sign_false (lane_f32 known.load_f32x8-3.result j)) in
                 floor_hypot_lane_fast known.cast_signed-u0.result known.cast_signed-u1.result known.simd_min.result known.simd_max.result
                   known.select-mx0.result known.select-mx1.result j hj hfit0 hfit1 hsgn0 hsgn1 hu0 hu1
                   (grind_qf only (hall_j, hband, hgt_b, hmin, h0))
                   (grind_qf only (hall_j, hband, hlt_b, hmax, hinf)) in
             let hr0_spec : (j : ℕ) → j < 8 → clane_f32 w.hypot_core_fma_f32x8-r0.result j ≡ hypot_spec (lane_f32 known.args.x.now (known.args.idx + j)) (lane_f32 known.args.y.now (known.args.idx + j)) =
               λ j hj.
-                let hax = simd_abs known.floor_load8.result known.abs-ax0.result j known.abs-ax0.ensures.value omega in
-                let hay = simd_abs known.floor_load8-2.result known.abs-ay0.result j known.abs-ay0.ensures.value omega in
+                let hax = simd_abs known.load_f32x8.result known.abs-ax0.result j known.abs-ax0.ensures.value omega in
+                let hay = simd_abs known.load_f32x8-2.result known.abs-ay0.result j known.abs-ay0.ensures.value omega in
                 let hs = simd_lt known.abs-ax0.result known.abs-ay0.result known.simd_lt-s0.result j known.simd_lt-s0.ensures.value omega omega in
                 let hsl : j < length (bools known.simd_lt-s0.result) =
                   omega only (ap length known.simd_lt-s0.ensures.value, length-zip_with _ known.abs-ax0.result known.abs-ay0.result, known.abs-ax0.range-length, known.abs-ay0.range-length, hj) in
                 let hmx = simd_select known.simd_lt-s0.result known.abs-ay0.result known.abs-ax0.result known.select-mx0.result j known.select-mx0.ensures.value hsl omega omega in
                 let hmn = simd_select known.simd_lt-s0.result known.abs-ax0.result known.abs-ay0.result known.select-mn0.result j known.select-mn0.ensures.value hsl omega omega in
-                let hx_fit : T (fits binary32 (lane_f32 known.floor_load8.result j)) =
-                  subst (λ v. T (fits binary32 v)) (floor_get_or_def_irrel known.floor_load8.result j _ canonical_nan omega) (known.floor_load8.range-lanes j hj).0 in
-                let hy_fit : T (fits binary32 (lane_f32 known.floor_load8-2.result j)) =
-                  subst (λ v. T (fits binary32 v)) (floor_get_or_def_irrel known.floor_load8-2.result j _ canonical_nan omega) (known.floor_load8-2.range-lanes j hj).0 in
+                let hx_fit : T (fits binary32 (lane_f32 known.load_f32x8.result j)) =
+                  subst (λ v. T (fits binary32 v)) (floor_get_or_def_irrel known.load_f32x8.result j _ canonical_nan omega) (known.load_f32x8.range-lanes j hj).0 in
+                let hy_fit : T (fits binary32 (lane_f32 known.load_f32x8-2.result j)) =
+                  subst (λ v. T (fits binary32 v)) (floor_get_or_def_irrel known.load_f32x8-2.result j _ canonical_nan omega) (known.load_f32x8-2.range-lanes j hj).0 in
                 let hf = subst FloorHypotFast (grind_qf only (hmx, hs, hax, hay)) (lane_ok j hj).0 in
                 w.hypot_core_fma_f32x8-r0.ensures.value j hj
                 ∙ grind_qf only (hmn, hmx, hs, hax, hay)
-                ∙ floor_hypot_fast_sound (lane_f32 known.floor_load8.result j) (lane_f32 known.floor_load8-2.result j) hx_fit hy_fit hf
-                ∙ grind_qf only (known.floor_load8.ensures.value j hj, known.floor_load8-2.ensures.value j hj) in
+                ∙ floor_hypot_fast_sound (lane_f32 known.load_f32x8.result j) (lane_f32 known.load_f32x8-2.result j) hx_fit hy_fit hf
+                ∙ grind_qf only (known.load_f32x8.ensures.value j hj, known.load_f32x8-2.ensures.value j hj) in
             let hr1_spec : (j : ℕ) → j < 8 → clane_f32 w.hypot_core_fma_f32x8-r1.result j ≡ hypot_spec (lane_f32 known.args.x.now (known.args.idx + 8 + j)) (lane_f32 known.args.y.now (known.args.idx + 8 + j)) =
               λ j hj.
-                let hax = simd_abs known.floor_load8-3.result known.abs-ax1.result j known.abs-ax1.ensures.value omega in
-                let hay = simd_abs known.floor_load8-4.result known.abs-ay1.result j known.abs-ay1.ensures.value omega in
+                let hax = simd_abs known.load_f32x8-3.result known.abs-ax1.result j known.abs-ax1.ensures.value omega in
+                let hay = simd_abs known.load_f32x8-4.result known.abs-ay1.result j known.abs-ay1.ensures.value omega in
                 let hs = simd_lt known.abs-ax1.result known.abs-ay1.result known.simd_lt-s1.result j known.simd_lt-s1.ensures.value omega omega in
                 let hsl : j < length (bools known.simd_lt-s1.result) =
                   omega only (ap length known.simd_lt-s1.ensures.value, length-zip_with _ known.abs-ax1.result known.abs-ay1.result, known.abs-ax1.range-length, known.abs-ay1.range-length, hj) in
                 let hmx = simd_select known.simd_lt-s1.result known.abs-ay1.result known.abs-ax1.result known.select-mx1.result j known.select-mx1.ensures.value hsl omega omega in
                 let hmn = simd_select known.simd_lt-s1.result known.abs-ax1.result known.abs-ay1.result known.select-mn1.result j known.select-mn1.ensures.value hsl omega omega in
-                let hx_fit : T (fits binary32 (lane_f32 known.floor_load8-3.result j)) =
-                  subst (λ v. T (fits binary32 v)) (floor_get_or_def_irrel known.floor_load8-3.result j _ canonical_nan omega) (known.floor_load8-3.range-lanes j hj).0 in
-                let hy_fit : T (fits binary32 (lane_f32 known.floor_load8-4.result j)) =
-                  subst (λ v. T (fits binary32 v)) (floor_get_or_def_irrel known.floor_load8-4.result j _ canonical_nan omega) (known.floor_load8-4.range-lanes j hj).0 in
+                let hx_fit : T (fits binary32 (lane_f32 known.load_f32x8-3.result j)) =
+                  subst (λ v. T (fits binary32 v)) (floor_get_or_def_irrel known.load_f32x8-3.result j _ canonical_nan omega) (known.load_f32x8-3.range-lanes j hj).0 in
+                let hy_fit : T (fits binary32 (lane_f32 known.load_f32x8-4.result j)) =
+                  subst (λ v. T (fits binary32 v)) (floor_get_or_def_irrel known.load_f32x8-4.result j _ canonical_nan omega) (known.load_f32x8-4.range-lanes j hj).0 in
                 let hf = subst FloorHypotFast (grind_qf only (hmx, hs, hax, hay)) (lane_ok j hj).1 in
                 w.hypot_core_fma_f32x8-r1.ensures.value j hj
                 ∙ grind_qf only (hmn, hmx, hs, hax, hay)
-                ∙ floor_hypot_fast_sound (lane_f32 known.floor_load8-3.result j) (lane_f32 known.floor_load8-4.result j) hx_fit hy_fit hf
-                ∙ grind_qf only (known.floor_load8-3.ensures.value j hj, known.floor_load8-4.ensures.value j hj) in
+                ∙ floor_hypot_fast_sound (lane_f32 known.load_f32x8-3.result j) (lane_f32 known.load_f32x8-4.result j) hx_fit hy_fit hf
+                ∙ grind_qf only (known.load_f32x8-3.ensures.value j hj, known.load_f32x8-4.ensures.value j hj) in
             ap (λ xs. clane_f32 xs (known.args.idx + l)) w.out-is
             ∙ floor_block2_lanes (λ k. hypot_spec (lane_f32 known.args.x.now k) (lane_f32 known.args.y.now k))
-                known.args.out.old w.borrow-floor_store8.new w.borrow-floor_store8-then-all.new
+                known.args.out.old w.borrow-store_f32x8.new w.borrow-store_f32x8-then-all.new
                 w.hypot_core_fma_f32x8-r0.result w.hypot_core_fma_f32x8-r1.result known.args.idx
-                hr0_spec hr1_spec w.floor_store8.ensures.inside w.floor_store8-then-all.ensures.inside w.floor_store8-then-all.ensures.before l lt
+                hr0_spec hr1_spec w.store_f32x8.ensures.inside w.store_f32x8-then-all.ensures.inside w.store_f32x8-then-all.ensures.before l lt
       ]
 
 pub hypot_f32_batch_floor-vec32-preserved {𝓁} : hypot_f32_batch_floor-vec32-preserved-goal {𝓁}
@@ -1232,7 +1227,7 @@ floor_magic_i32_to_f32 (negsuc k) hlo _ =
 -- For `FloorLogFast x` (`0x0080_0000 <= to_bits x < 0x7f80_0000`), all 4 special-case flags simplify!
 floor_log_fast_flags :
     (x : Float) → T (fits binary32 x) → FloorLogFast x
-    → (lt x f32_min_normal ≡ false) × (eq x f32_zero ≡ false) × (eq x f32_pos_inf ≡ false) × (le f32_zero x ≡ true)
+    → (lt x f32_min_normal ≡ false) × (eq x zero32 ≡ false) × (eq x f32_pos_inf ≡ false) × (le zero32 x ≡ true)
 floor_log_fast_flags x fit (hlo, hhi) =
     let b = to_bits binary32 x in
     let ex = b / 2 ^ 23 in
@@ -1265,11 +1260,11 @@ floor_log_fast_flags x fit (hlo, hhi) =
             let hlt_q = (lt_iff x f32_min_normal hfx tt).0 (subst T (sym ht) tt) in
             absurd (lin (hge_min & hlt_q) (reify atom) unfold follows in tt)
       ] refl in
-    let heq_z : eq x f32_zero ≡ false =
-      elim (eq x f32_zero) as (λ r. eq x f32_zero ≡ r → r ≡ false) [
+    let heq_z : eq x zero32 ≡ false =
+      elim (eq x zero32) as (λ r. eq x zero32 ≡ r → r ≡ false) [
         | false ↦ λ _. refl
         | true ↦ λ ht.
-            let heq_q = (RattleFloats.Proofs.FloatOps.eq_iff x f32_zero hfx tt).0 (subst T (sym ht) tt) in
+            let heq_q = (RattleFloats.Proofs.FloatOps.eq_iff x zero32 hfx tt).0 (subst T (sym ht) tt) in
             absurd (lin (hpos_x & heq_q & RattleFloats.Proofs.FloatOps.val-zero false (pos 0)) (reify atom) unfold follows in tt)
       ] refl in
     let heq_inf : eq x f32_pos_inf ≡ false =
@@ -1278,9 +1273,9 @@ floor_log_fast_flags x fit (hlo, hhi) =
         | inf _ ↦ λ h. absurd h
         | fin _ _ _ ↦ λ _. refl
       ] hfx in
-    let hle_z : le f32_zero x ≡ true =
-      let ht : T (le f32_zero x) = (le_iff f32_zero x tt hfx).1 (subst (λ q. q ≤ℚ val x) (sym (RattleFloats.Proofs.FloatOps.val-zero false (pos 0))) (QL.total _ _ hpos_x)) in
-      elim (le f32_zero x) as (λ r. T r → r ≡ true) [ | true ↦ λ _. refl | false ↦ λ e. absurd e ] ht in
+    let hle_z : le zero32 x ≡ true =
+      let ht : T (le zero32 x) = (le_iff zero32 x tt hfx).1 (subst (λ q. q ≤ℚ val x) (sym (RattleFloats.Proofs.FloatOps.val-zero false (pos 0))) (QL.total _ _ hpos_x)) in
+      elim (le zero32 x) as (λ r. T r → r ≡ true) [ | true ↦ λ _. refl | false ↦ λ e. absurd e ] ht in
     (hlt_min, heq_z, heq_inf, hle_z)
 
 floor_log_e_range :
@@ -1473,10 +1468,10 @@ log_block32_at-log_core_fast_f32x8-requires known l lt =
     let hadd = floor_u32_bin (λ a b. (a + b) % 2 ^ 32) known.floor_f32x8_to_u32x8.result known.splat-vshift.result known.add.result l known.add.ensures.value omega omega in
     let hm0 = floor_u32_to_z (signed 32) known.add.result known.cast_signed-m0.result l known.cast_signed-m0.ensures.lanes omega in
     let hu = known.floor_f32x8_to_u32x8.ensures.value l lt in
-    let hx_eq : lane_f32 known.floor_load8.result l ≡ lane_f32 known.floor_load8-then-all.result l =
-      known.floor_load8.ensures.value l lt ∙ sym (known.floor_load8-then-all.ensures.value l lt) in
-    let hfit : T (fits binary32 (lane_f32 known.floor_load8-then-all.result l)) =
-      subst (λ v. T (fits binary32 v)) (floor_get_or_def_irrel known.floor_load8-then-all.result l _ canonical_nan omega) (known.floor_load8-then-all.range-lanes l lt).0 in
+    let hx_eq : lane_f32 known.load_f32x8.result l ≡ lane_f32 known.load_f32x8-then-all.result l =
+      known.load_f32x8.ensures.value l lt ∙ sym (known.load_f32x8-then-all.ensures.value l lt) in
+    let hfit : T (fits binary32 (lane_f32 known.load_f32x8-then-all.result l)) =
+      subst (λ v. T (fits binary32 v)) (floor_get_or_def_irrel known.load_f32x8-then-all.result l _ canonical_nan omega) (known.load_f32x8-then-all.range-lanes l lt).0 in
     floor_log_fast_of_shifted _ hfit (grind_qf only (hlt0, hm0, hadd, hu, hsh, hx_eq))
 
 pub log_block32_at-log_core_fast_f32x8-then-all-requires {𝓁} : log_block32_at-log_core_fast_f32x8-then-all-requires-goal {𝓁}
@@ -1489,9 +1484,9 @@ log_block32_at-log_core_fast_f32x8-then-all-requires known l lt =
     let hadd = floor_u32_bin (λ a b. (a + b) % 2 ^ 32) known.floor_f32x8_to_u32x8-2.result known.splat-vshift.result known.add-2.result l known.add-2.ensures.value omega omega in
     let hm1 = floor_u32_to_z (signed 32) known.add-2.result known.cast_signed-m1.result l known.cast_signed-m1.ensures.lanes omega in
     let hu = known.floor_f32x8_to_u32x8-2.ensures.value l lt in
-    let hx_eq = known.floor_load8-2.ensures.value l lt ∙ sym (known.floor_load8-then-all-2.ensures.value l lt) in
-    let hfit : T (fits binary32 (lane_f32 known.floor_load8-then-all-2.result l)) =
-      subst (λ v. T (fits binary32 v)) (floor_get_or_def_irrel known.floor_load8-then-all-2.result l _ canonical_nan omega) (known.floor_load8-then-all-2.range-lanes l lt).0 in
+    let hx_eq = known.load_f32x8-2.ensures.value l lt ∙ sym (known.load_f32x8-then-all-2.ensures.value l lt) in
+    let hfit : T (fits binary32 (lane_f32 known.load_f32x8-then-all-2.result l)) =
+      subst (λ v. T (fits binary32 v)) (floor_get_or_def_irrel known.load_f32x8-then-all-2.result l _ canonical_nan omega) (known.load_f32x8-then-all-2.range-lanes l lt).0 in
     floor_log_fast_of_shifted _ hfit (grind_qf only (hlt1, hm1, hadd, hu, hsh, hx_eq))
 
 pub log_block32_at-log_core_fast_f32x8-then-all-2-requires {𝓁} : log_block32_at-log_core_fast_f32x8-then-all-2-requires-goal {𝓁}
@@ -1504,9 +1499,9 @@ log_block32_at-log_core_fast_f32x8-then-all-2-requires known l lt =
     let hadd = floor_u32_bin (λ a b. (a + b) % 2 ^ 32) known.floor_f32x8_to_u32x8-3.result known.splat-vshift.result known.add-3.result l known.add-3.ensures.value omega omega in
     let hm2 = floor_u32_to_z (signed 32) known.add-3.result known.cast_signed-m2.result l known.cast_signed-m2.ensures.lanes omega in
     let hu = known.floor_f32x8_to_u32x8-3.ensures.value l lt in
-    let hx_eq = known.floor_load8-3.ensures.value l lt ∙ sym (known.floor_load8-then-all-3.ensures.value l lt) in
-    let hfit : T (fits binary32 (lane_f32 known.floor_load8-then-all-3.result l)) =
-      subst (λ v. T (fits binary32 v)) (floor_get_or_def_irrel known.floor_load8-then-all-3.result l _ canonical_nan omega) (known.floor_load8-then-all-3.range-lanes l lt).0 in
+    let hx_eq = known.load_f32x8-3.ensures.value l lt ∙ sym (known.load_f32x8-then-all-3.ensures.value l lt) in
+    let hfit : T (fits binary32 (lane_f32 known.load_f32x8-then-all-3.result l)) =
+      subst (λ v. T (fits binary32 v)) (floor_get_or_def_irrel known.load_f32x8-then-all-3.result l _ canonical_nan omega) (known.load_f32x8-then-all-3.range-lanes l lt).0 in
     floor_log_fast_of_shifted _ hfit (grind_qf only (hlt2, hm2, hadd, hu, hsh, hx_eq))
 
 pub log_block32_at-log_core_fast_f32x8-then-all-3-requires {𝓁} : log_block32_at-log_core_fast_f32x8-then-all-3-requires-goal {𝓁}
@@ -1519,9 +1514,9 @@ log_block32_at-log_core_fast_f32x8-then-all-3-requires known l lt =
     let hadd = floor_u32_bin (λ a b. (a + b) % 2 ^ 32) known.floor_f32x8_to_u32x8-4.result known.splat-vshift.result known.add-4.result l known.add-4.ensures.value omega omega in
     let hm3 = floor_u32_to_z (signed 32) known.add-4.result known.cast_signed-m3.result l known.cast_signed-m3.ensures.lanes omega in
     let hu = known.floor_f32x8_to_u32x8-4.ensures.value l lt in
-    let hx_eq = known.floor_load8-4.ensures.value l lt ∙ sym (known.floor_load8-then-all-4.ensures.value l lt) in
-    let hfit : T (fits binary32 (lane_f32 known.floor_load8-then-all-4.result l)) =
-      subst (λ v. T (fits binary32 v)) (floor_get_or_def_irrel known.floor_load8-then-all-4.result l _ canonical_nan omega) (known.floor_load8-then-all-4.range-lanes l lt).0 in
+    let hx_eq = known.load_f32x8-4.ensures.value l lt ∙ sym (known.load_f32x8-then-all-4.ensures.value l lt) in
+    let hfit : T (fits binary32 (lane_f32 known.load_f32x8-then-all-4.result l)) =
+      subst (λ v. T (fits binary32 v)) (floor_get_or_def_irrel known.load_f32x8-then-all-4.result l _ canonical_nan omega) (known.load_f32x8-then-all-4.range-lanes l lt).0 in
     floor_log_fast_of_shifted _ hfit (grind_qf only (hlt3, hm3, hadd, hu, hsh, hx_eq))
 
 pub log_block32_at-returns-clause-inside {𝓁} : log_block32_at-returns-clause-inside-goal {𝓁}
@@ -1532,18 +1527,18 @@ log_block32_at-returns-clause-inside known l lt =
         | inl w ↦
             ap (λ xs. clane_f32 xs (known.args.idx + l)) w.out-is
             ∙ floor_block4_lanes (λ k. log_spec (lane_f32 known.args.inp.now k))
-                known.args.out.old w.borrow-floor_store8.new w.borrow-floor_store8-then-all.new
-                w.borrow-floor_store8-then-all-2.new w.borrow-floor_store8-then-all-3.new
+                known.args.out.old w.borrow-store_f32x8.new w.borrow-store_f32x8-then-all.new
+                w.borrow-store_f32x8-then-all-2.new w.borrow-store_f32x8-then-all-3.new
                 w.log_core_fast_f32x8.result w.log_core_fast_f32x8-then-all.result
                 w.log_core_fast_f32x8-then-all-2.result w.log_core_fast_f32x8-then-all-3.result
                 known.args.idx
-                (λ j hj. w.log_core_fast_f32x8.ensures.value j hj ∙ ap log_spec (w.floor_load8-then-all.ensures.value j hj))
-                (λ j hj. w.log_core_fast_f32x8-then-all.ensures.value j hj ∙ ap log_spec (w.floor_load8-then-all-2.ensures.value j hj))
-                (λ j hj. w.log_core_fast_f32x8-then-all-2.ensures.value j hj ∙ ap log_spec (w.floor_load8-then-all-3.ensures.value j hj))
-                (λ j hj. w.log_core_fast_f32x8-then-all-3.ensures.value j hj ∙ ap log_spec (w.floor_load8-then-all-4.ensures.value j hj))
-                w.floor_store8.ensures.inside w.floor_store8-then-all.ensures.inside w.floor_store8-then-all.ensures.before
-                w.floor_store8-then-all-2.ensures.inside w.floor_store8-then-all-2.ensures.before
-                w.floor_store8-then-all-3.ensures.inside w.floor_store8-then-all-3.ensures.before l lt
+                (λ j hj. w.log_core_fast_f32x8.ensures.value j hj ∙ ap log_spec (w.load_f32x8-then-all.ensures.value j hj))
+                (λ j hj. w.log_core_fast_f32x8-then-all.ensures.value j hj ∙ ap log_spec (w.load_f32x8-then-all-2.ensures.value j hj))
+                (λ j hj. w.log_core_fast_f32x8-then-all-2.ensures.value j hj ∙ ap log_spec (w.load_f32x8-then-all-3.ensures.value j hj))
+                (λ j hj. w.log_core_fast_f32x8-then-all-3.ensures.value j hj ∙ ap log_spec (w.load_f32x8-then-all-4.ensures.value j hj))
+                w.store_f32x8.ensures.inside w.store_f32x8-then-all.ensures.inside w.store_f32x8-then-all.ensures.before
+                w.store_f32x8-then-all-2.ensures.inside w.store_f32x8-then-all-2.ensures.before
+                w.store_f32x8-then-all-3.ensures.inside w.store_f32x8-then-all-3.ensures.before l lt
       ]
 
 floor_log_block16_m_lt :
@@ -1575,9 +1570,9 @@ log_block16_at-log_core_fast_f32x8-requires known l lt =
     let hadd = floor_u32_bin (λ a b. (a + b) % 2 ^ 32) known.floor_f32x8_to_u32x8.result known.splat-vshift.result known.add.result l known.add.ensures.value omega omega in
     let hm0 = floor_u32_to_z (signed 32) known.add.result known.cast_signed-m0.result l known.cast_signed-m0.ensures.lanes omega in
     let hu = known.floor_f32x8_to_u32x8.ensures.value l lt in
-    let hx_eq = known.floor_load8.ensures.value l lt ∙ sym (known.floor_load8-then-all.ensures.value l lt) in
-    let hfit : T (fits binary32 (lane_f32 known.floor_load8-then-all.result l)) =
-      subst (λ v. T (fits binary32 v)) (floor_get_or_def_irrel known.floor_load8-then-all.result l _ canonical_nan omega) (known.floor_load8-then-all.range-lanes l lt).0 in
+    let hx_eq = known.load_f32x8.ensures.value l lt ∙ sym (known.load_f32x8-then-all.ensures.value l lt) in
+    let hfit : T (fits binary32 (lane_f32 known.load_f32x8-then-all.result l)) =
+      subst (λ v. T (fits binary32 v)) (floor_get_or_def_irrel known.load_f32x8-then-all.result l _ canonical_nan omega) (known.load_f32x8-then-all.range-lanes l lt).0 in
     floor_log_fast_of_shifted _ hfit (grind_qf only (hlt0, hm0, hadd, hu, hsh, hx_eq))
 
 pub log_block16_at-log_core_fast_f32x8-then-all-requires {𝓁} : log_block16_at-log_core_fast_f32x8-then-all-requires-goal {𝓁}
@@ -1589,9 +1584,9 @@ log_block16_at-log_core_fast_f32x8-then-all-requires known l lt =
     let hadd = floor_u32_bin (λ a b. (a + b) % 2 ^ 32) known.floor_f32x8_to_u32x8-2.result known.splat-vshift.result known.add-2.result l known.add-2.ensures.value omega omega in
     let hm1 = floor_u32_to_z (signed 32) known.add-2.result known.cast_signed-m1.result l known.cast_signed-m1.ensures.lanes omega in
     let hu = known.floor_f32x8_to_u32x8-2.ensures.value l lt in
-    let hx_eq = known.floor_load8-2.ensures.value l lt ∙ sym (known.floor_load8-then-all-2.ensures.value l lt) in
-    let hfit : T (fits binary32 (lane_f32 known.floor_load8-then-all-2.result l)) =
-      subst (λ v. T (fits binary32 v)) (floor_get_or_def_irrel known.floor_load8-then-all-2.result l _ canonical_nan omega) (known.floor_load8-then-all-2.range-lanes l lt).0 in
+    let hx_eq = known.load_f32x8-2.ensures.value l lt ∙ sym (known.load_f32x8-then-all-2.ensures.value l lt) in
+    let hfit : T (fits binary32 (lane_f32 known.load_f32x8-then-all-2.result l)) =
+      subst (λ v. T (fits binary32 v)) (floor_get_or_def_irrel known.load_f32x8-then-all-2.result l _ canonical_nan omega) (known.load_f32x8-then-all-2.range-lanes l lt).0 in
     floor_log_fast_of_shifted _ hfit (grind_qf only (hlt1, hm1, hadd, hu, hsh, hx_eq))
 
 pub log_block16_at-returns-clause-inside {𝓁} : log_block16_at-returns-clause-inside-goal {𝓁}
@@ -1602,11 +1597,11 @@ log_block16_at-returns-clause-inside known l lt =
         | inl w ↦
             ap (λ xs. clane_f32 xs (known.args.idx + l)) w.out-is
             ∙ floor_block2_lanes (λ k. log_spec (lane_f32 known.args.inp.now k))
-                known.args.out.old w.borrow-floor_store8.new w.borrow-floor_store8-then-all.new
+                known.args.out.old w.borrow-store_f32x8.new w.borrow-store_f32x8-then-all.new
                 w.log_core_fast_f32x8.result w.log_core_fast_f32x8-then-all.result known.args.idx
-                (λ j hj. w.log_core_fast_f32x8.ensures.value j hj ∙ ap log_spec (w.floor_load8-then-all.ensures.value j hj))
-                (λ j hj. w.log_core_fast_f32x8-then-all.ensures.value j hj ∙ ap log_spec (w.floor_load8-then-all-2.ensures.value j hj))
-                w.floor_store8.ensures.inside w.floor_store8-then-all.ensures.inside w.floor_store8-then-all.ensures.before l lt
+                (λ j hj. w.log_core_fast_f32x8.ensures.value j hj ∙ ap log_spec (w.load_f32x8-then-all.ensures.value j hj))
+                (λ j hj. w.log_core_fast_f32x8-then-all.ensures.value j hj ∙ ap log_spec (w.load_f32x8-then-all-2.ensures.value j hj))
+                w.store_f32x8.ensures.inside w.store_f32x8-then-all.ensures.inside w.store_f32x8-then-all.ensures.before l lt
       ]
 
 pub log_f32_batch_floor-vec32-preserved {𝓁} : log_f32_batch_floor-vec32-preserved-goal {𝓁}
@@ -2200,7 +2195,7 @@ exp_block32_at-exp_core_single_f32x8-requires known l lt =
     let hband = floor_u32_bin bit_and known.floor_f32x8_to_u32x8.result known.splat-abs_m.result known.bitand.result l known.bitand.ensures.value omega omega in
     let hm0 = floor_u32_to_z (signed 32) known.bitand.result known.cast_signed-m0.result l known.cast_signed-m0.ensures.lanes omega in
     let hu = known.floor_f32x8_to_u32x8.ensures.value l lt in
-    let hx_eq = known.floor_load8.ensures.value l lt ∙ sym (known.floor_load8-then-all.ensures.value l lt) in
+    let hx_eq = known.load_f32x8.ensures.value l lt ∙ sym (known.load_f32x8-then-all.ensures.value l lt) in
     floor_exp_fast_of_le _ (grind_qf only (hle0, hm0, hband, hu, ham, hx_eq))
 
 pub exp_block32_at-exp_core_single_f32x8-then-all-requires {𝓁} : exp_block32_at-exp_core_single_f32x8-then-all-requires-goal {𝓁}
@@ -2213,7 +2208,7 @@ exp_block32_at-exp_core_single_f32x8-then-all-requires known l lt =
     let hband = floor_u32_bin bit_and known.floor_f32x8_to_u32x8-2.result known.splat-abs_m.result known.bitand-2.result l known.bitand-2.ensures.value omega omega in
     let hm1 = floor_u32_to_z (signed 32) known.bitand-2.result known.cast_signed-m1.result l known.cast_signed-m1.ensures.lanes omega in
     let hu = known.floor_f32x8_to_u32x8-2.ensures.value l lt in
-    let hx_eq = known.floor_load8-2.ensures.value l lt ∙ sym (known.floor_load8-then-all-2.ensures.value l lt) in
+    let hx_eq = known.load_f32x8-2.ensures.value l lt ∙ sym (known.load_f32x8-then-all-2.ensures.value l lt) in
     floor_exp_fast_of_le _ (grind_qf only (hle1, hm1, hband, hu, ham, hx_eq))
 
 pub exp_block32_at-exp_core_single_f32x8-then-all-2-requires {𝓁} : exp_block32_at-exp_core_single_f32x8-then-all-2-requires-goal {𝓁}
@@ -2226,7 +2221,7 @@ exp_block32_at-exp_core_single_f32x8-then-all-2-requires known l lt =
     let hband = floor_u32_bin bit_and known.floor_f32x8_to_u32x8-3.result known.splat-abs_m.result known.bitand-3.result l known.bitand-3.ensures.value omega omega in
     let hm2 = floor_u32_to_z (signed 32) known.bitand-3.result known.cast_signed-m2.result l known.cast_signed-m2.ensures.lanes omega in
     let hu = known.floor_f32x8_to_u32x8-3.ensures.value l lt in
-    let hx_eq = known.floor_load8-3.ensures.value l lt ∙ sym (known.floor_load8-then-all-3.ensures.value l lt) in
+    let hx_eq = known.load_f32x8-3.ensures.value l lt ∙ sym (known.load_f32x8-then-all-3.ensures.value l lt) in
     floor_exp_fast_of_le _ (grind_qf only (hle2, hm2, hband, hu, ham, hx_eq))
 
 pub exp_block32_at-exp_core_single_f32x8-then-all-3-requires {𝓁} : exp_block32_at-exp_core_single_f32x8-then-all-3-requires-goal {𝓁}
@@ -2239,7 +2234,7 @@ exp_block32_at-exp_core_single_f32x8-then-all-3-requires known l lt =
     let hband = floor_u32_bin bit_and known.floor_f32x8_to_u32x8-4.result known.splat-abs_m.result known.bitand-4.result l known.bitand-4.ensures.value omega omega in
     let hm3 = floor_u32_to_z (signed 32) known.bitand-4.result known.cast_signed-m3.result l known.cast_signed-m3.ensures.lanes omega in
     let hu = known.floor_f32x8_to_u32x8-4.ensures.value l lt in
-    let hx_eq = known.floor_load8-4.ensures.value l lt ∙ sym (known.floor_load8-then-all-4.ensures.value l lt) in
+    let hx_eq = known.load_f32x8-4.ensures.value l lt ∙ sym (known.load_f32x8-then-all-4.ensures.value l lt) in
     floor_exp_fast_of_le _ (grind_qf only (hle3, hm3, hband, hu, ham, hx_eq))
 
 pub exp_block32_at-returns-clause-inside {𝓁} : exp_block32_at-returns-clause-inside-goal {𝓁}
@@ -2250,18 +2245,18 @@ exp_block32_at-returns-clause-inside known l lt =
         | inl w ↦
             ap (λ xs. clane_f32 xs (known.args.idx + l)) w.out-is
             ∙ floor_block4_lanes (λ k. exp_spec (lane_f32 known.args.inp.now k))
-                known.args.out.old w.borrow-floor_store8.new w.borrow-floor_store8-then-all.new
-                w.borrow-floor_store8-then-all-2.new w.borrow-floor_store8-then-all-3.new
+                known.args.out.old w.borrow-store_f32x8.new w.borrow-store_f32x8-then-all.new
+                w.borrow-store_f32x8-then-all-2.new w.borrow-store_f32x8-then-all-3.new
                 w.exp_core_single_f32x8.result w.exp_core_single_f32x8-then-all.result
                 w.exp_core_single_f32x8-then-all-2.result w.exp_core_single_f32x8-then-all-3.result
                 known.args.idx
-                (λ j hj. w.exp_core_single_f32x8.ensures.value j hj ∙ ap exp_spec (w.floor_load8-then-all.ensures.value j hj))
-                (λ j hj. w.exp_core_single_f32x8-then-all.ensures.value j hj ∙ ap exp_spec (w.floor_load8-then-all-2.ensures.value j hj))
-                (λ j hj. w.exp_core_single_f32x8-then-all-2.ensures.value j hj ∙ ap exp_spec (w.floor_load8-then-all-3.ensures.value j hj))
-                (λ j hj. w.exp_core_single_f32x8-then-all-3.ensures.value j hj ∙ ap exp_spec (w.floor_load8-then-all-4.ensures.value j hj))
-                w.floor_store8.ensures.inside w.floor_store8-then-all.ensures.inside w.floor_store8-then-all.ensures.before
-                w.floor_store8-then-all-2.ensures.inside w.floor_store8-then-all-2.ensures.before
-                w.floor_store8-then-all-3.ensures.inside w.floor_store8-then-all-3.ensures.before l lt
+                (λ j hj. w.exp_core_single_f32x8.ensures.value j hj ∙ ap exp_spec (w.load_f32x8-then-all.ensures.value j hj))
+                (λ j hj. w.exp_core_single_f32x8-then-all.ensures.value j hj ∙ ap exp_spec (w.load_f32x8-then-all-2.ensures.value j hj))
+                (λ j hj. w.exp_core_single_f32x8-then-all-2.ensures.value j hj ∙ ap exp_spec (w.load_f32x8-then-all-3.ensures.value j hj))
+                (λ j hj. w.exp_core_single_f32x8-then-all-3.ensures.value j hj ∙ ap exp_spec (w.load_f32x8-then-all-4.ensures.value j hj))
+                w.store_f32x8.ensures.inside w.store_f32x8-then-all.ensures.inside w.store_f32x8-then-all.ensures.before
+                w.store_f32x8-then-all-2.ensures.inside w.store_f32x8-then-all-2.ensures.before
+                w.store_f32x8-then-all-3.ensures.inside w.store_f32x8-then-all-3.ensures.before l lt
       ]
 
 floor_exp_block16_m_le :
@@ -2293,7 +2288,7 @@ exp_block16_at-exp_core_single_f32x8-requires known l lt =
     let hband = floor_u32_bin bit_and known.floor_f32x8_to_u32x8.result known.splat-abs_m.result known.bitand.result l known.bitand.ensures.value omega omega in
     let hm0 = floor_u32_to_z (signed 32) known.bitand.result known.cast_signed-m0.result l known.cast_signed-m0.ensures.lanes omega in
     let hu = known.floor_f32x8_to_u32x8.ensures.value l lt in
-    let hx_eq = known.floor_load8.ensures.value l lt ∙ sym (known.floor_load8-then-all.ensures.value l lt) in
+    let hx_eq = known.load_f32x8.ensures.value l lt ∙ sym (known.load_f32x8-then-all.ensures.value l lt) in
     floor_exp_fast_of_le _ (grind_qf only (hle0, hm0, hband, hu, ham, hx_eq))
 
 pub exp_block16_at-exp_core_single_f32x8-then-all-requires {𝓁} : exp_block16_at-exp_core_single_f32x8-then-all-requires-goal {𝓁}
@@ -2305,7 +2300,7 @@ exp_block16_at-exp_core_single_f32x8-then-all-requires known l lt =
     let hband = floor_u32_bin bit_and known.floor_f32x8_to_u32x8-2.result known.splat-abs_m.result known.bitand-2.result l known.bitand-2.ensures.value omega omega in
     let hm1 = floor_u32_to_z (signed 32) known.bitand-2.result known.cast_signed-m1.result l known.cast_signed-m1.ensures.lanes omega in
     let hu = known.floor_f32x8_to_u32x8-2.ensures.value l lt in
-    let hx_eq = known.floor_load8-2.ensures.value l lt ∙ sym (known.floor_load8-then-all-2.ensures.value l lt) in
+    let hx_eq = known.load_f32x8-2.ensures.value l lt ∙ sym (known.load_f32x8-then-all-2.ensures.value l lt) in
     floor_exp_fast_of_le _ (grind_qf only (hle1, hm1, hband, hu, ham, hx_eq))
 
 pub exp_block16_at-returns-clause-inside {𝓁} : exp_block16_at-returns-clause-inside-goal {𝓁}
@@ -2316,11 +2311,11 @@ exp_block16_at-returns-clause-inside known l lt =
         | inl w ↦
             ap (λ xs. clane_f32 xs (known.args.idx + l)) w.out-is
             ∙ floor_block2_lanes (λ k. exp_spec (lane_f32 known.args.inp.now k))
-                known.args.out.old w.borrow-floor_store8.new w.borrow-floor_store8-then-all.new
+                known.args.out.old w.borrow-store_f32x8.new w.borrow-store_f32x8-then-all.new
                 w.exp_core_single_f32x8.result w.exp_core_single_f32x8-then-all.result known.args.idx
-                (λ j hj. w.exp_core_single_f32x8.ensures.value j hj ∙ ap exp_spec (w.floor_load8-then-all.ensures.value j hj))
-                (λ j hj. w.exp_core_single_f32x8-then-all.ensures.value j hj ∙ ap exp_spec (w.floor_load8-then-all-2.ensures.value j hj))
-                w.floor_store8.ensures.inside w.floor_store8-then-all.ensures.inside w.floor_store8-then-all.ensures.before l lt
+                (λ j hj. w.exp_core_single_f32x8.ensures.value j hj ∙ ap exp_spec (w.load_f32x8-then-all.ensures.value j hj))
+                (λ j hj. w.exp_core_single_f32x8-then-all.ensures.value j hj ∙ ap exp_spec (w.load_f32x8-then-all-2.ensures.value j hj))
+                w.store_f32x8.ensures.inside w.store_f32x8-then-all.ensures.inside w.store_f32x8-then-all.ensures.before l lt
       ]
 
 pub exp_f32_batch_floor-vec32-preserved {𝓁} : exp_f32_batch_floor-vec32-preserved-goal {𝓁}

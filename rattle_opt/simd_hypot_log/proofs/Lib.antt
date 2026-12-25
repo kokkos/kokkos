@@ -8,7 +8,7 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.core.specs.Numbers.Int use signed, wrapped
 from Rattle.core.specs.Numbers.Simd use bools, both, either, select_lanes
 from Rattle.dsp_core.specs.Lemmas.Canon use
-    canon, fma-canon-a, fma-canon-b, fma-canon-c, mul-canon-l, mul-canon-r
+    canon, canon_cond, fma-canon-a, fma-canon-b, fma-canon-c, mul-canon-l, mul-canon-r
 from Rattle.dsp_core.specs.Lemmas.HypotAlgebra use hypot_scale_sq_q
 from Rattle.dsp_core.specs.Lemmas.SimdLanes use
     get_or-map-lt, get_or_replicate, simd_abs, simd_cmp, simd_f32_op, simd_fma, simd_le, simd_lt,
@@ -21,10 +21,10 @@ from Rattle.kokkos_simd_hypot_log.crate.needs use
     log_f32_scalar-returns-goal, log_f32x8-returns-goal, u32x8_to_f32x8-returns-goal
 from Rattle.kokkos_simd_hypot_log.specs use
     clane_f32, cw_reduce_fma32, f32_min_normal, f32_neg_half, f32_neg_inf, f32_one, f32_pos_inf,
-    f32_pow24, f32_qnan, f32_zero, hypot_spec, lane_f32, lane_z, log_c0, log_c1, log_c2, log_c3,
+    f32_pow24, f32_qnan, hypot_spec, lane_f32, lane_z, log_c0, log_c1, log_c2, log_c3,
     log_c4, log_c5, log_c6, log_c7, log_estrin_poly32, log_ln2_hi, log_ln2_lo, log_poly7_estrin_q,
-    log_poly7_horner_q, log_spec
-from RattleFloats.Solve.Rat use alike, atom, ring
+    log_poly7_horner_q, log_spec, zero32
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, square, ◌&◌
 from RattleIeee.Arithmetic use mul, mul_add, sub
 from RattleIeee.Bits use of_bits, to_bits
 from RattleIeee.Compare use eq, le, lt
@@ -37,7 +37,7 @@ from native.List use
     drop, get_elem?, get_elem?-eq-get_or, get_or, get_or-append, get_or-append_right, get_or-drop,
     get_or-set-ne, get_or-set_same, get_or-take, length, length-append, length-set,
     length-take_of_le, length-zip_with, set, take
-from reals.Rational.Rat use ℚ
+from reals.Rational.Rat use ℚ, 𝟘, ◌*◌ as ◌*ℚ◌, ◌+◌ as ◌+ℚ◌, ◌≤◌ as ◌≤ℚ◌
 from std.Bool use Bool, cond, false, true
 from std.List use List, map, zip_with, ◌++◌
 from std.Logic use inl, inr, ◌⊎◌
@@ -56,15 +56,11 @@ log_poly7_estrin_equiv_horner_q f c0 c1 c2 c3 c4 c5 c6 c7 =
 -- Crate-specific helper lemmas (not in dsp_core)
 -- ============================================================================
 
-canon_cond : (b : Bool) (x y : Float) → canonicalize (cond b x y) ≡ cond b (canonicalize x) (canonicalize y)
-canon_cond true _ _ = refl
-canon_cond false _ _ = refl
-
 bool_cases : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
 bool_cases true = inl refl
 bool_cases false = inr refl
 
-le_zero_not_nan : (x : Float) → le f32_zero x ≡ true → is_nan x ≡ false
+le_zero_not_nan : (x : Float) → le zero32 x ≡ true → is_nan x ≡ false
 le_zero_not_nan (nan _ _ _) h = absurd (cc only h)
 le_zero_not_nan (inf _) _ = refl
 le_zero_not_nan (fin _ _ _) _ = refl
@@ -412,7 +408,7 @@ log_f32_scalar-returns known =
       [ inr way ↦
           grind_qf only (known.is_nonneg.is, known.from_bits-zero.ensures.value, way.if-is_nonneg.is, way.value-is, known.from_bits-qnan.ensures.value)
       | inl way ↦
-          let hnonneg : le f32_zero known.args.x ≡ true =
+          let hnonneg : le zero32 known.args.x ≡ true =
               grind_qf only (known.is_nonneg.is, known.from_bits-zero.ensures.value, way.if-is_nonneg.is) in
           let hnn : is_nan known.args.x ≡ false = le_zero_not_nan known.args.x hnonneg in
           let hmul_nn : is_nan (mul binary32 known.args.x f32_pow24) ≡ false = mul_pow24_not_nan known.args.x hnn in
@@ -489,11 +485,11 @@ log_f32x8-returns known l lt =
     let hctop = canon_cond (get_or (bools known.simd_ge-is_nonneg.result) l false) (lane_f32 known.select-r_i.result l) (lane_f32 known.splat-v_qnan.result l) in
     elim (bool_cases (get_or (bools known.simd_ge-is_nonneg.result) l false))
       [ inr hbf ↦
-          let hle_f : le f32_zero (lane_f32 known.args.x l) ≡ false =
+          let hle_f : le zero32 (lane_f32 known.args.x l) ≡ false =
               grind_qf only (hnonneg, hbf, hzero_s, known.from_bits.ensures.value) in
           grind_qf only (hle_f, hsel_top, hctop, hbf, hqnan_s, known.from_bits-6.ensures.value)
       | inl hbt ↦
-          let hle_t : le f32_zero (lane_f32 known.args.x l) ≡ true =
+          let hle_t : le zero32 (lane_f32 known.args.x l) ≡ true =
               grind_qf only (hnonneg, hbt, hzero_s, known.from_bits.ensures.value) in
           let hnn : is_nan (lane_f32 known.args.x l) ≡ false = le_zero_not_nan (lane_f32 known.args.x l) hle_t in
           let hmul_nn : is_nan (mul binary32 (lane_f32 known.args.x l) f32_pow24) ≡ false =
@@ -637,3 +633,85 @@ log_f32_batch_opt-tail-preserved known =
                 (λ k. log_spec (lane_f32 known.args.inp.now k))
                 hlt known.tail.invariant.2 hv j (omega only (known.i.is, hj))
     )
+
+-- ============================================================================
+-- Exact ℚ hypot algebraic invariants & IEEE-754 special-value theorems
+-- ============================================================================
+
+pub hypot_sq_comm_q : (x y : ℚ) → x *ℚ x +ℚ y *ℚ y ≡ y *ℚ y +ℚ x *ℚ x
+hypot_sq_comm_q x y = ring (reify atom) unfold alike in tt
+
+pub hypot_sq_nonneg_q : (x y : ℚ) → 𝟘 ≤ℚ x *ℚ x +ℚ y *ℚ y
+hypot_sq_nonneg_q x y = lin (square x & square y) (reify atom) unfold follows in tt
+
+pub hypot_sq_ge_legs_q :
+    (x y : ℚ) → (x *ℚ x ≤ℚ x *ℚ x +ℚ y *ℚ y) × (y *ℚ y ≤ℚ x *ℚ x +ℚ y *ℚ y)
+hypot_sq_ge_legs_q x y =
+    ( lin (square y) (reify atom) unfold follows in tt
+    , lin (square x) (reify atom) unfold follows in tt
+    )
+
+pub hypot_spec_pos_inf_nan : (s q : Bool) (p : ℕ) → hypot_spec (inf false) (nan s q p) ≡ f32_pos_inf
+hypot_spec_pos_inf_nan _ _ _ = refl
+
+pub hypot_spec_zero_zero : hypot_spec zero32 zero32 ≡ zero32
+hypot_spec_zero_zero = refl
+
+-- ============================================================================
+-- Regime C `ℝ` forward error bounds (`Near` / `Estimate`, 0 axioms)
+-- ============================================================================
+
+mod _ where
+  from Rattle.dsp_core.specs.Lemmas.ErrorFloats use IsFinite, huge, real, tiny
+  from Rattle.dsp_core.specs.Lemmas.ErrorLinear use
+      atom as ratom, follows as rfollows, linear, to_≡, ◌&◌ as ◌&ʳ◌, ◌≤±◌
+  from Rattle.dsp_core.specs.Lemmas.Estimate use add_product, check, given
+  from Rattle.dsp_core.specs.Lemmas.Near use Near, Near-self, ulp
+  from RattleFloats.Value use val
+  from reals.Dedekind use ℝ
+  from reals.Dedekind.Real use ℝ_field
+  from reals.Field.CompleteField use In, whole, ◌*◌ as ◌*ʳ◌, ◌+◌ as ◌+ʳ◌
+  from std.Path use subst
+
+  real_f32_one : real f32_one ≡ whole 1
+  unfolding rfollows val
+  real_f32_one = to_≡ (linear tt (reify ratom))
+
+  -- Exact `ℝ` forward rounding bound for the scaled-square FMA step inside `hypot_core_fma32`:
+  -- `fma(r, r, one)` where `r = mn / mx` and `one = 1.0`.
+  -- Single fused rounding gives error `≤ ulp binary32 * (sr * sr + s1)`.
+  pub hypot_scaled_sq_near :
+      (r one : Float) (sr s1 : ℝ)
+      → IsFinite r → IsFinite one
+      → (real r ≤± sr) × (real one ≤± s1)
+      → In tiny huge (sr *ʳ sr +ʳ s1)
+      → Near (sr *ʳ sr +ʳ s1) (ulp binary32 *ʳ (sr *ʳ sr +ʳ s1))
+          (mul_add binary32 r r one) (real one +ʳ real r *ʳ real r)
+  unfolding rfollows
+  hypot_scaled_sq_near r one sr s1 fr f1 bounds range =
+      let est = add_product binary32
+          (given (Near-self sr r fr bounds.0))
+          (given (Near-self sr r fr bounds.0))
+          (given (Near-self s1 one f1 bounds.1)) in
+      check est (linear (bounds &ʳ range) (reify ratom))
+
+  -- Specialized `hypot` unit-ratio bound (`|r| ≤ 1`, `one = f32_one = 1.0`):
+  -- `fma(r, r, 1.0)` is finite and within `2 * ulp binary32` of `1 + r^2` over `ℝ`.
+  pub hypot_scaled_sq_unit_near :
+      (r : Float)
+      → IsFinite r
+      → real r ≤± whole 1
+      → Near (whole 2) (whole 2 *ʳ ulp binary32)
+          (mul_add binary32 r r f32_one) (whole 1 +ʳ real r *ʳ real r)
+  unfolding rfollows
+  hypot_scaled_sq_unit_near r fr br =
+      let b1 : real f32_one ≤± whole 1 =
+          subst (λ v. v ≤± whole 1) (sym real_f32_one) (linear tt (reify ratom)) in
+      let h1 : Near (whole 1) (whole 0) f32_one (whole 1) =
+          subst (λ v. Near (whole 1) (whole 0) f32_one v) real_f32_one
+            (Near-self (whole 1) f32_one tt b1) in
+      let est = add_product binary32
+          (given (Near-self (whole 1) r fr br))
+          (given (Near-self (whole 1) r fr br))
+          (given h1) in
+      check est (linear br (reify ratom))

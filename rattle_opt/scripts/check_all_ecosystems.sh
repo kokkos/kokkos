@@ -17,7 +17,27 @@ if [ -n "$(git -C "$RATTLE_DSP" status --short proofs/)" ]; then
   git -C "$RATTLE_DSP" status --short proofs/ >&2
   exit 1
 fi
-echo "  PASS: $RATTLE_DSP/proofs/ is completely untouched."
+echo "  PASS: $RATTLE_DSP/proofs/ working tree is clean (//dsp_core + //math_f64 committed)."
+
+echo ">>> Verifying @rattle_dsp_proofs //dsp_core/... and //math_f64/... <<<"
+(cd "$RATTLE_DSP/proofs" && bazel test --disk_cache="$HOME/.cache/rattle-bazel-disk-cache" //dsp_core/... //math_f64/...)
+
+echo ">>> Cross-ecosystem dup_scan.py across all 8 permissive forks vs dsp_core <<<"
+DUP_OUT="$(python3 "$RATTLE_DSP/docs/dsp/tools/dup_scan.py" --min 2 \
+  --extra "$SCRATCH/kokkos/rattle_opt" \
+  --extra "$SCRATCH/kokkos-kernels/rattle_opt" \
+  --extra "$SCRATCH/EKAT/rattle_opt" \
+  --extra "$SCRATCH/ArborX/rattle_opt" \
+  --extra "$SCRATCH/Cabana/rattle_opt" \
+  --extra "$SCRATCH/parthenon/rattle_opt" \
+  --extra "$SCRATCH/mfem/rattle_opt" \
+  --extra "$SCRATCH/dealii/rattle_opt")"
+if echo "$DUP_OUT" | grep -q 'DUPLICATE OF dsp_core'; then
+  echo "ERROR: DUPLICATE OF dsp_core detected across permissive forks!" >&2
+  echo "$DUP_OUT" >&2
+  exit 1
+fi
+echo "  PASS: 0 DUPLICATE OF dsp_core across all 8 permissive forks."
 
 if [ -n "$(git -C "$SCRATCH/kokkos" ls-tree -r --name-only opt/avx512-simd-math | grep '^rattle_opt/' || true)" ]; then
   echo "ERROR: rattle_opt/ leaked onto kokkos opt/avx512-simd-math!" >&2

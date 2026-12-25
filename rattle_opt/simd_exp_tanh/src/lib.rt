@@ -18,8 +18,8 @@ use core::simd::StdFloat;
 use core::simd::prelude::*;
 
 use dsp_core::{
-    add32, cw_reduce_fma32, cw_reduce_fma_f32x8, exp_estrin5_fma32, exp_estrin5_fma_f32x8, mul32,
-    neg32, sub32, tanh_rational32, tanh_rational_f32x8,
+    add32, cw_reduce_fma32, cw_reduce_fma_f32x8, exp_estrin5_fma32, exp_estrin5_fma_f32x8,
+    load_f32x8, mul32, neg32, store_f32x8, sub32, tanh_rational32, tanh_rational_f32x8,
 };
 
 ghost { from RattleIeee.Float use canonicalize };
@@ -223,26 +223,6 @@ fn exp_arg_reduce_f32x8(xc: f32x8) -> (f32x8, i32x8)
     (r, q)
 }
 
-/// Unchecked 8-lane slice load with lane-wise exact contract.
-#[inline(always)]
-fn load_f32x8_at(inp: &[f32], idx: usize) -> f32x8
-    requires { idx + 8 ≤ length inp.now }
-    ensures { (l : ℕ) → l < 8 → specs.lane_f32 result l ≡ specs.lane_f32 inp.now (idx + l) }
-{
-    unsafe { f32x8::from_slice_unchecked(inp.split_at(idx).1) }
-}
-
-/// Unchecked 8-lane slice store with prefix preservation and lane-wise exact contract.
-#[inline(always)]
-fn store_f32x8_at(out: &mut [f32], idx: usize, v: f32x8)
-    requires { idx + 8 ≤ length out.old }
-    ensures len { length out.new ≡ length out.old }
-    ensures inside { (l : ℕ) → l < 8 → specs.lane_f32 out.new (idx + l) ≡ specs.lane_f32 v l }
-    ensures before { (k : ℕ) → k < idx → specs.lane_f32 out.new k ≡ specs.lane_f32 out.old k }
-{
-    unsafe { v.copy_to_slice_unchecked(out.split_at_mut(idx).1) };
-}
-
 // ============================================================================
 // Proved scalar and 8-lane AVX2/FMA `exp(f32)` kernels
 // ============================================================================
@@ -318,18 +298,18 @@ pub fn exp_f32_batch_opt(inp: &[f32], out: &mut [f32])
     let n = inp.len();
     let mut i: usize = 0;
     while i + 16 <= n {
-        let vx0 = load_f32x8_at(inp, i);
-        let vx1 = load_f32x8_at(inp, i + 8);
+        let vx0 = load_f32x8(inp, i);
+        let vx1 = load_f32x8(inp, i + 8);
         let vy0 = exp_f32x8(vx0);
         let vy1 = exp_f32x8(vx1);
-        store_f32x8_at(out, i, vy0);
-        store_f32x8_at(out, i + 8, vy1);
+        store_f32x8(out, i, vy0);
+        store_f32x8(out, i + 8, vy1);
         i += 16;
     }
     while i + 8 <= n {
-        let vx = load_f32x8_at(inp, i);
+        let vx = load_f32x8(inp, i);
         let vy = exp_f32x8(vx);
-        store_f32x8_at(out, i, vy);
+        store_f32x8(out, i, vy);
         i += 8;
     }
     while i < n {
@@ -418,18 +398,18 @@ pub fn tanh_f32_batch_opt(inp: &[f32], out: &mut [f32])
     let n = inp.len();
     let mut i: usize = 0;
     while i + 16 <= n {
-        let vx0 = load_f32x8_at(inp, i);
-        let vx1 = load_f32x8_at(inp, i + 8);
+        let vx0 = load_f32x8(inp, i);
+        let vx1 = load_f32x8(inp, i + 8);
         let vy0 = tanh_f32x8(vx0);
         let vy1 = tanh_f32x8(vx1);
-        store_f32x8_at(out, i, vy0);
-        store_f32x8_at(out, i + 8, vy1);
+        store_f32x8(out, i, vy0);
+        store_f32x8(out, i + 8, vy1);
         i += 16;
     }
     while i + 8 <= n {
-        let vx = load_f32x8_at(inp, i);
+        let vx = load_f32x8(inp, i);
         let vy = tanh_f32x8(vx);
-        store_f32x8_at(out, i, vy);
+        store_f32x8(out, i, vy);
         i += 8;
     }
     while i < n {

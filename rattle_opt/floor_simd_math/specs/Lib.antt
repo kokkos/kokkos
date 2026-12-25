@@ -14,8 +14,8 @@ pub from Rattle.kokkos_simd_exp_tanh.specs use
     tanh_sat32, tanh_spec, zero32
 pub from Rattle.kokkos_simd_hypot_log.specs use
     f32_min_normal, f32_neg_half, f32_neg_inf, f32_one, f32_pos_inf, f32_pow24, f32_qnan,
-    f32_zero, hypot_spec, log_c0, log_c1, log_c2, log_c3, log_c4, log_c5, log_c6, log_c7,
-    log_estrin_poly32, log_ln2_hi, log_ln2_lo, log_spec
+    hypot_spec, log_c0, log_c1, log_c2, log_c3, log_c4, log_c5, log_c6, log_c7, log_estrin_poly32,
+    log_ln2_hi, log_ln2_lo, log_spec
 from RattleIeee.Arithmetic use add, div, mul, mul_add, sub
 from RattleIeee.Bits use of_bits, to_bits
 from RattleIeee.Compare use lt

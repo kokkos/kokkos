@@ -5,9 +5,8 @@ from Rattle.kokkos_floor_scan_rng.crate.given use
     inscan_u64_simd-given, reduce_sum_u64_floor-given, xorshift64_batch_floor-given,
     xorshift64_fill_16x64_mul-given, xorshift64_transpose_sub1_16x64-given
 from Rattle.kokkos_floor_scan_rng.specs use
-    U64_MOD, floor_lane16, floor_lane_u64, floor_sub1_u64, floor_xorshift64_elem,
-    floor_xorshift64_mul, sum_nat, sum_u64, xorshift64_init, xorshift64_state_after,
-    xorshift64_step_state
+    U64_MOD, floor_lane16, floor_lane_u64, floor_sub1_u64, floor_xorshift64_elem, sum_nat, sum_u64,
+    xorshift64_init, xorshift64_mul, xorshift64_state_after, xorshift64_step_state
 from RattleGenerated.Prelude use
     List, Some, [], length, take, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
 from native.List use get_elem?
@@ -61,7 +60,7 @@ xorshift64_fill_16x64_mul = record {
       × ((l : ℕ) → l < 4 → get_elem? now.v3 l ≡ Some (xorshift64_state_after (floor_lane_u64 now.s3 l) now.j))
       × ((t : ℕ) → t < now.j → (k : ℕ) → k < 16 →
           get_elem? now.buf.old (t * 16 + k)
-            ≡ Some (floor_xorshift64_mul (xorshift64_step_state (xorshift64_state_after (floor_lane16 now.s0 now.s1 now.s2 now.s3 k) t))));
+            ≡ Some (xorshift64_mul (xorshift64_step_state (xorshift64_state_after (floor_lane16 now.s0 now.s1 now.s2 now.s3 k) t))));
   rng_fill_tile-measure = λ now. 64 - now.j;
 }
 

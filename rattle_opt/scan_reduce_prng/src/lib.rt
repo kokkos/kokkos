@@ -180,12 +180,7 @@ pub fn xorshift64_step(state: u64) -> (u64, u64)
     ensures next_state { result.0 ≡ specs.xorshift64_step_state state }
     ensures value { result.1 ≡ specs.xorshift64_output (specs.xorshift64_step_state state) }
 {
-    let mut s = state;
-    s = s ^ (s >> 12);
-    s = s ^ (s << 25);
-    s = s ^ (s >> 27);
-    let out = s.wrapping_mul(2685821657736338717u64).wrapping_sub(1u64);
-    (s, out)
+    dsp_core::xorshift64_step_scalar(state)
 }
 
 pub fn xorshift64_batch_base(seed: u64, out: &mut [u64]) -> u64

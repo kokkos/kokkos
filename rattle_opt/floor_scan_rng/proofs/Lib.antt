@@ -1,31 +1,23 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use bit_and, bit_xor, suc, zero
+from Prim.Native.Nat use suc, zero
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use
     at_set_other, at_set_same, take_next, written_next
-use Rattle.kokkos_floor_scan_rng.crate.contracts as contracts
 use Rattle.kokkos_floor_scan_rng.crate.needs as needs
 from Rattle.kokkos_floor_scan_rng.specs use
-    U64_MOD, XORSHIFT64_MULT, floor_lane16, floor_lane_u64, floor_sub1_u64, floor_xorshift64_elem,
-    floor_xorshift64_mul, floor_xorshift64_mul_vec, floor_xorshift64_step_vec, sum_nat, sum_u64,
-    xorshift64_init, xorshift64_output, xorshift64_seq, xorshift64_state_after,
+    U64_MOD, floor_lane16, floor_lane_u64, floor_sub1_u64, floor_xorshift64_elem, sum_nat, sum_u64,
+    xorshift64_init, xorshift64_mul, xorshift64_output, xorshift64_seq, xorshift64_state_after,
     xorshift64_step_state
 from RattleGenerated.Prelude use
     List, Some, [], drop, inl, inr, length, refl, take, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌,
-    ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌^◌, ◌⊎◌
-from native.Bits use
-    bit_and-two-pow-sub-one, bit_xor-lt-two-pow, digit_laws, eq_of_test_bit-eq, test_bit,
-    test_bit-bit_xor, test_bit-div-two-pow, test_bit-mod-two-pow, test_bit-mul-two-pow,
-    test_bit-two-pow, test_bit-two-pow-sub-one, test_bit_of_lt-two-pow, two-pow-lt-two-pow
-from native.Bool use eqb, leb, ltb
+    ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from native.List use
-    drop-take, ext_get_or, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or,
-    get_or-append, get_or-append_right, get_or-drop, get_or-map_of_lt, get_or-take, length-append,
-    length-drop, length-map, length-set, length-take, replicate, set, take-add, take-length
+    ext_get_or, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, get_or-append,
+    get_or-append_right, get_or-drop, get_or-take, length-append, length-drop, length-set,
+    length-take, replicate, set, take-add, take-length
 from native.Nat use add-mod-mod, add-mul, mod-add-mod, mod-eq_of_lt, mod-lt, mul-le-mul_right, one-mul
-from std.Bool use Bool, cond, false, true
 from std.List use append-nil, append_assoc, foldl, map, zip_with
 from std.Option use some_inj
 from std.Path use ap, sym, ◌∙◌
@@ -227,7 +219,7 @@ sum_nat_take_add xs i m =
     ap sum_nat (take-add i m xs) ∙ floor_sum_nat_append (take i xs) (take m (drop i xs))
 
 -- ============================================================================
--- 1. `store_u64x2` and `store_u64x4`
+-- 1. `store_u64x2` (4-lane `store_u64x4` is reused directly from `dsp_core`)
 -- ============================================================================
 
 pub store_u64x2-returns-clause-written {𝓁} : needs.store_u64x2-returns-clause-written-goal {𝓁}
@@ -250,25 +242,10 @@ store_u64x2-returns-clause-outside known k hout =
     floor_splice_outside 2 known.args.out.old known.args.out.new known.args.v known.args.off k
       known.requires known.ranges.v-length hnew hout
 
-pub store_u64x4-returns-clause-written {𝓁} : needs.store_u64x4-returns-clause-written-goal {𝓁}
-store_u64x4-returns-clause-written known l hl =
-    let hlen : length known.chunk_at_mut.result.new ≡ 4 =
-        ap length (known.end-value ∙ known.to_array-chunk_at_mut.ensures.value) ∙ known.ranges.v-length in
-    let hnew : known.args.out.new
-             ≡ take known.args.off known.args.out.old ++ known.args.v ++ drop (known.args.off + 4) known.args.out.old =
-        grind_qf (known.chunk_at_mut.ensures.after hlen) in
-    floor_splice_written 4 known.args.out.old known.args.out.new known.args.v known.args.off l
-      known.requires known.ranges.v-length hnew hl
-
-pub store_u64x4-returns-clause-outside {𝓁} : needs.store_u64x4-returns-clause-outside-goal {𝓁}
-store_u64x4-returns-clause-outside known k hout =
-    let hlen : length known.chunk_at_mut.result.new ≡ 4 =
-        ap length (known.end-value ∙ known.to_array-chunk_at_mut.ensures.value) ∙ known.ranges.v-length in
-    let hnew : known.args.out.new
-             ≡ take known.args.off known.args.out.old ++ known.args.v ++ drop (known.args.off + 4) known.args.out.old =
-        grind_qf (known.chunk_at_mut.ensures.after hlen) in
-    floor_splice_outside 4 known.args.out.old known.args.out.new known.args.v known.args.off k
-      known.requires known.ranges.v-length hnew hout
+u64_elem_eq_of_get_or : (a b : List ℕ) (i j : ℕ)
+    → i < length a → j < length b → get_or a i 0 ≡ get_or b j 0 → get_elem? a i ≡ get_elem? b j
+u64_elem_eq_of_get_or a b i j hi hj h =
+    get_elem?-eq-get_or a 0 hi ∙ ap Some h ∙ sym (get_elem?-eq-get_or b 0 hj)
 
 -- ============================================================================
 -- 2. `reduce_sum_u64_floor` (4x `u64x8` SIMD reduction)
@@ -602,416 +579,19 @@ exscan_u64_floor-returns-clause-elems known i hi =
     ]
 
 -- ============================================================================
--- 4. GF(2)^64 Linearity & 8-Squaring Computational Reflection for `JUMP256_NIBBLE`
+-- 4. `xorshift64_fill_16x64_mul`, `xorshift64_transpose_sub1_16x64`, and `xorshift64_batch_floor`
+--    (`xorshift64_jump256`, `xorshift64_step_scalar`, `xorshift64_step_u64x4_mul`, `store_u64x4`
+--     are proved in `@rattle_dsp_proofs//dsp_core`.)
 -- ============================================================================
 
-xor_swap4 : (a b c d : ℕ) → bit_xor (bit_xor a b) (bit_xor c d) ≡ bit_xor (bit_xor a c) (bit_xor b d)
-xor_swap4 a b c d = eq_of_test_bit-eq _ _ λ i. simp digit_laws grind_qf
-
-xor_shift_r12 : (a b : ℕ) → bit_xor a b / 2 ^ 12 ≡ bit_xor (a / 2 ^ 12) (b / 2 ^ 12)
-xor_shift_r12 a b = eq_of_test_bit-eq _ _ λ i. simp (digit_laws, test_bit-div-two-pow 12) grind_qf
-
-xor_shift_l25 : (a b : ℕ)
-    → bit_xor a b * 2 ^ 25 % U64_MOD ≡ bit_xor (a * 2 ^ 25 % U64_MOD) (b * 2 ^ 25 % U64_MOD)
-xor_shift_l25 a b = eq_of_test_bit-eq _ _ λ i. simp (digit_laws, test_bit-mod-two-pow 64, test_bit-mul-two-pow 25) grind_qf
-
-xor_shift_r27 : (a b : ℕ) → bit_xor a b / 2 ^ 27 ≡ bit_xor (a / 2 ^ 27) (b / 2 ^ 27)
-xor_shift_r27 a b = eq_of_test_bit-eq _ _ λ i. simp (digit_laws, test_bit-div-two-pow 27) grind_qf
-
-pub xorshift64_step_state_xor : (a b : ℕ)
-    → xorshift64_step_state (bit_xor a b) ≡ bit_xor (xorshift64_step_state a) (xorshift64_step_state b)
-xorshift64_step_state_xor a b =
-    let a1 = bit_xor a (a / 2 ^ 12) in
-    let b1 = bit_xor b (b / 2 ^ 12) in
-    let s1 : bit_xor (bit_xor a b) (bit_xor a b / 2 ^ 12) ≡ bit_xor a1 b1 =
-        ap (bit_xor (bit_xor a b)) (xor_shift_r12 a b) ∙ xor_swap4 a b (a / 2 ^ 12) (b / 2 ^ 12) in
-    let a2 = bit_xor a1 (a1 * 2 ^ 25 % U64_MOD) in
-    let b2 = bit_xor b1 (b1 * 2 ^ 25 % U64_MOD) in
-    let s2 : bit_xor (bit_xor a1 b1) (bit_xor a1 b1 * 2 ^ 25 % U64_MOD) ≡ bit_xor a2 b2 =
-        ap (bit_xor (bit_xor a1 b1)) (xor_shift_l25 a1 b1)
-        ∙ xor_swap4 a1 b1 (a1 * 2 ^ 25 % U64_MOD) (b1 * 2 ^ 25 % U64_MOD) in
-    let s3 : bit_xor (bit_xor a2 b2) (bit_xor a2 b2 / 2 ^ 27)
-           ≡ bit_xor (xorshift64_step_state a) (xorshift64_step_state b) =
-        ap (bit_xor (bit_xor a2 b2)) (xor_shift_r27 a2 b2)
-        ∙ xor_swap4 a2 b2 (a2 / 2 ^ 27) (b2 / 2 ^ 27) in
-    ap (λ x. let y = bit_xor x (x * 2 ^ 25 % U64_MOD) in bit_xor y (y / 2 ^ 27)) s1
-    ∙ ap (λ y. bit_xor y (y / 2 ^ 27)) s2
-    ∙ s3
-
-pub xorshift64_state_after_xor : (a b n : ℕ)
-    → xorshift64_state_after (bit_xor a b) n
-      ≡ bit_xor (xorshift64_state_after a n) (xorshift64_state_after b n)
-xorshift64_state_after_xor a b zero = refl
-xorshift64_state_after_xor a b (suc n) =
-    ap (λ x. xorshift64_state_after x n) (xorshift64_step_state_xor a b)
-    ∙ xorshift64_state_after_xor (xorshift64_step_state a) (xorshift64_step_state b) n
-
-pub xorshift64_state_after_zero : (n : ℕ) → xorshift64_state_after 0 n ≡ 0
-xorshift64_state_after_zero zero = refl
-xorshift64_state_after_zero (suc n) = xorshift64_state_after_zero n
-
-pub xorshift64_state_after_add : (s m n : ℕ)
+floor_xorshift64_state_after_add : (s m n : ℕ)
     → xorshift64_state_after (xorshift64_state_after s m) n ≡ xorshift64_state_after s (m + n)
-xorshift64_state_after_add s zero n =
+floor_xorshift64_state_after_add s zero n =
     let h : n ≡ 0 + n = omega in
     ap (xorshift64_state_after s) h
-xorshift64_state_after_add s (suc m) n =
+floor_xorshift64_state_after_add s (suc m) n =
     let h : suc (m + n) ≡ suc m + n = omega in
-    xorshift64_state_after_add (xorshift64_step_state s) m n ∙ ap (xorshift64_state_after s) h
-
-xorshift64_step_state_lt : (s : ℕ) → s < U64_MOD → xorshift64_step_state s < U64_MOD
-xorshift64_step_state_lt s hs =
-    let h1 : bit_xor s (s / 2 ^ 12) < U64_MOD = bit_xor-lt-two-pow 64 s (s / 2 ^ 12) hs omega in
-    let s1 = bit_xor s (s / 2 ^ 12) in
-    let h2 : bit_xor s1 (s1 * 2 ^ 25 % U64_MOD) < U64_MOD =
-        bit_xor-lt-two-pow 64 s1 (s1 * 2 ^ 25 % U64_MOD) h1 (mod-lt (s1 * 2 ^ 25) omega) in
-    let s2 = bit_xor s1 (s1 * 2 ^ 25 % U64_MOD) in
-    bit_xor-lt-two-pow 64 s2 (s2 / 2 ^ 27) h2 omega
-
-xorshift64_state_after_lt : (s n : ℕ) → s < U64_MOD → xorshift64_state_after s n < U64_MOD
-xorshift64_state_after_lt s zero hs = hs
-xorshift64_state_after_lt s (suc n) hs =
-    xorshift64_state_after_lt (xorshift64_step_state s) n (xorshift64_step_state_lt s hs)
-
--- GF(2)^64 64-basis matrix representation and squaring
-gf2_mul_go : List ℕ → ℕ → ℕ → ℕ
-gf2_mul_go _ _ zero = 0
-gf2_mul_go m x (suc c) = bit_xor (gf2_mul_go m x c) (cond (test_bit x c) (get_or m c 0) 0)
-
-gf2_mul : List ℕ → ℕ → ℕ
-gf2_mul m x = gf2_mul_go m x 64
-
-gf2_square : List ℕ → List ℕ
-gf2_square m = map (gf2_mul m) m
-
-abbrev MatOk : ℕ → List ℕ → Type 0
-MatOk k m = (length m ≡ 64) × ((b : ℕ) → b < 64 → get_or m b 0 ≡ xorshift64_state_after (2 ^ b) k)
-
-mod_two_pow_suc_xor : (x c : ℕ)
-    → x % 2 ^ suc c ≡ bit_xor (x % 2 ^ c) (cond (test_bit x c) (2 ^ c) 0)
-mod_two_pow_suc_xor x c =
-    eq_of_test_bit-eq _ _ λ i.
-      elim (test_bit x c) [
-        false ↦ simp (digit_laws, test_bit-mod-two-pow (suc c), test_bit-mod-two-pow c) grind_qf
-      | true ↦ simp (digit_laws, test_bit-mod-two-pow (suc c), test_bit-mod-two-pow c, test_bit-two-pow c) grind_qf
-      ]
-
-state_after_cond_zero : (b : Bool) (v k : ℕ)
-    → xorshift64_state_after (cond b v 0) k ≡ cond b (xorshift64_state_after v k) 0
-state_after_cond_zero false _ k = xorshift64_state_after_zero k
-state_after_cond_zero true _ _ = refl
-
-gf2_mul_go_ok : (k : ℕ) (m : List ℕ) → MatOk k m → (x c : ℕ) → c ≤ 64
-    → gf2_mul_go m x c ≡ xorshift64_state_after (x % 2 ^ c) k
-unfolding gf2_mul_go
-gf2_mul_go_ok k m _ x zero _ =
-    let h0 : 0 ≡ x % 2 ^ 0 = omega in
-    sym (xorshift64_state_after_zero k) ∙ ap (λ z. xorshift64_state_after z k) h0
-gf2_mul_go_ok k m hm x (suc c) hc =
-    let ih = gf2_mul_go_ok k m hm x c omega in
-    let hbit : cond (test_bit x c) (get_or m c 0) 0
-             ≡ xorshift64_state_after (cond (test_bit x c) (2 ^ c) 0) k =
-        ap (λ v. cond (test_bit x c) v 0) (hm.1 c omega)
-        ∙ sym (state_after_cond_zero (test_bit x c) (2 ^ c) k) in
-    (λ j. bit_xor (ih j) (hbit j))
-    ∙ sym (xorshift64_state_after_xor (x % 2 ^ c) (cond (test_bit x c) (2 ^ c) 0) k)
-    ∙ ap (λ z. xorshift64_state_after z k) (sym (mod_two_pow_suc_xor x c))
-
-gf2_mul_ok : (k : ℕ) (m : List ℕ) → MatOk k m → (x : ℕ) → x < U64_MOD
-    → gf2_mul m x ≡ xorshift64_state_after x k
-unfolding gf2_mul
-gf2_mul_ok k m hm x hx =
-    gf2_mul_go_ok k m hm x 64 omega
-    ∙ ap (λ z. xorshift64_state_after z k) (mod-eq_of_lt hx)
-
-gf2_square_ok : (k : ℕ) (m : List ℕ) → MatOk k m → MatOk (k + k) (gf2_square m)
-unfolding gf2_square
-gf2_square_ok k m hm =
-    (length-map m (gf2_mul m) ∙ hm.0,
-     λ b hb.
-       get_or-map_of_lt m 0 0 b (gf2_mul m) (omega (hm.0, hb))
-       ∙ ap (gf2_mul m) (hm.1 b hb)
-       ∙ gf2_mul_ok k m hm (xorshift64_state_after (2 ^ b) k)
-           (xorshift64_state_after_lt (2 ^ b) k (two-pow-lt-two-pow b 64 hb))
-       ∙ xorshift64_state_after_add (2 ^ b) k k)
-
-gf2_build_m1 : ℕ → ℕ → List ℕ
-gf2_build_m1 _ zero = []
-gf2_build_m1 b (suc n) = xorshift64_step_state (2 ^ b) ∷ gf2_build_m1 (suc b) n
-
-gf2_build_m1_len : (b n : ℕ) → length (gf2_build_m1 b n) ≡ n
-unfolding gf2_build_m1
-gf2_build_m1_len _ zero = refl
-gf2_build_m1_len b (suc n) = ap suc (gf2_build_m1_len (suc b) n)
-
-gf2_build_m1_get : (b n i : ℕ) → i < n → get_or (gf2_build_m1 b n) i 0 ≡ xorshift64_step_state (2 ^ (b + i))
-unfolding gf2_build_m1
-gf2_build_m1_get _ zero _ hi = absurd omega
-gf2_build_m1_get b (suc _) zero _ =
-    let he : b ≡ b + 0 = omega in
-    ap (λ e. xorshift64_step_state (2 ^ e)) he
-gf2_build_m1_get b (suc n) (suc i) hi =
-    let he : suc b + i ≡ b + suc i = omega in
-    gf2_build_m1_get (suc b) n i omega ∙ ap (λ e. xorshift64_step_state (2 ^ e)) he
-
-gf2_m1 : List ℕ
-gf2_m1 = gf2_build_m1 0 64
-
-gf2_m1_ok : MatOk 1 gf2_m1
-unfolding gf2_m1
-gf2_m1_ok =
-    (gf2_build_m1_len 0 64,
-     λ b hb.
-       let he : 0 + b ≡ b = omega in
-       gf2_build_m1_get 0 64 b hb ∙ ap (λ e. xorshift64_step_state (2 ^ e)) he)
-
-gf2_m2 : List ℕ
-gf2_m2 = gf2_square gf2_m1
-gf2_m4 : List ℕ
-gf2_m4 = gf2_square gf2_m2
-gf2_m8 : List ℕ
-gf2_m8 = gf2_square gf2_m4
-gf2_m16 : List ℕ
-gf2_m16 = gf2_square gf2_m8
-gf2_m32 : List ℕ
-gf2_m32 = gf2_square gf2_m16
-gf2_m64 : List ℕ
-gf2_m64 = gf2_square gf2_m32
-gf2_m128 : List ℕ
-gf2_m128 = gf2_square gf2_m64
-gf2_m256 : List ℕ
-gf2_m256 = gf2_square gf2_m128
-
-gf2_m256_ok : MatOk 256 gf2_m256
-unfolding gf2_m2 gf2_m4 gf2_m8 gf2_m16 gf2_m32 gf2_m64 gf2_m128 gf2_m256
-gf2_m256_ok =
-    gf2_square_ok 128 gf2_m128
-      (gf2_square_ok 64 gf2_m64
-        (gf2_square_ok 32 gf2_m32
-          (gf2_square_ok 16 gf2_m16
-            (gf2_square_ok 8 gf2_m8
-              (gf2_square_ok 4 gf2_m4
-                (gf2_square_ok 2 gf2_m2
-                  (gf2_square_ok 1 gf2_m1 gf2_m1_ok)))))))
-
-gf2_nib_val : List ℕ → ℕ → ℕ → ℕ
-gf2_nib_val m k nib =
-    bit_xor
-      (bit_xor (cond (test_bit nib 0) (get_or m (4 * k) 0) 0)
-               (cond (test_bit nib 1) (get_or m (4 * k + 1) 0) 0))
-      (bit_xor (cond (test_bit nib 2) (get_or m (4 * k + 2) 0) 0)
-               (cond (test_bit nib 3) (get_or m (4 * k + 3) 0) 0))
-
-gf2_build_tbl : List ℕ → ℕ → ℕ → List ℕ
-gf2_build_tbl _ _ zero = []
-gf2_build_tbl m idx (suc n) = gf2_nib_val m (idx / 16) (idx % 16) ∷ gf2_build_tbl m (suc idx) n
-
-gf2_build_tbl_get : (m : List ℕ) (start n off : ℕ) → off < n
-    → get_or (gf2_build_tbl m start n) off 0 ≡ gf2_nib_val m ((start + off) / 16) ((start + off) % 16)
-unfolding gf2_build_tbl
-gf2_build_tbl_get _ _ zero _ ho = absurd omega
-gf2_build_tbl_get m start (suc _) zero _ =
-    let hz : start ≡ start + 0 = omega in
-    ap (λ z. gf2_nib_val m (z / 16) (z % 16)) hz
-gf2_build_tbl_get m start (suc n) (suc off) ho =
-    let hz : suc start + off ≡ start + suc off = omega in
-    gf2_build_tbl_get m (suc start) n off omega
-    ∙ ap (λ z. gf2_nib_val m (z / 16) (z % 16)) hz
-
--- Single computational reflection check: all 256 table entries in `.rodata` match `gf2_m256`!
-jump256_tbl_eq {𝓁} : (contracts.JUMP256_NIBBLE-value {𝓁}).now ≡ gf2_build_tbl gf2_m256 0 256
-unfolding gf2_build_tbl gf2_nib_val gf2_m256 gf2_m128 gf2_m64 gf2_m32 gf2_m16 gf2_m8 gf2_m4 gf2_m2 gf2_m1 gf2_square gf2_mul gf2_mul_go gf2_build_m1 test_bit
-jump256_tbl_eq = refl
-
-nib_decomp_4 : (k nib : ℕ) → nib < 16
-    → nib * 2 ^ (4 * k)
-      ≡ bit_xor
-          (bit_xor (cond (test_bit nib 0) (2 ^ (4 * k)) 0)
-                   (cond (test_bit nib 1) (2 ^ (4 * k + 1)) 0))
-          (bit_xor (cond (test_bit nib 2) (2 ^ (4 * k + 2)) 0)
-                   (cond (test_bit nib 3) (2 ^ (4 * k + 3)) 0))
-nib_decomp_4 k nib hnib =
-    let h4 : nib < 2 ^ 4 = omega hnib in
-    eq_of_test_bit-eq _ _ λ i.
-      let c : (i < 4 * k) ⊎ (i ≡ 4 * k) ⊎ (i ≡ 4 * k + 1) ⊎ (i ≡ 4 * k + 2) ⊎ (i ≡ 4 * k + 3) ⊎ (4 * k + 4 ≤ i) = omega in
-      elim c [
-        inl h0 ↦ simp digit_laws grind_qf
-      | inr r1 ↦ elim r1 [
-          inl h1 ↦ simp digit_laws grind_qf
-        | inr r2 ↦ elim r2 [
-            inl h2 ↦ simp digit_laws grind_qf
-          | inr r3 ↦ elim r3 [
-              inl h3 ↦ simp digit_laws grind_qf
-            | inr r4 ↦ elim r4 [
-                inl h4' ↦ simp digit_laws grind_qf
-              | inr hge ↦ simp (digit_laws, test_bit_of_lt-two-pow 4 nib (i - 4 * k) h4 omega) grind_qf
-              ]
-            ]
-          ]
-        ]
-      ]
-
-gf2_nib_val_ok : (k nib : ℕ) → k < 16 → nib < 16
-    → gf2_nib_val gf2_m256 k nib ≡ xorshift64_state_after (nib * 2 ^ (4 * k)) 256
-unfolding gf2_nib_val
-gf2_nib_val_ok k nib hk hnib =
-    let c0 : cond (test_bit nib 0) (get_or gf2_m256 (4 * k) 0) 0
-           ≡ xorshift64_state_after (cond (test_bit nib 0) (2 ^ (4 * k)) 0) 256 =
-        ap (λ v. cond (test_bit nib 0) v 0) (gf2_m256_ok.1 (4 * k) omega)
-        ∙ sym (state_after_cond_zero (test_bit nib 0) (2 ^ (4 * k)) 256) in
-    let c1 : cond (test_bit nib 1) (get_or gf2_m256 (4 * k + 1) 0) 0
-           ≡ xorshift64_state_after (cond (test_bit nib 1) (2 ^ (4 * k + 1)) 0) 256 =
-        ap (λ v. cond (test_bit nib 1) v 0) (gf2_m256_ok.1 (4 * k + 1) omega)
-        ∙ sym (state_after_cond_zero (test_bit nib 1) (2 ^ (4 * k + 1)) 256) in
-    let c2 : cond (test_bit nib 2) (get_or gf2_m256 (4 * k + 2) 0) 0
-           ≡ xorshift64_state_after (cond (test_bit nib 2) (2 ^ (4 * k + 2)) 0) 256 =
-        ap (λ v. cond (test_bit nib 2) v 0) (gf2_m256_ok.1 (4 * k + 2) omega)
-        ∙ sym (state_after_cond_zero (test_bit nib 2) (2 ^ (4 * k + 2)) 256) in
-    let c3 : cond (test_bit nib 3) (get_or gf2_m256 (4 * k + 3) 0) 0
-           ≡ xorshift64_state_after (cond (test_bit nib 3) (2 ^ (4 * k + 3)) 0) 256 =
-        ap (λ v. cond (test_bit nib 3) v 0) (gf2_m256_ok.1 (4 * k + 3) omega)
-        ∙ sym (state_after_cond_zero (test_bit nib 3) (2 ^ (4 * k + 3)) 256) in
-    let p01 : bit_xor (cond (test_bit nib 0) (get_or gf2_m256 (4 * k) 0) 0)
-                      (cond (test_bit nib 1) (get_or gf2_m256 (4 * k + 1) 0) 0)
-            ≡ xorshift64_state_after
-                (bit_xor (cond (test_bit nib 0) (2 ^ (4 * k)) 0)
-                         (cond (test_bit nib 1) (2 ^ (4 * k + 1)) 0)) 256 =
-        (λ j. bit_xor (c0 j) (c1 j))
-        ∙ sym (xorshift64_state_after_xor _ _ 256) in
-    let p23 : bit_xor (cond (test_bit nib 2) (get_or gf2_m256 (4 * k + 2) 0) 0)
-                      (cond (test_bit nib 3) (get_or gf2_m256 (4 * k + 3) 0) 0)
-            ≡ xorshift64_state_after
-                (bit_xor (cond (test_bit nib 2) (2 ^ (4 * k + 2)) 0)
-                         (cond (test_bit nib 3) (2 ^ (4 * k + 3)) 0)) 256 =
-        (λ j. bit_xor (c2 j) (c3 j))
-        ∙ sym (xorshift64_state_after_xor _ _ 256) in
-    (λ j. bit_xor (p01 j) (p23 j))
-    ∙ sym (xorshift64_state_after_xor _ _ 256)
-    ∙ ap (λ z. xorshift64_state_after z 256) (sym (nib_decomp_4 k nib hnib))
-
-pub jump256_nibble-returns {𝓁} : needs.jump256_nibble-returns-goal {𝓁}
-jump256_nibble-returns known =
-    let k = known.args.k in
-    let nib = known.args.nib in
-    let hk = known.requires.0 in
-    let hnib = known.requires.1 in
-    let hval : known.element-value.value ≡ get_or (contracts.JUMP256_NIBBLE-value {𝓁}).now (k * 16 + nib) 0 =
-        sym (get_or_of_get_elem? (contracts.JUMP256_NIBBLE-value {𝓁}).now (k * 16 + nib) known.element-value.value known.element-value.is) in
-    let hdiv : (0 + (k * 16 + nib)) / 16 ≡ k = omega in
-    let hmod : (0 + (k * 16 + nib)) % 16 ≡ nib = omega in
-    let htbl : get_or (contracts.JUMP256_NIBBLE-value {𝓁}).now (k * 16 + nib) 0
-             ≡ gf2_nib_val gf2_m256 k nib =
-        ap (λ t. get_or t (k * 16 + nib) 0) (jump256_tbl_eq {𝓁})
-        ∙ gf2_build_tbl_get gf2_m256 0 256 (k * 16 + nib) omega
-        ∙ (λ j. gf2_nib_val gf2_m256 (hdiv j) (hmod j)) in
-    hval ∙ htbl ∙ gf2_nib_val_ok k nib hk hnib
-
--- Nibble decomposition of any 64-bit word `s < 2^64`
-abbrev nib_of : ℕ → ℕ → ℕ
-nib_of s k = bit_and (s / 2 ^ (4 * k)) 15 * 2 ^ (4 * k)
-
-test_bit_15 : (i : ℕ) → test_bit 15 i ≡ ltb i 4
-test_bit_15 i = test_bit-two-pow-sub-one 4 i
-
-nibble_group4 : (s k : ℕ)
-    → bit_xor (bit_xor (bit_xor (nib_of s k) (nib_of s (k + 1))) (nib_of s (k + 2))) (nib_of s (k + 3))
-      ≡ bit_and (s / 2 ^ (4 * k)) (2 ^ 16 - 1) * 2 ^ (4 * k)
-nibble_group4 s k =
-    eq_of_test_bit-eq _ _ λ i.
-      simp (digit_laws, test_bit_15) grind_qf
-
-word64_from_groups4 : (s : ℕ) → s < U64_MOD
-    → bit_xor
-        (bit_xor (bit_and (s / 2 ^ 0) (2 ^ 16 - 1) * 2 ^ 0)
-                 (bit_and (s / 2 ^ 16) (2 ^ 16 - 1) * 2 ^ 16))
-        (bit_xor (bit_and (s / 2 ^ 32) (2 ^ 16 - 1) * 2 ^ 32)
-                 (bit_and (s / 2 ^ 48) (2 ^ 16 - 1) * 2 ^ 48))
-      ≡ s
-word64_from_groups4 s hs =
-    eq_of_test_bit-eq _ _ λ i.
-      let cmp : (i < 64) ⊎ (64 ≤ i) = omega in
-      elim cmp [
-        inl hlt ↦ simp digit_laws grind_qf
-      | inr hge ↦ simp (digit_laws, test_bit_of_lt-two-pow 64 s i hs hge) grind_qf
-      ]
-
-pub xorshift64_jump256-returns {𝓁} : needs.xorshift64_jump256-returns-goal {𝓁}
-xorshift64_jump256-returns known =
-    let s = known.args.s in
-    let g0 : known.t0.result ≡ xorshift64_state_after (bit_and (s / 2 ^ 0) (2 ^ 16 - 1) * 2 ^ 0) 256 =
-        known.t0.is
-        ∙ (λ j. bit_xor (bit_xor (bit_xor (known.jump256_nibble.ensures.value j) (known.jump256_nibble-2.ensures.value j))
-                                 (known.jump256_nibble-3.ensures.value j))
-                        (known.jump256_nibble-4.ensures.value j))
-        ∙ ap (λ z. bit_xor z (xorshift64_state_after (nib_of s 3) 256))
-            (ap (λ z. bit_xor z (xorshift64_state_after (nib_of s 2) 256))
-                (sym (xorshift64_state_after_xor (bit_and s 15 * 2 ^ 0) (nib_of s 1) 256))
-             ∙ sym (xorshift64_state_after_xor _ (nib_of s 2) 256))
-        ∙ sym (xorshift64_state_after_xor _ (nib_of s 3) 256)
-        ∙ ap (λ z. xorshift64_state_after z 256)
-            (let hs0 : s ≡ s / 2 ^ 0 = omega in
-             ap (λ x. bit_xor (bit_xor (bit_xor (bit_and x 15 * 2 ^ 0) (nib_of s 1)) (nib_of s 2)) (nib_of s 3)) hs0
-             ∙ nibble_group4 s 0) in
-    let g1 : known.t1.result ≡ xorshift64_state_after (bit_and (s / 2 ^ 16) (2 ^ 16 - 1) * 2 ^ 16) 256 =
-        known.t1.is
-        ∙ (λ j. bit_xor (bit_xor (bit_xor (known.jump256_nibble-5.ensures.value j) (known.jump256_nibble-6.ensures.value j))
-                                 (known.jump256_nibble-7.ensures.value j))
-                        (known.jump256_nibble-8.ensures.value j))
-        ∙ ap (λ z. bit_xor z (xorshift64_state_after (nib_of s 7) 256))
-            (ap (λ z. bit_xor z (xorshift64_state_after (nib_of s 6) 256))
-                (sym (xorshift64_state_after_xor (nib_of s 4) (nib_of s 5) 256))
-             ∙ sym (xorshift64_state_after_xor _ (nib_of s 6) 256))
-        ∙ sym (xorshift64_state_after_xor _ (nib_of s 7) 256)
-        ∙ ap (λ z. xorshift64_state_after z 256) (nibble_group4 s 4) in
-    let g2 : known.t2.result ≡ xorshift64_state_after (bit_and (s / 2 ^ 32) (2 ^ 16 - 1) * 2 ^ 32) 256 =
-        known.t2.is
-        ∙ (λ j. bit_xor (bit_xor (bit_xor (known.jump256_nibble-9.ensures.value j) (known.jump256_nibble-10.ensures.value j))
-                                 (known.jump256_nibble-11.ensures.value j))
-                        (known.jump256_nibble-12.ensures.value j))
-        ∙ ap (λ z. bit_xor z (xorshift64_state_after (nib_of s 11) 256))
-            (ap (λ z. bit_xor z (xorshift64_state_after (nib_of s 10) 256))
-                (sym (xorshift64_state_after_xor (nib_of s 8) (nib_of s 9) 256))
-             ∙ sym (xorshift64_state_after_xor _ (nib_of s 10) 256))
-        ∙ sym (xorshift64_state_after_xor _ (nib_of s 11) 256)
-        ∙ ap (λ z. xorshift64_state_after z 256) (nibble_group4 s 8) in
-    let g3 : known.t3.result ≡ xorshift64_state_after (bit_and (s / 2 ^ 48) (2 ^ 16 - 1) * 2 ^ 48) 256 =
-        known.t3.is
-        ∙ (λ j. bit_xor (bit_xor (bit_xor (known.jump256_nibble-13.ensures.value j) (known.jump256_nibble-14.ensures.value j))
-                                 (known.jump256_nibble-15.ensures.value j))
-                        (known.jump256_nibble-16.ensures.value j))
-        ∙ ap (λ z. bit_xor z (xorshift64_state_after (nib_of s 15) 256))
-            (ap (λ z. bit_xor z (xorshift64_state_after (nib_of s 14) 256))
-                (sym (xorshift64_state_after_xor (nib_of s 12) (nib_of s 13) 256))
-             ∙ sym (xorshift64_state_after_xor _ (nib_of s 14) 256))
-        ∙ sym (xorshift64_state_after_xor _ (nib_of s 15) 256)
-        ∙ ap (λ z. xorshift64_state_after z 256) (nibble_group4 s 12) in
-    let g01 = (λ j. bit_xor (g0 j) (g1 j)) ∙ sym (xorshift64_state_after_xor _ _ 256) in
-    let g23 = (λ j. bit_xor (g2 j) (g3 j)) ∙ sym (xorshift64_state_after_xor _ _ 256) in
-    (λ j. bit_xor (g01 j) (g23 j))
-    ∙ sym (xorshift64_state_after_xor _ _ 256)
-    ∙ ap (λ z. xorshift64_state_after z 256) (word64_from_groups4 s known.ranges.s)
-
--- ============================================================================
--- 5. `xorshift64_step_u64x4_mul`, `xorshift64_fill_16x64_mul`,
---    `xorshift64_transpose_sub1_16x64`, and `xorshift64_batch_floor`
--- ============================================================================
-
-pub xorshift64_step_u64x4_mul-returns-clause-next_state {𝓁} : needs.xorshift64_step_u64x4_mul-returns-clause-next_state-goal {𝓁}
-unfolding replicate zip_with
-xorshift64_step_u64x4_mul-returns-clause-next_state known =
-    let hst = list_eq4 known.args.state known.ranges.state-length in
-    grind_qf (hst, known.splat.ensures.value, known.shr.ensures.value, known.bitxor-s.ensures.value,
-              known.splat-2.ensures.value, known.shl.ensures.value, known.bitxor-s-2.ensures.value,
-              known.splat-3.ensures.value, known.shr-2.ensures.value, known.bitxor-s-3.ensures.value)
-
-pub xorshift64_step_u64x4_mul-returns {𝓁} : needs.xorshift64_step_u64x4_mul-returns-goal {𝓁}
-unfolding replicate zip_with
-xorshift64_step_u64x4_mul-returns known =
-    let hst = list_eq4 known.args.state known.ranges.state-length in
-    grind_qf (hst, known.splat.ensures.value, known.shr.ensures.value, known.bitxor-s.ensures.value,
-              known.splat-2.ensures.value, known.shl.ensures.value, known.bitxor-s-2.ensures.value,
-              known.splat-3.ensures.value, known.shr-2.ensures.value, known.bitxor-s-3.ensures.value,
-              known.splat-4.ensures.value, known.mul-out.ensures.value)
+    floor_xorshift64_state_after_add (xorshift64_step_state s) m n ∙ ap (xorshift64_state_after s) h
 
 -- Helper: `get_elem? (map f xs) l ≡ Some (f y)` when `get_elem? xs l ≡ Some y`
 get_elem?_map : (f : ℕ → ℕ) (xs : List ℕ) (l y : ℕ)
@@ -1068,9 +648,10 @@ xorshift64_fill_16x64_mul-rng_fill_tile-preserved known =
     let s1 = known.args.s1 in
     let s2 = known.args.s2 in
     let s3 = known.args.s3 in
-    let hlen : length known.borrow-store_u64x4-4.new ≡ 1024 =
-        known.store_u64x4-4.ensures.len ∙ known.store_u64x4-3.ensures.len
-        ∙ known.store_u64x4-2.ensures.len ∙ known.store_u64x4.ensures.len ∙ inv.1 in
+    let hlen0 : length known.borrow-store_u64x4.new ≡ 1024 = known.store_u64x4.ensures.len ∙ inv.1 in
+    let hlen1 : length known.borrow-store_u64x4-2.new ≡ 1024 = known.store_u64x4-2.ensures.len ∙ hlen0 in
+    let hlen2 : length known.borrow-store_u64x4-3.new ≡ 1024 = known.store_u64x4-3.ensures.len ∙ hlen1 in
+    let hlen : length known.borrow-store_u64x4-4.new ≡ 1024 = known.store_u64x4-4.ensures.len ∙ hlen2 in
     let hst0 : (l : ℕ) → l < 4 → get_elem? known.xorshift64_step_u64x4_mul-n0.result.0 l
                                   ≡ Some (xorshift64_state_after (floor_lane_u64 s0 l) known.j.result) =
         λ l hl.
@@ -1097,40 +678,57 @@ xorshift64_fill_16x64_mul-rng_fill_tile-preserved known =
           ∙ ap Some (sym (floor_state_after_add1 (floor_lane_u64 s3 l) j0) ∙ ap (xorshift64_state_after (floor_lane_u64 s3 l)) (sym known.j.is)) in
     let hbuf : (t : ℕ) → t < known.j.result → (k : ℕ) → k < 16
              → get_elem? known.borrow-store_u64x4-4.new (t * 16 + k)
-               ≡ Some (floor_xorshift64_mul (xorshift64_step_state (xorshift64_state_after (floor_lane16 s0 s1 s2 s3 k) t))) =
+               ≡ Some (xorshift64_mul (xorshift64_step_state (xorshift64_state_after (floor_lane16 s0 s1 s2 s3 k) t))) =
         λ t ht k hk.
+          let idx = t * 16 + k in
+          let hidx_lt : idx < 1024 = omega (ht, hk, known.j.is, known.rng_fill_tile-test.is) in
           let cmp : (t < j0) ⊎ (t ≡ j0) = omega (ht, known.j.is) in
           elim cmp [
             inl hlt ↦
-              known.store_u64x4-4.ensures.outside (t * 16 + k) (inl (omega (hlt, hk, known.off.is)))
-              ∙ known.store_u64x4-3.ensures.outside (t * 16 + k) (inl (omega (hlt, hk, known.off.is)))
-              ∙ known.store_u64x4-2.ensures.outside (t * 16 + k) (inl (omega (hlt, hk, known.off.is)))
-              ∙ known.store_u64x4.ensures.outside (t * 16 + k) (inl (omega (hlt, hk, known.off.is)))
+              u64_elem_eq_of_get_or _ _ idx idx (omega (hlen, hidx_lt)) (omega (hlen2, hidx_lt))
+                (known.store_u64x4-4.ensures.before idx (omega (hlt, hk, known.off.is)))
+              ∙ u64_elem_eq_of_get_or _ _ idx idx (omega (hlen2, hidx_lt)) (omega (hlen1, hidx_lt))
+                  (known.store_u64x4-3.ensures.before idx (omega (hlt, hk, known.off.is)))
+              ∙ u64_elem_eq_of_get_or _ _ idx idx (omega (hlen1, hidx_lt)) (omega (hlen0, hidx_lt))
+                  (known.store_u64x4-2.ensures.before idx (omega (hlt, hk, known.off.is)))
+              ∙ u64_elem_eq_of_get_or _ _ idx idx (omega (hlen0, hidx_lt)) (omega (inv.1, hidx_lt))
+                  (known.store_u64x4.ensures.before idx (omega (hlt, hk, known.off.is)))
               ∙ inv.6 t hlt k hk
           | inr heq ↦
               let seg : (k < 4) ⊎ ((4 ≤ k) × (k < 8)) ⊎ ((8 ≤ k) × (k < 12)) ⊎ ((12 ≤ k) × (k < 16)) = omega hk in
               elim seg [
                 inl c0 ↦
-                  known.store_u64x4-4.ensures.outside (t * 16 + k) (inl (omega (heq, c0, known.off.is)))
-                  ∙ known.store_u64x4-3.ensures.outside (t * 16 + k) (inl (omega (heq, c0, known.off.is)))
-                  ∙ known.store_u64x4-2.ensures.outside (t * 16 + k) (inl (omega (heq, c0, known.off.is)))
+                  u64_elem_eq_of_get_or _ _ idx idx (omega (hlen, hidx_lt)) (omega (hlen2, hidx_lt))
+                    (known.store_u64x4-4.ensures.before idx (omega (heq, c0, known.off.is)))
+                  ∙ u64_elem_eq_of_get_or _ _ idx idx (omega (hlen2, hidx_lt)) (omega (hlen1, hidx_lt))
+                      (known.store_u64x4-3.ensures.before idx (omega (heq, c0, known.off.is)))
+                  ∙ u64_elem_eq_of_get_or _ _ idx idx (omega (hlen1, hidx_lt)) (omega (hlen0, hidx_lt))
+                      (known.store_u64x4-2.ensures.before idx (omega (heq, c0, known.off.is)))
                   ∙ ap (get_elem? known.borrow-store_u64x4.new) (omega (heq, known.off.is))
-                  ∙ known.store_u64x4.ensures.written k c0
+                  ∙ u64_elem_eq_of_get_or _ _ (known.off.result + k) k
+                      (omega (hlen0, hidx_lt, heq, known.off.is))
+                      (omega (known.xorshift64_step_u64x4_mul-n0.range-field-1-length, c0))
+                      (known.store_u64x4.ensures.inside k c0)
                   ∙ ap (λ v. get_elem? v k) known.xorshift64_step_u64x4_mul-n0.ensures.value
-                  ∙ get_elem?_map (λ x. floor_xorshift64_mul (xorshift64_step_state x)) known.rng_fill_tile.v0 k _ (inv.2 k c0)
-                  ∙ ap (λ z. Some (floor_xorshift64_mul (xorshift64_step_state z)))
+                  ∙ get_elem?_map (λ x. xorshift64_mul (xorshift64_step_state x)) known.rng_fill_tile.v0 k _ (inv.2 k c0)
+                  ∙ ap (λ z. Some (xorshift64_mul (xorshift64_step_state z)))
                       ((λ j. xorshift64_state_after (sym (lane16_s0 s0 s1 s2 s3 k known.ranges.s0-length c0) j) (sym heq j)))
               | inr r1 ↦ elim r1 [
                   inl c1 ↦
                     let l = k - 4 in
                     let hk1 : 4 + l ≡ k = omega c1 in
-                    known.store_u64x4-4.ensures.outside (t * 16 + k) (inl (omega (heq, c1, known.off.is)))
-                    ∙ known.store_u64x4-3.ensures.outside (t * 16 + k) (inl (omega (heq, c1, known.off.is)))
+                    u64_elem_eq_of_get_or _ _ idx idx (omega (hlen, hidx_lt)) (omega (hlen2, hidx_lt))
+                      (known.store_u64x4-4.ensures.before idx (omega (heq, c1, known.off.is)))
+                    ∙ u64_elem_eq_of_get_or _ _ idx idx (omega (hlen2, hidx_lt)) (omega (hlen1, hidx_lt))
+                        (known.store_u64x4-3.ensures.before idx (omega (heq, c1, known.off.is)))
                     ∙ ap (get_elem? known.borrow-store_u64x4-2.new) (omega (heq, c1, known.off.is))
-                    ∙ known.store_u64x4-2.ensures.written l omega
+                    ∙ u64_elem_eq_of_get_or _ _ (known.off.result + 4 + l) l
+                        (omega (hlen1, hidx_lt, heq, c1, known.off.is))
+                        (omega (known.xorshift64_step_u64x4_mul-n1.range-field-1-length, c1))
+                        (known.store_u64x4-2.ensures.inside l omega)
                     ∙ ap (λ v. get_elem? v l) known.xorshift64_step_u64x4_mul-n1.ensures.value
-                    ∙ get_elem?_map (λ x. floor_xorshift64_mul (xorshift64_step_state x)) known.rng_fill_tile.v1 l _ (inv.3 l omega)
-                    ∙ ap (λ z. Some (floor_xorshift64_mul (xorshift64_step_state z)))
+                    ∙ get_elem?_map (λ x. xorshift64_mul (xorshift64_step_state x)) known.rng_fill_tile.v1 l _ (inv.3 l omega)
+                    ∙ ap (λ z. Some (xorshift64_mul (xorshift64_step_state z)))
                         ((λ j. xorshift64_state_after
                           ((sym (lane16_s1 s0 s1 s2 s3 l known.ranges.s0-length known.ranges.s1-length omega)
                             ∙ ap (floor_lane16 s0 s1 s2 s3) hk1) j)
@@ -1139,12 +737,16 @@ xorshift64_fill_16x64_mul-rng_fill_tile-preserved known =
                     inl c2 ↦
                       let l = k - 8 in
                       let hk2 : 8 + l ≡ k = omega c2 in
-                      known.store_u64x4-4.ensures.outside (t * 16 + k) (inl (omega (heq, c2, known.off.is)))
+                      u64_elem_eq_of_get_or _ _ idx idx (omega (hlen, hidx_lt)) (omega (hlen2, hidx_lt))
+                        (known.store_u64x4-4.ensures.before idx (omega (heq, c2, known.off.is)))
                       ∙ ap (get_elem? known.borrow-store_u64x4-3.new) (omega (heq, c2, known.off.is))
-                      ∙ known.store_u64x4-3.ensures.written l omega
+                      ∙ u64_elem_eq_of_get_or _ _ (known.off.result + 8 + l) l
+                          (omega (hlen2, hidx_lt, heq, c2, known.off.is))
+                          (omega (known.xorshift64_step_u64x4_mul-n2.range-field-1-length, c2))
+                          (known.store_u64x4-3.ensures.inside l omega)
                       ∙ ap (λ v. get_elem? v l) known.xorshift64_step_u64x4_mul-n2.ensures.value
-                      ∙ get_elem?_map (λ x. floor_xorshift64_mul (xorshift64_step_state x)) known.rng_fill_tile.v2 l _ (inv.4 l omega)
-                      ∙ ap (λ z. Some (floor_xorshift64_mul (xorshift64_step_state z)))
+                      ∙ get_elem?_map (λ x. xorshift64_mul (xorshift64_step_state x)) known.rng_fill_tile.v2 l _ (inv.4 l omega)
+                      ∙ ap (λ z. Some (xorshift64_mul (xorshift64_step_state z)))
                           ((λ j. xorshift64_state_after
                             ((sym (lane16_s2 s0 s1 s2 s3 l known.ranges.s0-length known.ranges.s1-length known.ranges.s2-length omega)
                               ∙ ap (floor_lane16 s0 s1 s2 s3) hk2) j)
@@ -1153,10 +755,13 @@ xorshift64_fill_16x64_mul-rng_fill_tile-preserved known =
                       let l = k - 12 in
                       let hk3 : 12 + l ≡ k = omega c3 in
                       ap (get_elem? known.borrow-store_u64x4-4.new) (omega (heq, c3, known.off.is))
-                      ∙ known.store_u64x4-4.ensures.written l omega
+                      ∙ u64_elem_eq_of_get_or _ _ (known.off.result + 12 + l) l
+                          (omega (hlen, hidx_lt, heq, c3, known.off.is))
+                          (omega (known.xorshift64_step_u64x4_mul-n3.range-field-1-length, c3))
+                          (known.store_u64x4-4.ensures.inside l omega)
                       ∙ ap (λ v. get_elem? v l) known.xorshift64_step_u64x4_mul-n3.ensures.value
-                      ∙ get_elem?_map (λ x. floor_xorshift64_mul (xorshift64_step_state x)) known.rng_fill_tile.v3 l _ (inv.5 l omega)
-                      ∙ ap (λ z. Some (floor_xorshift64_mul (xorshift64_step_state z)))
+                      ∙ get_elem?_map (λ x. xorshift64_mul (xorshift64_step_state x)) known.rng_fill_tile.v3 l _ (inv.5 l omega)
+                      ∙ ap (λ z. Some (xorshift64_mul (xorshift64_step_state z)))
                           ((λ j. xorshift64_state_after
                             ((sym (lane16_s3 s0 s1 s2 s3 l known.ranges.s0-length known.ranges.s1-length known.ranges.s2-length omega)
                               ∙ ap (floor_lane16 s0 s1 s2 s3) hk3) j)
@@ -1365,7 +970,7 @@ jump_chain : (init a b c : ℕ) (x y : ℕ)
     → y ≡ xorshift64_state_after x b
     → y ≡ xorshift64_state_after init c
 jump_chain init a b _ _ _ hab hx hy =
-    hy ∙ ap (λ z. xorshift64_state_after z b) hx ∙ xorshift64_state_after_add init a b ∙ ap (xorshift64_state_after init) hab
+    hy ∙ ap (λ z. xorshift64_state_after z b) hx ∙ floor_xorshift64_state_after_add init a b ∙ ap (xorshift64_state_after init) hab
 
 -- Helper: pointwise check on 4-element literal `[a, b, c, d]`
 elem4_cases : (a b c d : ℕ) (P : ℕ → ℕ)
@@ -1450,7 +1055,7 @@ xorshift64_batch_floor-rng_floor_tile-preserved known =
           let he : base + l * 256 + t0 + 64 ≡ base + l * 256 + known.t.result = omega known.t.is in
           known.xorshift64_fill_16x64_mul-n0.ensures.st0 l hl
           ∙ ap (λ z. Some (xorshift64_state_after z 64)) (get_or_of_get_elem? v0 l _ (inv.3 l hl))
-          ∙ ap Some (xorshift64_state_after_add init (base + l * 256 + t0) 64
+          ∙ ap Some (floor_xorshift64_state_after_add init (base + l * 256 + t0) 64
                      ∙ ap (xorshift64_state_after init) he) in
     let hv1_next : (l : ℕ) → l < 4 → get_elem? known.xorshift64_fill_16x64_mul-n0.result.1 l
                                       ≡ Some (xorshift64_state_after init (base + (l + 4) * 256 + known.t.result)) =
@@ -1458,7 +1063,7 @@ xorshift64_batch_floor-rng_floor_tile-preserved known =
           let he : base + (l + 4) * 256 + t0 + 64 ≡ base + (l + 4) * 256 + known.t.result = omega known.t.is in
           known.xorshift64_fill_16x64_mul-n0.ensures.st1 l hl
           ∙ ap (λ z. Some (xorshift64_state_after z 64)) (get_or_of_get_elem? v1 l _ (inv.4 l hl))
-          ∙ ap Some (xorshift64_state_after_add init (base + (l + 4) * 256 + t0) 64
+          ∙ ap Some (floor_xorshift64_state_after_add init (base + (l + 4) * 256 + t0) 64
                      ∙ ap (xorshift64_state_after init) he) in
     let hv2_next : (l : ℕ) → l < 4 → get_elem? known.xorshift64_fill_16x64_mul-n0.result.2 l
                                       ≡ Some (xorshift64_state_after init (base + (l + 8) * 256 + known.t.result)) =
@@ -1466,7 +1071,7 @@ xorshift64_batch_floor-rng_floor_tile-preserved known =
           let he : base + (l + 8) * 256 + t0 + 64 ≡ base + (l + 8) * 256 + known.t.result = omega known.t.is in
           known.xorshift64_fill_16x64_mul-n0.ensures.st2 l hl
           ∙ ap (λ z. Some (xorshift64_state_after z 64)) (get_or_of_get_elem? v2 l _ (inv.5 l hl))
-          ∙ ap Some (xorshift64_state_after_add init (base + (l + 8) * 256 + t0) 64
+          ∙ ap Some (floor_xorshift64_state_after_add init (base + (l + 8) * 256 + t0) 64
                      ∙ ap (xorshift64_state_after init) he) in
     let hv3_next : (l : ℕ) → l < 4 → get_elem? known.xorshift64_fill_16x64_mul-n0.result.3 l
                                       ≡ Some (xorshift64_state_after init (base + (l + 12) * 256 + known.t.result)) =
@@ -1474,7 +1079,7 @@ xorshift64_batch_floor-rng_floor_tile-preserved known =
           let he : base + (l + 12) * 256 + t0 + 64 ≡ base + (l + 12) * 256 + known.t.result = omega known.t.is in
           known.xorshift64_fill_16x64_mul-n0.ensures.st3 l hl
           ∙ ap (λ z. Some (xorshift64_state_after z 64)) (get_or_of_get_elem? v3 l _ (inv.6 l hl))
-          ∙ ap Some (xorshift64_state_after_add init (base + (l + 12) * 256 + t0) 64
+          ∙ ap Some (floor_xorshift64_state_after_add init (base + (l + 12) * 256 + t0) 64
                      ∙ ap (xorshift64_state_after init) he) in
     let hlane16 : (p : ℕ) → p < 16 → floor_lane16 v0 v1 v2 v3 p ≡ xorshift64_state_after init (base + p * 256 + t0) =
         λ p hp.
@@ -1538,7 +1143,7 @@ xorshift64_batch_floor-rng_floor_tile-preserved known =
               let hj : j < 64 = omega (hr, known.t.is, hge) in
               let hidx : base + p * 256 + r ≡ (base + t0) + p * 256 + j = omega hge in
               let hbuf_elem : floor_lane_u64 known.index-2.result.now (j * 16 + p)
-                            ≡ floor_xorshift64_mul (xorshift64_step_state (xorshift64_state_after (floor_lane16 v0 v1 v2 v3 p) j)) =
+                            ≡ xorshift64_mul (xorshift64_step_state (xorshift64_state_after (floor_lane16 v0 v1 v2 v3 p) j)) =
                   ap (λ b. floor_lane_u64 b (j * 16 + p)) hbuf_eq
                   ∙ get_or_of_get_elem? known.borrow.new (j * 16 + p) _
                       (known.xorshift64_fill_16x64_mul-n0.ensures.buf_elems j hj p hp) in
@@ -1546,7 +1151,7 @@ xorshift64_batch_floor-rng_floor_tile-preserved known =
                            ≡ xorshift64_state_after init (base + p * 256 + r) =
                   let he : base + p * 256 + t0 + j ≡ base + p * 256 + r = omega hge in
                   ap (λ z. xorshift64_state_after z j) (hlane16 p hp)
-                  ∙ xorshift64_state_after_add init (base + p * 256 + t0) j
+                  ∙ floor_xorshift64_state_after_add init (base + p * 256 + t0) j
                   ∙ ap (xorshift64_state_after init) he in
               ap (get_elem? known.borrow-xorshift64_transpose_sub1_16x64.new) hidx
               ∙ known.xorshift64_transpose_sub1_16x64.ensures.written p hp j hj

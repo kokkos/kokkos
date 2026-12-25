@@ -3,7 +3,8 @@
 
 from Prim.Native.Nat use bit_and, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌^◌
 from Rattle.core.specs.Numbers.Int use signed, wrapped
-pub from Rattle.dsp_core.specs use clane_f32, cw_reduce_fma32, hypot_core_fma32, lane_f32, lane_z
+pub from Rattle.dsp_core.specs use
+    clane_f32, cw_reduce_fma32, hypot_core_fma32, lane_f32, lane_z, zero32
 from RattleIeee.Arithmetic use mul, mul_add, sub
 from RattleIeee.Bits use of_bits, to_bits
 from RattleIeee.Compare use eq, le, lt
@@ -13,10 +14,7 @@ from RattleIntegers.Integer use floor_div, pos, ◌-ℤ◌
 from reals.Rational.Rat use ℚ, ◌+◌ as ◌+ℚ◌, ◌*◌ as ◌*ℚ◌
 from std.Bool use cond, false, ◌&&◌, ◌||◌
 
--- Exact IEEE-754 binary32 constants
-abbrev pub f32_zero : Float
-f32_zero = of_bits binary32 0x00000000
-
+-- Exact IEEE-754 binary32 constants (`zero32` reused from `dsp_core`)
 abbrev pub f32_one : Float
 f32_one = of_bits binary32 0x3f800000
 
@@ -81,9 +79,9 @@ hypot_spec x y =
     let mx = cond swap ay ax in
     let mn = cond swap ax ay in
     let core = hypot_core_fma32 mn mx in
-    let is_zero = eq ax f32_zero && eq ay f32_zero in
+    let is_zero = eq ax zero32 && eq ay zero32 in
     let is_inf = eq ax f32_pos_inf || eq ay f32_pos_inf in
-    cond is_inf f32_pos_inf (cond is_zero f32_zero core)
+    cond is_inf f32_pos_inf (cond is_zero zero32 core)
 
 -- Estrin degree-10 FMA polynomial for ln(1 + f) = f + f^2 * (-0.5 + f * P7(f)).
 abbrev pub log_estrin_poly32 : Float → Float
@@ -118,9 +116,9 @@ log_spec x =
     let f = sub binary32 m f32_one in
     let poly = log_estrin_poly32 f in
     let res = cw_reduce_fma32 poly e log_ln2_lo log_ln2_hi in
-    let is_zero = eq x f32_zero in
+    let is_zero = eq x zero32 in
     let is_inf = eq x f32_pos_inf in
-    let is_nonneg = le f32_zero x in
+    let is_nonneg = le zero32 x in
     let r1 = cond is_zero f32_neg_inf res in
     let r2 = cond is_inf f32_pos_inf r1 in
     cond is_nonneg r2 canonical_nan

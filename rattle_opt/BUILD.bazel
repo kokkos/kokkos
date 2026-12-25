@@ -8,11 +8,11 @@ rattle_library(
         "//floor_complex:kokkos_floor_complex",
         "//floor_scan_rng:kokkos_floor_scan_rng",
         "//floor_simd_math:kokkos_floor_simd_math",
-        "//floor_simd_math_f64:kokkos_floor_simd_math_f64",
         "//scan_reduce_prng:kokkos_scan_reduce_prng",
         "//simd_exp_tanh:kokkos_simd_exp_tanh",
         "//simd_hypot_log:kokkos_simd_hypot_log",
         "@rattle//library/std",
+        "@rattle_dsp_proofs//math_f64",
     ],
 )
 
