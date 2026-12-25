@@ -125,66 +125,80 @@ int main(int argc, char** argv) {
   auto ref_xorshift64 = load_bin<uint64_t>(oracle_dir + "/ref_xorshift64.bin");
 
   const size_t N = in_exp.size();
-  std::vector<float> b_f32(N), o_f32(N), b_r32(N), b_i32(N), o_r32(N), o_i32(N);
-  std::vector<double> b_r64(N), b_i64(N), o_r64(N), o_i64(N);
-  std::vector<uint64_t> b_u64(N), o_u64(N);
+  std::vector<float> b_f32(N), o_f32(N), f_f32(N), b_r32(N), b_i32(N), o_r32(N), o_i32(N), f_r32(N), f_i32(N);
+  std::vector<double> b_r64(N), b_i64(N), o_r64(N), o_i64(N), f_r64(N), f_i64(N);
+  std::vector<uint64_t> b_u64(N), o_u64(N), f_u64(N);
 
   int fails = 0;
   auto check = [&](const char* name, bool ok) {
-    std::printf("PARITY %-24s : %s\n", name, ok ? "PASS" : "FAIL");
+    std::printf("PARITY %-28s : %s\n", name, ok ? "PASS" : "FAIL");
     if (!ok) ++fails;
   };
 
-  // Track 1: exp & tanh
+  // Track 1: exp & tanh (+ floor)
   kokkos_rattle_exp_f32_base(in_exp.data(), N, b_f32.data(), N);
   kokkos_rattle_exp_f32_opt(in_exp.data(), N, o_f32.data(), N);
+  kokkos_rattle_exp_f32_floor(in_exp.data(), N, f_f32.data(), N);
   uint32_t ulp_exp = 0;
   for (size_t i = 0; i < N; ++i)
-    ulp_exp = std::max(ulp_exp, ulp_diff_f32(o_f32[i], static_cast<float>(std::exp(static_cast<double>(in_exp[i])))));
+    ulp_exp = std::max(ulp_exp, ulp_diff_f32(f_f32[i], static_cast<float>(std::exp(static_cast<double>(in_exp[i])))));
   check("exp_f32 base==opt", bit_equal_f32_vec(b_f32, o_f32));
+  check("exp_f32 base==floor", bit_equal_f32_vec(b_f32, f_f32));
   check("exp_f32 <= 1 ULP", ulp_exp <= 1);
 
   kokkos_rattle_tanh_f32_base(in_tanh.data(), N, b_f32.data(), N);
   kokkos_rattle_tanh_f32_opt(in_tanh.data(), N, o_f32.data(), N);
+  kokkos_rattle_tanh_f32_floor(in_tanh.data(), N, f_f32.data(), N);
   uint32_t ulp_tanh = 0;
   for (size_t i = 0; i < N; ++i)
-    ulp_tanh = std::max(ulp_tanh, ulp_diff_f32(o_f32[i], static_cast<float>(std::tanh(static_cast<double>(in_tanh[i])))));
+    ulp_tanh = std::max(ulp_tanh, ulp_diff_f32(f_f32[i], static_cast<float>(std::tanh(static_cast<double>(in_tanh[i])))));
   check("tanh_f32 base==opt", bit_equal_f32_vec(b_f32, o_f32));
+  check("tanh_f32 base==floor", bit_equal_f32_vec(b_f32, f_f32));
   check("tanh_f32 <= 2 ULP", ulp_tanh <= 2);
 
-  // Track 2: hypot & log
+  // Track 2: hypot & log (+ floor)
   kokkos_rattle_hypot_f32_base(in_hx.data(), N, in_hy.data(), N, b_f32.data(), N);
   kokkos_rattle_hypot_f32_opt(in_hx.data(), N, in_hy.data(), N, o_f32.data(), N);
+  kokkos_rattle_hypot_f32_floor(in_hx.data(), N, in_hy.data(), N, f_f32.data(), N);
   uint32_t ulp_hypot = 0;
   for (size_t i = 0; i < N; ++i)
-    ulp_hypot = std::max(ulp_hypot, ulp_diff_f32(o_f32[i], static_cast<float>(std::hypot(static_cast<double>(in_hx[i]), static_cast<double>(in_hy[i])))));
+    ulp_hypot = std::max(ulp_hypot, ulp_diff_f32(f_f32[i], static_cast<float>(std::hypot(static_cast<double>(in_hx[i]), static_cast<double>(in_hy[i])))));
   check("hypot_f32 base==opt", bit_equal_f32_vec(b_f32, o_f32));
+  check("hypot_f32 base==floor", bit_equal_f32_vec(b_f32, f_f32));
   check("hypot_f32 <= 2 ULP", ulp_hypot <= 2);
 
   kokkos_rattle_log_f32_base(in_log.data(), N, b_f32.data(), N);
   kokkos_rattle_log_f32_opt(in_log.data(), N, o_f32.data(), N);
+  kokkos_rattle_log_f32_floor(in_log.data(), N, f_f32.data(), N);
   uint32_t ulp_log = 0;
   for (size_t i = 0; i < N; ++i)
-    ulp_log = std::max(ulp_log, ulp_diff_f32(o_f32[i], static_cast<float>(std::log(static_cast<double>(in_log[i])))));
+    ulp_log = std::max(ulp_log, ulp_diff_f32(f_f32[i], static_cast<float>(std::log(static_cast<double>(in_log[i])))));
   check("log_f32 base==opt", bit_equal_f32_vec(b_f32, o_f32));
+  check("log_f32 base==floor", bit_equal_f32_vec(b_f32, f_f32));
   check("log_f32 <= 1 ULP", ulp_log <= 1);
 
-  // Track 3: complex SoA FMA
+  // Track 3: complex SoA FMA (+ floor)
   kokkos_rattle_cmul_f32_base(ar32.data(), N, ai32.data(), N, br32.data(), N, bi32.data(), N, b_r32.data(), N, b_i32.data(), N);
   kokkos_rattle_cmul_f32_opt(ar32.data(), N, ai32.data(), N, br32.data(), N, bi32.data(), N, o_r32.data(), N, o_i32.data(), N);
-  check("cmul_f32 base==opt", bit_equal_f32_vec(b_r32, o_r32) && bit_equal_f32_vec(b_i32, o_i32));
+  kokkos_rattle_cmul_f32_floor(ar32.data(), N, ai32.data(), N, br32.data(), N, bi32.data(), N, f_r32.data(), N, f_i32.data(), N);
+  check("cmul_f32 base==opt==floor", bit_equal_f32_vec(b_r32, o_r32) && bit_equal_f32_vec(b_i32, o_i32) &&
+                                      bit_equal_f32_vec(b_r32, f_r32) && bit_equal_f32_vec(b_i32, f_i32));
 
   kokkos_rattle_conj_cmul_f32_base(ar32.data(), N, ai32.data(), N, br32.data(), N, bi32.data(), N, b_r32.data(), N, b_i32.data(), N);
   kokkos_rattle_conj_cmul_f32_opt(ar32.data(), N, ai32.data(), N, br32.data(), N, bi32.data(), N, o_r32.data(), N, o_i32.data(), N);
-  check("conj_cmul_f32 base==opt", bit_equal_f32_vec(b_r32, o_r32) && bit_equal_f32_vec(b_i32, o_i32));
+  kokkos_rattle_conj_cmul_f32_floor(ar32.data(), N, ai32.data(), N, br32.data(), N, bi32.data(), N, f_r32.data(), N, f_i32.data(), N);
+  check("conj_cmul_f32 base==opt==flr", bit_equal_f32_vec(b_r32, o_r32) && bit_equal_f32_vec(b_i32, o_i32) &&
+                                         bit_equal_f32_vec(b_r32, f_r32) && bit_equal_f32_vec(b_i32, f_i32));
 
   std::fill(b_r32.begin(), b_r32.end(), 1.0f);
   std::fill(b_i32.begin(), b_i32.end(), -0.5f);
-  o_r32 = b_r32;
-  o_i32 = b_i32;
+  o_r32 = b_r32; o_i32 = b_i32;
+  f_r32 = b_r32; f_i32 = b_i32;
   kokkos_rattle_cmac_f32_base(ar32.data(), N, ai32.data(), N, br32.data(), N, bi32.data(), N, b_r32.data(), N, b_i32.data(), N);
   kokkos_rattle_cmac_f32_opt(ar32.data(), N, ai32.data(), N, br32.data(), N, bi32.data(), N, o_r32.data(), N, o_i32.data(), N);
-  check("cmac_f32 base==opt", bit_equal_f32_vec(b_r32, o_r32) && bit_equal_f32_vec(b_i32, o_i32));
+  kokkos_rattle_cmac_f32_floor(ar32.data(), N, ai32.data(), N, br32.data(), N, bi32.data(), N, f_r32.data(), N, f_i32.data(), N);
+  check("cmac_f32 base==opt==floor", bit_equal_f32_vec(b_r32, o_r32) && bit_equal_f32_vec(b_i32, o_i32) &&
+                                      bit_equal_f32_vec(b_r32, f_r32) && bit_equal_f32_vec(b_i32, f_i32));
 
   kokkos_rattle_mag_f32_base(ar32.data(), N, ai32.data(), N, b_f32.data(), N);
   kokkos_rattle_mag_f32_opt(ar32.data(), N, ai32.data(), N, o_f32.data(), N);
@@ -192,32 +206,40 @@ int main(int argc, char** argv) {
 
   kokkos_rattle_cmul_f64_base(ar64.data(), N, ai64.data(), N, br64.data(), N, bi64.data(), N, b_r64.data(), N, b_i64.data(), N);
   kokkos_rattle_cmul_f64_opt(ar64.data(), N, ai64.data(), N, br64.data(), N, bi64.data(), N, o_r64.data(), N, o_i64.data(), N);
-  check("cmul_f64 base==opt", bit_equal_f64_vec(b_r64, o_r64) && bit_equal_f64_vec(b_i64, o_i64));
+  kokkos_rattle_cmul_f64_floor(ar64.data(), N, ai64.data(), N, br64.data(), N, bi64.data(), N, f_r64.data(), N, f_i64.data(), N);
+  check("cmul_f64 base==opt==floor", bit_equal_f64_vec(b_r64, o_r64) && bit_equal_f64_vec(b_i64, o_i64) &&
+                                      bit_equal_f64_vec(b_r64, f_r64) && bit_equal_f64_vec(b_i64, f_i64));
 
   std::fill(b_r64.begin(), b_r64.end(), 1.0);
   std::fill(b_i64.begin(), b_i64.end(), -0.5);
-  o_r64 = b_r64;
-  o_i64 = b_i64;
+  o_r64 = b_r64; o_i64 = b_i64;
+  f_r64 = b_r64; f_i64 = b_i64;
   kokkos_rattle_cmac_f64_base(ar64.data(), N, ai64.data(), N, br64.data(), N, bi64.data(), N, b_r64.data(), N, b_i64.data(), N);
   kokkos_rattle_cmac_f64_opt(ar64.data(), N, ai64.data(), N, br64.data(), N, bi64.data(), N, o_r64.data(), N, o_i64.data(), N);
-  check("cmac_f64 base==opt", bit_equal_f64_vec(b_r64, o_r64) && bit_equal_f64_vec(b_i64, o_i64));
+  kokkos_rattle_cmac_f64_floor(ar64.data(), N, ai64.data(), N, br64.data(), N, bi64.data(), N, f_r64.data(), N, f_i64.data(), N);
+  check("cmac_f64 base==opt==floor", bit_equal_f64_vec(b_r64, o_r64) && bit_equal_f64_vec(b_i64, o_i64) &&
+                                      bit_equal_f64_vec(b_r64, f_r64) && bit_equal_f64_vec(b_i64, f_i64));
 
-  // Track 4: Regime A exact integer parity vs frozen C++ oracle
+  // Track 4: Regime A exact integer parity vs frozen C++ oracle (+ floor)
   uint64_t rb = kokkos_rattle_reduce_sum_u64_base(in_u64.data(), N);
   uint64_t ro = kokkos_rattle_reduce_sum_u64_opt(in_u64.data(), N);
-  check("reduce_sum_u64 exact", rb == ro && ro == 2147450880ULL);
+  uint64_t rf = kokkos_rattle_reduce_sum_u64_floor(in_u64.data(), N);
+  check("reduce_sum_u64 exact", rb == ro && ro == rf && rf == 2147450880ULL);
 
   uint64_t eb = kokkos_rattle_exscan_u64_base(in_u64.data(), N, b_u64.data(), N);
   uint64_t eo = kokkos_rattle_exscan_u64_opt(in_u64.data(), N, o_u64.data(), N);
-  check("exscan_u64 exact", eb == eo && b_u64 == o_u64 && o_u64 == ref_exscan);
+  uint64_t ef = kokkos_rattle_exscan_u64_floor(in_u64.data(), N, f_u64.data(), N);
+  check("exscan_u64 exact", eb == eo && eo == ef && b_u64 == o_u64 && f_u64 == ref_exscan);
 
   uint64_t ib = kokkos_rattle_inscan_u64_base(in_u64.data(), N, b_u64.data(), N);
   uint64_t io = kokkos_rattle_inscan_u64_opt(in_u64.data(), N, o_u64.data(), N);
-  check("inscan_u64 exact", ib == io && b_u64 == o_u64 && o_u64 == ref_inscan);
+  uint64_t ifl = kokkos_rattle_inscan_u64_floor(in_u64.data(), N, f_u64.data(), N);
+  check("inscan_u64 exact", ib == io && io == ifl && b_u64 == o_u64 && f_u64 == ref_inscan);
 
   uint64_t sb = kokkos_rattle_xorshift64_base(123456789ULL, b_u64.data(), N);
   uint64_t so = kokkos_rattle_xorshift64_opt(123456789ULL, o_u64.data(), N);
-  check("xorshift64 exact", sb == so && b_u64 == o_u64 && o_u64 == ref_xorshift64);
+  uint64_t sf = kokkos_rattle_xorshift64_floor(123456789ULL, f_u64.data(), N);
+  check("xorshift64 exact", sb == so && so == sf && b_u64 == o_u64 && f_u64 == ref_xorshift64);
 
   if (fails != 0) {
     std::fprintf(stderr, "FAILED %d parity checks!\n", fails);
@@ -225,45 +247,55 @@ int main(int argc, char** argv) {
   }
 
   std::printf("\n=== Rattle FFI Pinned Benchmarks (libkokkos_rattle.so, N=%zu, rounds=%d) ===\n", N, rounds);
-  auto report = [&](const char* name, double ns_b, double ns_o) {
-    std::printf("%-18s : base=%7.3f ns/elem  opt=%7.3f ns/elem  (opt/base = %5.2fx)\n",
-                name, ns_b / N, ns_o / N, ns_b / ns_o);
+  auto report = [&](const char* name, double ns_b, double ns_o, double ns_f) {
+    std::printf("%-18s : base=%7.3f  opt=%7.3f  floor=%7.3f ns/elem  (floor/opt=%5.2fx, floor/base=%5.2fx)\n",
+                name, ns_b / N, ns_o / N, ns_f / N, ns_o / ns_f, ns_b / ns_f);
   };
 
   report("simd_exp_f32",
          bench_ns([&]() { kokkos_rattle_exp_f32_base(in_exp.data(), N, b_f32.data(), N); }, 5, rounds),
-         bench_ns([&]() { kokkos_rattle_exp_f32_opt(in_exp.data(), N, o_f32.data(), N); }, 5, rounds));
+         bench_ns([&]() { kokkos_rattle_exp_f32_opt(in_exp.data(), N, o_f32.data(), N); }, 5, rounds),
+         bench_ns([&]() { kokkos_rattle_exp_f32_floor(in_exp.data(), N, f_f32.data(), N); }, 5, rounds));
   report("simd_tanh_f32",
          bench_ns([&]() { kokkos_rattle_tanh_f32_base(in_tanh.data(), N, b_f32.data(), N); }, 5, rounds),
-         bench_ns([&]() { kokkos_rattle_tanh_f32_opt(in_tanh.data(), N, o_f32.data(), N); }, 5, rounds));
+         bench_ns([&]() { kokkos_rattle_tanh_f32_opt(in_tanh.data(), N, o_f32.data(), N); }, 5, rounds),
+         bench_ns([&]() { kokkos_rattle_tanh_f32_floor(in_tanh.data(), N, f_f32.data(), N); }, 5, rounds));
   report("simd_hypot_f32",
          bench_ns([&]() { kokkos_rattle_hypot_f32_base(in_hx.data(), N, in_hy.data(), N, b_f32.data(), N); }, 5, rounds),
-         bench_ns([&]() { kokkos_rattle_hypot_f32_opt(in_hx.data(), N, in_hy.data(), N, o_f32.data(), N); }, 5, rounds));
+         bench_ns([&]() { kokkos_rattle_hypot_f32_opt(in_hx.data(), N, in_hy.data(), N, o_f32.data(), N); }, 5, rounds),
+         bench_ns([&]() { kokkos_rattle_hypot_f32_floor(in_hx.data(), N, in_hy.data(), N, f_f32.data(), N); }, 5, rounds));
   report("simd_log_f32",
          bench_ns([&]() { kokkos_rattle_log_f32_base(in_log.data(), N, b_f32.data(), N); }, 5, rounds),
-         bench_ns([&]() { kokkos_rattle_log_f32_opt(in_log.data(), N, o_f32.data(), N); }, 5, rounds));
+         bench_ns([&]() { kokkos_rattle_log_f32_opt(in_log.data(), N, o_f32.data(), N); }, 5, rounds),
+         bench_ns([&]() { kokkos_rattle_log_f32_floor(in_log.data(), N, f_f32.data(), N); }, 5, rounds));
   report("complex_mul_f32",
          bench_ns([&]() { kokkos_rattle_cmul_f32_base(ar32.data(), N, ai32.data(), N, br32.data(), N, bi32.data(), N, b_r32.data(), N, b_i32.data(), N); }, 5, rounds),
-         bench_ns([&]() { kokkos_rattle_cmul_f32_opt(ar32.data(), N, ai32.data(), N, br32.data(), N, bi32.data(), N, o_r32.data(), N, o_i32.data(), N); }, 5, rounds));
+         bench_ns([&]() { kokkos_rattle_cmul_f32_opt(ar32.data(), N, ai32.data(), N, br32.data(), N, bi32.data(), N, o_r32.data(), N, o_i32.data(), N); }, 5, rounds),
+         bench_ns([&]() { kokkos_rattle_cmul_f32_floor(ar32.data(), N, ai32.data(), N, br32.data(), N, bi32.data(), N, f_r32.data(), N, f_i32.data(), N); }, 5, rounds));
   report("complex_mul_f64",
          bench_ns([&]() { kokkos_rattle_cmul_f64_base(ar64.data(), N, ai64.data(), N, br64.data(), N, bi64.data(), N, b_r64.data(), N, b_i64.data(), N); }, 5, rounds),
-         bench_ns([&]() { kokkos_rattle_cmul_f64_opt(ar64.data(), N, ai64.data(), N, br64.data(), N, bi64.data(), N, o_r64.data(), N, o_i64.data(), N); }, 5, rounds));
+         bench_ns([&]() { kokkos_rattle_cmul_f64_opt(ar64.data(), N, ai64.data(), N, br64.data(), N, bi64.data(), N, o_r64.data(), N, o_i64.data(), N); }, 5, rounds),
+         bench_ns([&]() { kokkos_rattle_cmul_f64_floor(ar64.data(), N, ai64.data(), N, br64.data(), N, bi64.data(), N, f_r64.data(), N, f_i64.data(), N); }, 5, rounds));
   volatile uint64_t sink = 0;
   report("reduce_sum_u64",
          bench_ns([&]() { sink = kokkos_rattle_reduce_sum_u64_base(in_u64.data(), N); }, 5, rounds),
-         bench_ns([&]() { sink = kokkos_rattle_reduce_sum_u64_opt(in_u64.data(), N); }, 5, rounds));
+         bench_ns([&]() { sink = kokkos_rattle_reduce_sum_u64_opt(in_u64.data(), N); }, 5, rounds),
+         bench_ns([&]() { sink = kokkos_rattle_reduce_sum_u64_floor(in_u64.data(), N); }, 5, rounds));
   report("exscan_u64",
          bench_ns([&]() { sink = kokkos_rattle_exscan_u64_base(in_u64.data(), N, b_u64.data(), N); }, 5, rounds),
-         bench_ns([&]() { sink = kokkos_rattle_exscan_u64_opt(in_u64.data(), N, o_u64.data(), N); }, 5, rounds));
+         bench_ns([&]() { sink = kokkos_rattle_exscan_u64_opt(in_u64.data(), N, o_u64.data(), N); }, 5, rounds),
+         bench_ns([&]() { sink = kokkos_rattle_exscan_u64_floor(in_u64.data(), N, f_u64.data(), N); }, 5, rounds));
   report("inscan_u64",
          bench_ns([&]() { sink = kokkos_rattle_inscan_u64_base(in_u64.data(), N, b_u64.data(), N); }, 5, rounds),
-         bench_ns([&]() { sink = kokkos_rattle_inscan_u64_opt(in_u64.data(), N, o_u64.data(), N); }, 5, rounds));
+         bench_ns([&]() { sink = kokkos_rattle_inscan_u64_opt(in_u64.data(), N, o_u64.data(), N); }, 5, rounds),
+         bench_ns([&]() { sink = kokkos_rattle_inscan_u64_floor(in_u64.data(), N, f_u64.data(), N); }, 5, rounds));
   report("xorshift64_u64",
          bench_ns([&]() { sink = kokkos_rattle_xorshift64_base(123456789ULL, b_u64.data(), N); }, 5, rounds),
-         bench_ns([&]() { sink = kokkos_rattle_xorshift64_opt(123456789ULL, o_u64.data(), N); }, 5, rounds));
+         bench_ns([&]() { sink = kokkos_rattle_xorshift64_opt(123456789ULL, o_u64.data(), N); }, 5, rounds),
+         bench_ns([&]() { sink = kokkos_rattle_xorshift64_floor(123456789ULL, f_u64.data(), N); }, 5, rounds));
   (void)sink;
 
-  std::printf("ALL 18 DIRECT RATTLE FFI PARITY CHECKS PASSED (max_ulp: exp=%u tanh=%u hypot=%u log=%u)\n",
+  std::printf("ALL 22 DIRECT RATTLE FFI PARITY CHECKS PASSED (max_ulp: exp=%u tanh=%u hypot=%u log=%u)\n",
               ulp_exp, ulp_tanh, ulp_hypot, ulp_log);
   return 0;
 }

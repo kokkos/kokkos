@@ -15,7 +15,10 @@ bazel test --disk_cache="$CACHE" --nocache_test_results \
   //simd_exp_tanh:all \
   //simd_hypot_log:all \
   //complex_simd:all \
-  //scan_reduce_prng:all
+  //scan_reduce_prng:all \
+  //floor_simd_math:all \
+  //floor_complex:all \
+  //floor_scan_rng:all
 
 bazel build --disk_cache="$CACHE" //:kokkos_bridge //:libkokkos_rattle.so
 mkdir -p "$KRO/build"
@@ -24,6 +27,7 @@ cp -f "$KRO/bazel-bin/libkokkos_rattle.so" "$KRO/build/libkokkos_rattle.so"
 echo "=== [2/7] 0-axiom & dup_scan audit ==="
 if rg -n '^\s*axiom\b|\bunproved\b|proved\s*=\s*False' \
     "$KRO/simd_exp_tanh" "$KRO/simd_hypot_log" "$KRO/complex_simd" "$KRO/scan_reduce_prng" \
+    "$KRO/floor_simd_math" "$KRO/floor_complex" "$KRO/floor_scan_rng" \
     "$KRO/src" "$KRO/proofs" "$KRO/BUILD.bazel"; then
   echo "ERROR: Found axiom/unproved/proved=False!" >&2
   exit 1
@@ -38,14 +42,15 @@ echo "0-axiom and 0-duplicate gates PASSED."
 echo "=== [3/7] objdump -d audit on libkokkos_rattle.so ==="
 FMA_CNT="$(objdump -d "$KRO/build/libkokkos_rattle.so" | grep -c 'vfmadd\|vfmsub\|vfnmadd' || true)"
 YMM_CNT="$(objdump -d "$KRO/build/libkokkos_rattle.so" | grep -c '%ymm' || true)"
-if [ "$FMA_CNT" -lt 100 ] || [ "$YMM_CNT" -lt 500 ]; then
-  echo "ERROR: Unexpectedly low SIMD/FMA count (fma=$FMA_CNT, ymm=$YMM_CNT)" >&2
+SYM_CNT="$(nm -D --defined-only "$KRO/build/libkokkos_rattle.so" | grep -c ' T kokkos_rattle_' || true)"
+if [ "$FMA_CNT" -lt 500 ] || [ "$YMM_CNT" -lt 2000 ] || [ "$SYM_CNT" -lt 41 ]; then
+  echo "ERROR: Unexpectedly low SIMD/FMA/symbol count (fma=$FMA_CNT, ymm=$YMM_CNT, syms=$SYM_CNT)" >&2
   exit 1
 fi
-echo "libkokkos_rattle.so SIMD audit PASSED (fma=$FMA_CNT, ymm=$YMM_CNT)."
+echo "libkokkos_rattle.so SIMD audit PASSED (fma=$FMA_CNT, ymm=$YMM_CNT, syms=$SYM_CNT)."
 
 echo "=== [4/7] Direct C++ <-> libkokkos_rattle.so FFI parity ==="
-g++ -O3 -std=c++20 -march=znver3 -fno-fast-math -ffp-contract=off -Wall -Wextra -Werror \
+g++ -O3 -std=c++20 -march=znver4 -fno-fast-math -ffp-contract=off -Wall -Wextra -Werror \
     -I"$KRO/include" \
     "$KRO/c_harness/test_rattle_ffi.cpp" \
     -L"$KRO/build" -Wl,-rpath,"$KRO/build" -lkokkos_rattle -lm \
@@ -56,12 +61,12 @@ echo "=== [5/7] Kokkos-Zig formatting & full unit/integration tests (Debug + Rel
 cd "$ZWS"
 zig fmt --check build.zig build.zig.zon src/
 zig build test --summary all
-zig build test -Doptimize=ReleaseFast --summary all
+zig build test -Doptimize=ReleaseFast -Dcpu=native --summary all
 zig build -Doptimize=ReleaseFast -Dcpu=native
 taskset -c 0 ./zig-out/bin/kokkos-bench --rounds 5
 
 echo "=== [6/7] Direct Zig <-> libkokkos_rattle.so dynamic FFI parity ==="
-zig build-exe -lc -OReleaseFast --dep kokkos \
+zig build-exe -lc -OReleaseFast -mcpu=native --dep kokkos \
     -Mroot=src/bench/rattle_ffi_parity.zig -Mkokkos=src/root.zig \
     -femit-bin=zig-out/bin/rattle-ffi-parity
 ./zig-out/bin/rattle-ffi-parity "$KRO/build/libkokkos_rattle.so"

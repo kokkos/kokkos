@@ -1,0 +1,168 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.dsp_core.specs use
+    clane_f32, clane_f64, cmac_fma32, cmac_fma64, cmul_fma32, cmul_fma64, conj_cmul_fma32,
+    lane_f32, lane_f64
+from Rattle.kokkos_floor_complex.crate.given use
+    cmac_f32_batch_floor-given, cmac_f64_batch_floor-given, cmul_f32_batch_floor-given,
+    cmul_f64_batch_floor-given, conj_cmul_f32_batch_floor-given
+from RattleIeee.Float use Float
+from native.List use length
+from std.List use List
+from std.Path use ◌≡◌
+
+-- Shared invariant abbreviations for 2x-unrolled AVX-512 floor batch kernels.
+abbrev FloorBatchCmulInv32 :
+    (Float → Float → Float → Float → Float × Float)
+    → List Float → List Float → List Float → List Float
+    → List Float → List Float → ℕ → ℕ → Type 0
+FloorBatchCmulInv32 spec ar ai br bi or_cur oi_cur i n =
+    (i ≤ n)
+    × (length or_cur ≡ n)
+    × (length oi_cur ≡ n)
+    × ((k : ℕ) → k < i →
+        (clane_f32 or_cur k, clane_f32 oi_cur k)
+        ≡ spec (lane_f32 ar k) (lane_f32 ai k) (lane_f32 br k) (lane_f32 bi k))
+
+abbrev FloorBatchCmulInv64 :
+    (Float → Float → Float → Float → Float × Float)
+    → List Float → List Float → List Float → List Float
+    → List Float → List Float → ℕ → ℕ → Type 0
+FloorBatchCmulInv64 spec ar ai br bi or_cur oi_cur i n =
+    (i ≤ n)
+    × (length or_cur ≡ n)
+    × (length oi_cur ≡ n)
+    × ((k : ℕ) → k < i →
+        (clane_f64 or_cur k, clane_f64 oi_cur k)
+        ≡ spec (lane_f64 ar k) (lane_f64 ai k) (lane_f64 br k) (lane_f64 bi k))
+
+abbrev FloorBatchCmacInv32 :
+    List Float → List Float → List Float → List Float
+    → List Float → List Float → List Float → List Float → ℕ → ℕ → Type 0
+FloorBatchCmacInv32 ar ai br bi acc_r0 acc_i0 acc_r acc_i i n =
+    (i ≤ n)
+    × (length acc_r ≡ n)
+    × (length acc_i ≡ n)
+    × ((k : ℕ) → k < i →
+        (clane_f32 acc_r k, clane_f32 acc_i k)
+        ≡ cmac_fma32
+            (lane_f32 acc_r0 k) (lane_f32 acc_i0 k)
+            (lane_f32 ar k) (lane_f32 ai k) (lane_f32 br k) (lane_f32 bi k))
+    × ((k : ℕ) → i ≤ k → k < n →
+        (lane_f32 acc_r k ≡ lane_f32 acc_r0 k) × (lane_f32 acc_i k ≡ lane_f32 acc_i0 k))
+
+abbrev FloorBatchCmacInv64 :
+    List Float → List Float → List Float → List Float
+    → List Float → List Float → List Float → List Float → ℕ → ℕ → Type 0
+FloorBatchCmacInv64 ar ai br bi acc_r0 acc_i0 acc_r acc_i i n =
+    (i ≤ n)
+    × (length acc_r ≡ n)
+    × (length acc_i ≡ n)
+    × ((k : ℕ) → k < i →
+        (clane_f64 acc_r k, clane_f64 acc_i k)
+        ≡ cmac_fma64
+            (lane_f64 acc_r0 k) (lane_f64 acc_i0 k)
+            (lane_f64 ar k) (lane_f64 ai k) (lane_f64 br k) (lane_f64 bi k))
+    × ((k : ℕ) → i ≤ k → k < n →
+        (lane_f64 acc_r k ≡ lane_f64 acc_r0 k) × (lane_f64 acc_i k ≡ lane_f64 acc_i0 k))
+
+-- Complex<f32> floor kernel invariants
+
+abbrev pub cmul_f32_batch_floor {𝓁} : cmul_f32_batch_floor-given {𝓁, _}
+cmul_f32_batch_floor = record {
+  vec2 = λ now.
+    FloorBatchCmulInv32 cmul_fma32
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.or.old now.oi.old now.i now.n;
+  vec2-measure = λ now. now.n - now.i;
+  vec1 = λ now.
+    FloorBatchCmulInv32 cmul_fma32
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.or.old now.oi.old now.i now.n;
+  vec1-measure = λ now. now.n - now.i;
+  tail = λ now.
+    FloorBatchCmulInv32 cmul_fma32
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.or.old now.oi.old now.i now.n;
+  tail-measure = λ now. now.n - now.i;
+}
+
+abbrev pub conj_cmul_f32_batch_floor {𝓁} : conj_cmul_f32_batch_floor-given {𝓁, _}
+conj_cmul_f32_batch_floor = record {
+  vec2 = λ now.
+    FloorBatchCmulInv32 conj_cmul_fma32
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.or.old now.oi.old now.i now.n;
+  vec2-measure = λ now. now.n - now.i;
+  vec1 = λ now.
+    FloorBatchCmulInv32 conj_cmul_fma32
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.or.old now.oi.old now.i now.n;
+  vec1-measure = λ now. now.n - now.i;
+  tail = λ now.
+    FloorBatchCmulInv32 conj_cmul_fma32
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.or.old now.oi.old now.i now.n;
+  tail-measure = λ now. now.n - now.i;
+}
+
+abbrev pub cmac_f32_batch_floor {𝓁} : cmac_f32_batch_floor-given {𝓁, _}
+cmac_f32_batch_floor = record {
+  vec2 = λ now.
+    FloorBatchCmacInv32
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.args.acc_r.old now.args.acc_i.old now.acc_r.old now.acc_i.old now.i now.n;
+  vec2-measure = λ now. now.n - now.i;
+  vec1 = λ now.
+    FloorBatchCmacInv32
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.args.acc_r.old now.args.acc_i.old now.acc_r.old now.acc_i.old now.i now.n;
+  vec1-measure = λ now. now.n - now.i;
+  tail = λ now.
+    FloorBatchCmacInv32
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.args.acc_r.old now.args.acc_i.old now.acc_r.old now.acc_i.old now.i now.n;
+  tail-measure = λ now. now.n - now.i;
+}
+
+-- Complex<f64> floor kernel invariants
+
+abbrev pub cmul_f64_batch_floor {𝓁} : cmul_f64_batch_floor-given {𝓁, _}
+cmul_f64_batch_floor = record {
+  vec2 = λ now.
+    FloorBatchCmulInv64 cmul_fma64
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.or.old now.oi.old now.i now.n;
+  vec2-measure = λ now. now.n - now.i;
+  vec1 = λ now.
+    FloorBatchCmulInv64 cmul_fma64
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.or.old now.oi.old now.i now.n;
+  vec1-measure = λ now. now.n - now.i;
+  tail = λ now.
+    FloorBatchCmulInv64 cmul_fma64
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.or.old now.oi.old now.i now.n;
+  tail-measure = λ now. now.n - now.i;
+}
+
+abbrev pub cmac_f64_batch_floor {𝓁} : cmac_f64_batch_floor-given {𝓁, _}
+cmac_f64_batch_floor = record {
+  vec2 = λ now.
+    FloorBatchCmacInv64
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.args.acc_r.old now.args.acc_i.old now.acc_r.old now.acc_i.old now.i now.n;
+  vec2-measure = λ now. now.n - now.i;
+  vec1 = λ now.
+    FloorBatchCmacInv64
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.args.acc_r.old now.args.acc_i.old now.acc_r.old now.acc_i.old now.i now.n;
+  vec1-measure = λ now. now.n - now.i;
+  tail = λ now.
+    FloorBatchCmacInv64
+      now.ar.now now.ai.now now.br.now now.bi.now
+      now.args.acc_r.old now.args.acc_i.old now.acc_r.old now.acc_i.old now.i now.n;
+  tail-measure = λ now. now.n - now.i;
+}

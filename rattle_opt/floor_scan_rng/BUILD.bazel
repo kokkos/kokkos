@@ -1,0 +1,19 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "kokkos_floor_scan_rng",
+    proved = True,
+    visibility = ["//visibility:public"],
+    deps = [
+        "//scan_reduce_prng:kokkos_scan_reduce_prng",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "kokkos_floor_scan_rng_test",
+    size = "small",
+    crate = ":kokkos_floor_scan_rng",
+    o3 = True,
+    proved = True,
+)

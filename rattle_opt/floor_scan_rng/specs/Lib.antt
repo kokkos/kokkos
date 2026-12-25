@@ -1,0 +1,33 @@
+-- Exact Regime A (0 LSB drift) specifications for Kokkos floor SIMD kernels:
+-- `reduce_sum_u64_floor`, `exscan_u64_floor`, `inscan_u64_floor`, `xorshift64_batch_floor`.
+-- Re-exports shared Regime A specifications from `kokkos_scan_reduce_prng` with zero duplication.
+
+pub from Rattle.kokkos_scan_reduce_prng.specs use
+    U64_MOD, XORSHIFT64_DEFAULT_SEED, XORSHIFT64_MULT, add_u64, sum_nat, sum_u64, xorshift64_init,
+    xorshift64_output, xorshift64_seq, xorshift64_state_after, xorshift64_step_state
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌
+from native.List use get_or
+from std.List use List, map, ◌++◌
+
+abbrev pub floor_lane_u64 : List ℕ → ℕ → ℕ
+floor_lane_u64 xs l = get_or xs l 0
+
+abbrev pub floor_lane16 : List ℕ → List ℕ → List ℕ → List ℕ → ℕ → ℕ
+floor_lane16 s0 s1 s2 s3 k = get_or (s0 ++ s1 ++ s2 ++ s3) k 0
+
+abbrev pub floor_xorshift64_elem : ℕ → ℕ → ℕ
+floor_xorshift64_elem init k =
+    xorshift64_output (xorshift64_step_state (xorshift64_state_after init k))
+
+abbrev pub floor_xorshift64_mul : ℕ → ℕ
+floor_xorshift64_mul s = s * XORSHIFT64_MULT % U64_MOD
+
+abbrev pub floor_sub1_u64 : ℕ → ℕ
+floor_sub1_u64 x = (x + U64_MOD - 1) % U64_MOD
+
+abbrev pub floor_xorshift64_step_vec : List ℕ → List ℕ
+floor_xorshift64_step_vec = map xorshift64_step_state
+
+abbrev pub floor_xorshift64_mul_vec : List ℕ → List ℕ
+floor_xorshift64_mul_vec = map (λ s. floor_xorshift64_mul (xorshift64_step_state s))
