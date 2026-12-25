@@ -1,0 +1,639 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use bit_and, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Numbers.Simd use get_or-select_lanes, get_or-zip_with
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.core.specs.Numbers.Int use signed, wrapped
+from Rattle.core.specs.Numbers.Simd use bools, both, either, select_lanes
+from Rattle.dsp_core.specs.Lemmas.Canon use
+    canon, fma-canon-a, fma-canon-b, fma-canon-c, mul-canon-l, mul-canon-r
+from Rattle.dsp_core.specs.Lemmas.HypotAlgebra use hypot_scale_sq_q
+from Rattle.dsp_core.specs.Lemmas.SimdLanes use
+    get_or-map-lt, get_or_replicate, simd_abs, simd_cmp, simd_f32_op, simd_fma, simd_le, simd_lt,
+    simd_mask_bin, simd_mul, simd_select, simd_z_op, splat_lane_eq
+from Rattle.kokkos_simd_hypot_log.crate.needs use
+    f32x8_to_u32x8-returns-goal, hypot_f32_batch_base-loop-i-preserved-goal,
+    hypot_f32_batch_opt-tail-preserved-goal, hypot_f32_batch_opt-vec-preserved-goal,
+    hypot_f32x8-returns-goal, log_f32_batch_base-loop-i-preserved-goal,
+    log_f32_batch_opt-tail-preserved-goal, log_f32_batch_opt-vec-preserved-goal,
+    log_f32_scalar-returns-goal, log_f32x8-returns-goal, u32x8_to_f32x8-returns-goal
+from Rattle.kokkos_simd_hypot_log.specs use
+    clane_f32, cw_reduce_fma32, f32_min_normal, f32_neg_half, f32_neg_inf, f32_one, f32_pos_inf,
+    f32_pow24, f32_qnan, f32_zero, hypot_spec, lane_f32, lane_z, log_c0, log_c1, log_c2, log_c3,
+    log_c4, log_c5, log_c6, log_c7, log_estrin_poly32, log_ln2_hi, log_ln2_lo, log_poly7_estrin_q,
+    log_poly7_horner_q, log_spec
+from RattleFloats.Solve.Rat use alike, atom, ring
+from RattleIeee.Arithmetic use mul, mul_add, sub
+from RattleIeee.Bits use of_bits, to_bits
+from RattleIeee.Compare use eq, le, lt
+from RattleIeee.Convert use of_int
+from RattleIeee.Float use Float, Format, binary32, canonical_nan, canonicalize, emax, fin, inf, is_nan, low, nan, prec
+from RattleIeee.Round use odd, units
+from RattleIntegers.Integer use floor_div, pos, ℤ, ◌-ℤ◌
+from native.Bool use ltb
+from native.List use
+    drop, get_elem?, get_elem?-eq-get_or, get_or, get_or-append, get_or-append_right, get_or-drop,
+    get_or-set-ne, get_or-set_same, get_or-take, length, length-append, length-set,
+    length-take_of_le, length-zip_with, set, take
+from reals.Rational.Rat use ℚ
+from std.Bool use Bool, cond, false, true
+from std.List use List, map, zip_with, ◌++◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- Exact algebraic equivalence over ℚ: Estrin degree-7 polynomial ≡ Horner degree-7 polynomial.
+pub log_poly7_estrin_equiv_horner_q :
+    (f c0 c1 c2 c3 c4 c5 c6 c7 : ℚ)
+    → log_poly7_estrin_q f c0 c1 c2 c3 c4 c5 c6 c7
+      ≡ log_poly7_horner_q f c0 c1 c2 c3 c4 c5 c6 c7
+log_poly7_estrin_equiv_horner_q f c0 c1 c2 c3 c4 c5 c6 c7 =
+    ring (reify atom) unfold alike in tt
+
+-- ============================================================================
+-- Crate-specific helper lemmas (not in dsp_core)
+-- ============================================================================
+
+canon_cond : (b : Bool) (x y : Float) → canonicalize (cond b x y) ≡ cond b (canonicalize x) (canonicalize y)
+canon_cond true _ _ = refl
+canon_cond false _ _ = refl
+
+bool_cases : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+bool_cases true = inl refl
+bool_cases false = inr refl
+
+le_zero_not_nan : (x : Float) → le f32_zero x ≡ true → is_nan x ≡ false
+le_zero_not_nan (nan _ _ _) h = absurd (cc only h)
+le_zero_not_nan (inf _) _ = refl
+le_zero_not_nan (fin _ _ _) _ = refl
+
+is_nan_odd : (d : ℕ) (s : Bool) (q k l : ℕ) → is_nan (odd d s q k l) ≡ false
+is_nan_odd _ _ zero _ _ = refl
+is_nan_odd _ _ (suc _) _ _ = refl
+
+is_nan_units : (f : Format) (s : Bool) (q k : ℕ) → is_nan (units f s q k) ≡ false
+is_nan_units f s q k =
+    elim (ltb (q * 2 ^ k) (2 ^ (low f + suc (emax f))))
+      as (λ b. is_nan (cond b (odd (suc (prec f)) s q k (low f)) (inf s)) ≡ false)
+      [ true ↦ is_nan_odd (suc (prec f)) s q k (low f)
+      | false ↦ refl
+      ]
+
+mul_pow24_not_nan : (x : Float) → is_nan x ≡ false → is_nan (mul binary32 x f32_pow24) ≡ false
+mul_pow24_not_nan (nan _ _ _) h = absurd (cc only h)
+mul_pow24_not_nan (inf _) _ = refl
+mul_pow24_not_nan (fin _ _ _) _ = is_nan_units binary32 _ _ _
+
+eq_of_canon_eq : (y z : Float) → canonicalize y ≡ z → is_nan z ≡ false → y ≡ z
+eq_of_canon_eq (nan _ _ _) z hc hnn = absurd (grind_qf only (hc, hnn))
+eq_of_canon_eq (inf _) _ hc _ = hc
+eq_of_canon_eq (fin _ _ _) _ hc _ = hc
+
+get_or_of_get_elem :
+    {A : Type 0} (xs : List A) (i : ℕ) (x d : A)
+    → get_elem? xs i ≡ some x → get_or xs i d ≡ x
+get_or_of_get_elem xs i x d h =
+    let hlt = at_bound xs i h in
+    let hget = get_elem?-eq-get_or xs d hlt in
+    cc only (h, hget)
+
+chunk8_lane_eq :
+    (xs chunk : List Float) (i l : ℕ)
+    → chunk ≡ take 8 (drop i xs) → l < 8
+    → lane_f32 chunk l ≡ lane_f32 xs (i + l)
+chunk8_lane_eq xs chunk i l hchunk hl =
+    ap (λ ys. get_or ys l canonical_nan) hchunk
+    ∙ get_or-take 8 (drop i xs) l canonical_nan hl
+    ∙ get_or-drop i xs l canonical_nan
+
+simd_u32_op :
+    (op : ℕ → ℕ → ℕ) (a b r : List ℕ) (l : ℕ)
+    → r ≡ zip_with op a b → l < length a → l < length b
+    → get_or r l 0 ≡ op (get_or a l 0) (get_or b l 0)
+simd_u32_op op a b r l eq_r ia ib =
+    ap (λ xs. get_or xs l 0) eq_r ∙ get_or-zip_with op a b l 0 0 0 ia ib
+
+simd_u32_to_z_map :
+    (f : ℕ → ℤ) (a : List ℕ) (r : List ℤ) (l : ℕ)
+    → r ≡ map f a → l < length a
+    → lane_z r l ≡ f (get_or a l 0)
+simd_u32_to_z_map f a r l eq_r ia =
+    ap (λ xs. get_or xs l (pos 0)) eq_r ∙ get_or-map-lt f a l 0 (pos 0) ia
+
+simd_z_select :
+    (m : List ℤ) (a b r : List ℤ) (l : ℕ)
+    → r ≡ select_lanes (bools m) a b
+    → l < length (bools m) → l < length a → l < length b
+    → lane_z r l ≡ cond (get_or (bools m) l false) (lane_z a l) (lane_z b l)
+simd_z_select m a b r l eq_r im ia ib =
+    ap (λ xs. get_or xs l (pos 0)) eq_r ∙ get_or-select_lanes (bools m) a b l (pos 0) im ia ib
+
+simd_z_to_f32 :
+    (a : List ℤ) (r : List Float) (l : ℕ)
+    → r ≡ map (of_int binary32) a → l < length a
+    → lane_f32 r l ≡ of_int binary32 (lane_z a l)
+simd_z_to_f32 a r l eq_r ia =
+    ap (λ xs. get_or xs l canonical_nan) eq_r ∙ get_or-map-lt (of_int binary32) a l (pos 0) canonical_nan ia
+
+-- Shared Estrin degree-10 polynomial + Cody-Waite canonicalization chain for both scalar and SIMD log.
+log_poly_chain :
+    (m e f f2 f4 q0 q1 q2 q3 r0 r1 p7 p poly res : Float)
+    → canonicalize f ≡ sub binary32 m f32_one
+    → canonicalize f2 ≡ mul binary32 f f
+    → canonicalize f4 ≡ mul binary32 f2 f2
+    → canonicalize q0 ≡ mul_add binary32 log_c1 f log_c0
+    → canonicalize q1 ≡ mul_add binary32 log_c3 f log_c2
+    → canonicalize q2 ≡ mul_add binary32 log_c5 f log_c4
+    → canonicalize q3 ≡ mul_add binary32 log_c7 f log_c6
+    → canonicalize r0 ≡ mul_add binary32 q1 f2 q0
+    → canonicalize r1 ≡ mul_add binary32 q3 f2 q2
+    → canonicalize p7 ≡ mul_add binary32 r1 f4 r0
+    → canonicalize p ≡ mul_add binary32 p7 f f32_neg_half
+    → canonicalize poly ≡ mul_add binary32 f2 p f
+    → canonicalize res ≡ cw_reduce_fma32 poly e log_ln2_lo log_ln2_hi
+    → canonicalize res ≡ cw_reduce_fma32 (log_estrin_poly32 (sub binary32 m f32_one)) e log_ln2_lo log_ln2_hi
+log_poly_chain m e f f2 f4 q0 q1 q2 q3 r0 r1 p7 p poly res hf hf2 hf4 hq0 hq1 hq2 hq3 hr0 hr1 hp7 hp hpoly hres =
+    let f_s = sub binary32 m f32_one in
+    let f2_s = mul binary32 f_s f_s in
+    let f4_s = mul binary32 f2_s f2_s in
+    let q0_s = mul_add binary32 log_c1 f_s log_c0 in
+    let q1_s = mul_add binary32 log_c3 f_s log_c2 in
+    let q2_s = mul_add binary32 log_c5 f_s log_c4 in
+    let q3_s = mul_add binary32 log_c7 f_s log_c6 in
+    let r0_s = mul_add binary32 q1_s f2_s q0_s in
+    let r1_s = mul_add binary32 q3_s f2_s q2_s in
+    let p7_s = mul_add binary32 r1_s f4_s r0_s in
+    let p_s = mul_add binary32 p7_s f_s f32_neg_half in
+    let poly_s = mul_add binary32 f2_s p_s f_s in
+    let ef2 : canonicalize f2 ≡ f2_s =
+        hf2 ∙ sym (mul-canon-l binary32 f f) ∙ sym (mul-canon-r binary32 (canonicalize f) f) ∙ grind_qf only hf in
+    let ef4 : canonicalize f4 ≡ f4_s =
+        hf4 ∙ sym (mul-canon-l binary32 f2 f2) ∙ sym (mul-canon-r binary32 (canonicalize f2) f2) ∙ grind_qf only ef2 in
+    let eq0 : canonicalize q0 ≡ q0_s =
+        hq0 ∙ sym (fma-canon-b binary32 log_c1 f log_c0) ∙ grind_qf only hf in
+    let eq1 : canonicalize q1 ≡ q1_s =
+        hq1 ∙ sym (fma-canon-b binary32 log_c3 f log_c2) ∙ grind_qf only hf in
+    let eq2 : canonicalize q2 ≡ q2_s =
+        hq2 ∙ sym (fma-canon-b binary32 log_c5 f log_c4) ∙ grind_qf only hf in
+    let eq3 : canonicalize q3 ≡ q3_s =
+        hq3 ∙ sym (fma-canon-b binary32 log_c7 f log_c6) ∙ grind_qf only hf in
+    let er0 : canonicalize r0 ≡ r0_s =
+        hr0 ∙ sym (fma-canon-a binary32 q1 f2 q0) ∙ sym (fma-canon-b binary32 (canonicalize q1) f2 q0)
+            ∙ sym (fma-canon-c binary32 (canonicalize q1) (canonicalize f2) q0)
+            ∙ grind_qf only (eq1, ef2, eq0) in
+    let er1 : canonicalize r1 ≡ r1_s =
+        hr1 ∙ sym (fma-canon-a binary32 q3 f2 q2) ∙ sym (fma-canon-b binary32 (canonicalize q3) f2 q2)
+            ∙ sym (fma-canon-c binary32 (canonicalize q3) (canonicalize f2) q2)
+            ∙ grind_qf only (eq3, ef2, eq2) in
+    let ep7 : canonicalize p7 ≡ p7_s =
+        hp7 ∙ sym (fma-canon-a binary32 r1 f4 r0) ∙ sym (fma-canon-b binary32 (canonicalize r1) f4 r0)
+            ∙ sym (fma-canon-c binary32 (canonicalize r1) (canonicalize f4) r0)
+            ∙ grind_qf only (er1, ef4, er0) in
+    let ep : canonicalize p ≡ p_s =
+        hp ∙ sym (fma-canon-a binary32 p7 f f32_neg_half) ∙ sym (fma-canon-b binary32 (canonicalize p7) f f32_neg_half)
+           ∙ grind_qf only (ep7, hf) in
+    let epoly : canonicalize poly ≡ poly_s =
+        hpoly ∙ sym (fma-canon-a binary32 f2 p f) ∙ sym (fma-canon-b binary32 (canonicalize f2) p f)
+              ∙ sym (fma-canon-c binary32 (canonicalize f2) (canonicalize p) f)
+              ∙ grind_qf only (ef2, ep, hf) in
+    let ecw = fma-canon-c binary32 e log_ln2_lo poly in
+    grind_qf only (hres, ecw, epoly)
+
+batch_step_set :
+    (out : List Float) (i : ℕ) (v : Float) (spec : ℕ → Float)
+    → i < length out
+    → ((j : ℕ) → j < i → clane_f32 out j ≡ spec j)
+    → canonicalize v ≡ spec i
+    → (j : ℕ) → j < i + 1 → clane_f32 (set out i v) j ≡ spec j
+batch_step_set out i v spec hlt ih hv j hj =
+    let cases : (j < i) ⊎ (j ≡ i) = omega only hj in
+    elim cases
+      [ inl lt ↦
+          ap canonicalize (get_or-set-ne out i j v canonical_nan omega) ∙ ih j lt
+      | inr eq_ji ↦
+          let h1 : clane_f32 (set out i v) j ≡ clane_f32 (set out i v) i =
+              ap (clane_f32 (set out i v)) eq_ji in
+          let h2 : clane_f32 (set out i v) i ≡ canonicalize v =
+              ap canonicalize (get_or-set_same out i v canonical_nan hlt) in
+          let h3 : spec i ≡ spec j = ap spec (sym eq_ji) in
+          h1 ∙ h2 ∙ hv ∙ h3
+      ]
+
+batch_step_chunk8 :
+    (out vr : List Float) (i : ℕ) (spec : ℕ → Float)
+    → i + 8 ≤ length out → length vr ≡ 8
+    → ((j : ℕ) → j < i → clane_f32 out j ≡ spec j)
+    → ((l : ℕ) → l < 8 → clane_f32 vr l ≡ spec (i + l))
+    → (j : ℕ) → j < i + 8
+    → clane_f32 (take i out ++ vr ++ drop (i + 8) out) j ≡ spec j
+batch_step_chunk8 out vr i spec hbound hvrlen ih hvr j hj =
+    let htk : length (take i out) ≡ i = length-take_of_le i out omega in
+    let hfront : length (take i out ++ vr) ≡ i + 8 =
+        length-append (take i out) vr ∙ omega only (htk, hvrlen) in
+    let h0 = get_or-append (take i out ++ vr) (drop (i + 8) out) canonical_nan j (omega only (hfront, hj)) in
+    let cases : (j < i) ⊎ (i ≤ j) = omega in
+    elim cases
+      [ inl lt ↦
+          let h1 = get_or-append (take i out) vr canonical_nan j (omega only (htk, lt)) in
+          let h2 = get_or-take i out j canonical_nan lt in
+          ap canonicalize (h0 ∙ h1 ∙ h2) ∙ ih j lt
+      | inr ge ↦
+          let h1 = get_or-append_right (take i out) vr canonical_nan j (omega only (htk, ge)) in
+          let hsub : j - length (take i out) ≡ j - i = omega only htk in
+          let h2 = ap (λ k. get_or vr k canonical_nan) hsub in
+          let h3 = hvr (j - i) (omega only (hj, ge)) in
+          let h4 : spec (i + (j - i)) ≡ spec j = ap spec (omega only ge) in
+          ap canonicalize (h0 ∙ h1 ∙ h2) ∙ h3 ∙ h4
+      ]
+
+pub ruleset default_tactic = (auto, canon)
+
+-- ============================================================================
+-- Bitcast helper proofs
+-- ============================================================================
+
+pub f32x8_to_u32x8-returns {𝓁} : f32x8_to_u32x8-returns-goal {𝓁}
+f32x8_to_u32x8-returns known zero _ =
+    let ha = get_or_of_get_elem known.to_array-a.result 0 known.element-a.value canonical_nan known.element-a.is in
+    grind_qf only (known.from_array.ensures.value, known.to_bits.ensures.value, known.to_array-a.ensures.value, ha)
+f32x8_to_u32x8-returns known (suc zero) _ =
+    let ha = get_or_of_get_elem known.to_array-a.result 1 known.element-a-2.value canonical_nan known.element-a-2.is in
+    grind_qf only (known.from_array.ensures.value, known.to_bits-2.ensures.value, known.to_array-a.ensures.value, ha)
+f32x8_to_u32x8-returns known (suc (suc zero)) _ =
+    let ha = get_or_of_get_elem known.to_array-a.result 2 known.element-a-3.value canonical_nan known.element-a-3.is in
+    grind_qf only (known.from_array.ensures.value, known.to_bits-3.ensures.value, known.to_array-a.ensures.value, ha)
+f32x8_to_u32x8-returns known (suc (suc (suc zero))) _ =
+    let ha = get_or_of_get_elem known.to_array-a.result 3 known.element-a-4.value canonical_nan known.element-a-4.is in
+    grind_qf only (known.from_array.ensures.value, known.to_bits-4.ensures.value, known.to_array-a.ensures.value, ha)
+f32x8_to_u32x8-returns known (suc (suc (suc (suc zero)))) _ =
+    let ha = get_or_of_get_elem known.to_array-a.result 4 known.element-a-5.value canonical_nan known.element-a-5.is in
+    grind_qf only (known.from_array.ensures.value, known.to_bits-5.ensures.value, known.to_array-a.ensures.value, ha)
+f32x8_to_u32x8-returns known (suc (suc (suc (suc (suc zero))))) _ =
+    let ha = get_or_of_get_elem known.to_array-a.result 5 known.element-a-6.value canonical_nan known.element-a-6.is in
+    grind_qf only (known.from_array.ensures.value, known.to_bits-6.ensures.value, known.to_array-a.ensures.value, ha)
+f32x8_to_u32x8-returns known (suc (suc (suc (suc (suc (suc zero)))))) _ =
+    let ha = get_or_of_get_elem known.to_array-a.result 6 known.element-a-7.value canonical_nan known.element-a-7.is in
+    grind_qf only (known.from_array.ensures.value, known.to_bits-7.ensures.value, known.to_array-a.ensures.value, ha)
+f32x8_to_u32x8-returns known (suc (suc (suc (suc (suc (suc (suc zero))))))) _ =
+    let ha = get_or_of_get_elem known.to_array-a.result 7 known.element-a-8.value canonical_nan known.element-a-8.is in
+    grind_qf only (known.from_array.ensures.value, known.to_bits-8.ensures.value, known.to_array-a.ensures.value, ha)
+f32x8_to_u32x8-returns _ (suc (suc (suc (suc (suc (suc (suc (suc _)))))))) lt = absurd omega
+
+pub u32x8_to_f32x8-returns {𝓁} : u32x8_to_f32x8-returns-goal {𝓁}
+u32x8_to_f32x8-returns known zero _ =
+    let ha = get_or_of_get_elem known.to_array-a.result 0 known.element-a.value 0 known.element-a.is in
+    grind_qf only (known.from_array.ensures.value, known.from_bits.ensures.value, known.to_array-a.ensures.value, ha)
+u32x8_to_f32x8-returns known (suc zero) _ =
+    let ha = get_or_of_get_elem known.to_array-a.result 1 known.element-a-2.value 0 known.element-a-2.is in
+    grind_qf only (known.from_array.ensures.value, known.from_bits-2.ensures.value, known.to_array-a.ensures.value, ha)
+u32x8_to_f32x8-returns known (suc (suc zero)) _ =
+    let ha = get_or_of_get_elem known.to_array-a.result 2 known.element-a-3.value 0 known.element-a-3.is in
+    grind_qf only (known.from_array.ensures.value, known.from_bits-3.ensures.value, known.to_array-a.ensures.value, ha)
+u32x8_to_f32x8-returns known (suc (suc (suc zero))) _ =
+    let ha = get_or_of_get_elem known.to_array-a.result 3 known.element-a-4.value 0 known.element-a-4.is in
+    grind_qf only (known.from_array.ensures.value, known.from_bits-4.ensures.value, known.to_array-a.ensures.value, ha)
+u32x8_to_f32x8-returns known (suc (suc (suc (suc zero)))) _ =
+    let ha = get_or_of_get_elem known.to_array-a.result 4 known.element-a-5.value 0 known.element-a-5.is in
+    grind_qf only (known.from_array.ensures.value, known.from_bits-5.ensures.value, known.to_array-a.ensures.value, ha)
+u32x8_to_f32x8-returns known (suc (suc (suc (suc (suc zero))))) _ =
+    let ha = get_or_of_get_elem known.to_array-a.result 5 known.element-a-6.value 0 known.element-a-6.is in
+    grind_qf only (known.from_array.ensures.value, known.from_bits-6.ensures.value, known.to_array-a.ensures.value, ha)
+u32x8_to_f32x8-returns known (suc (suc (suc (suc (suc (suc zero)))))) _ =
+    let ha = get_or_of_get_elem known.to_array-a.result 6 known.element-a-7.value 0 known.element-a-7.is in
+    grind_qf only (known.from_array.ensures.value, known.from_bits-7.ensures.value, known.to_array-a.ensures.value, ha)
+u32x8_to_f32x8-returns known (suc (suc (suc (suc (suc (suc (suc zero))))))) _ =
+    let ha = get_or_of_get_elem known.to_array-a.result 7 known.element-a-8.value 0 known.element-a-8.is in
+    grind_qf only (known.from_array.ensures.value, known.from_bits-8.ensures.value, known.to_array-a.ensures.value, ha)
+u32x8_to_f32x8-returns _ (suc (suc (suc (suc (suc (suc (suc (suc _)))))))) lt = absurd omega
+
+-- ============================================================================
+-- hypot proofs (SIMD + base batch + opt batch)
+-- ============================================================================
+
+pub hypot_f32x8-returns {𝓁} : hypot_f32x8-returns-goal {𝓁}
+hypot_f32x8-returns known l lt =
+    let hz = splat_lane_eq 8 _ known.splat-v_zero.result l known.splat-v_zero.ensures.value lt in
+    let hinf = splat_lane_eq 8 _ known.splat-v_inf.result l known.splat-v_inf.ensures.value lt in
+    let hax = simd_abs known.args.x known.abs-ax.result l known.abs-ax.ensures.value omega in
+    let hay = simd_abs known.args.y known.abs-ay.result l known.abs-ay.ensures.value omega in
+    let hswap = simd_lt known.abs-ax.result known.abs-ay.result known.simd_lt-swap.result l known.simd_lt-swap.ensures.value omega omega in
+    let hswap_len : l < length (bools known.simd_lt-swap.result) =
+        omega only (ap length known.simd_lt-swap.ensures.value, length-zip_with _ known.abs-ax.result known.abs-ay.result, known.abs-ax.range-length, known.abs-ay.range-length, lt) in
+    let hmx = simd_select known.simd_lt-swap.result known.abs-ay.result known.abs-ax.result known.select-mx.result l known.select-mx.ensures.value hswap_len omega omega in
+    let hmn = simd_select known.simd_lt-swap.result known.abs-ax.result known.abs-ay.result known.select-mn.result l known.select-mn.ensures.value hswap_len omega omega in
+    let hcore = known.hypot_core_fma_f32x8-core.ensures.value l lt in
+    let heq1 = simd_cmp eq known.abs-ax.result known.splat-v_zero.result known.simd_eq.result l known.simd_eq.ensures.value omega omega in
+    let heq2 = simd_cmp eq known.abs-ay.result known.splat-v_zero.result known.simd_eq-2.result l known.simd_eq-2.ensures.value omega omega in
+    let heq1_len : l < length (bools known.simd_eq.result) =
+        omega only (ap length known.simd_eq.ensures.value, length-zip_with _ known.abs-ax.result known.splat-v_zero.result, known.abs-ax.range-length, known.splat-v_zero.range-length, lt) in
+    let heq2_len : l < length (bools known.simd_eq-2.result) =
+        omega only (ap length known.simd_eq-2.ensures.value, length-zip_with _ known.abs-ay.result known.splat-v_zero.result, known.abs-ay.range-length, known.splat-v_zero.range-length, lt) in
+    let hzero = simd_mask_bin both known.simd_eq.result known.simd_eq-2.result known.bitand-is_zero.result l known.bitand-is_zero.ensures.value heq1_len heq2_len in
+    let hzero_len : l < length (bools known.bitand-is_zero.result) =
+        omega only (ap length known.bitand-is_zero.ensures.value, length-zip_with _ (bools known.simd_eq.result) (bools known.simd_eq-2.result), heq1_len, heq2_len) in
+    let heq3 = simd_cmp eq known.abs-ax.result known.splat-v_inf.result known.simd_eq-3.result l known.simd_eq-3.ensures.value omega omega in
+    let heq4 = simd_cmp eq known.abs-ay.result known.splat-v_inf.result known.simd_eq-4.result l known.simd_eq-4.ensures.value omega omega in
+    let heq3_len : l < length (bools known.simd_eq-3.result) =
+        omega only (ap length known.simd_eq-3.ensures.value, length-zip_with _ known.abs-ax.result known.splat-v_inf.result, known.abs-ax.range-length, known.splat-v_inf.range-length, lt) in
+    let heq4_len : l < length (bools known.simd_eq-4.result) =
+        omega only (ap length known.simd_eq-4.ensures.value, length-zip_with _ known.abs-ay.result known.splat-v_inf.result, known.abs-ay.range-length, known.splat-v_inf.range-length, lt) in
+    let hinfm = simd_mask_bin either known.simd_eq-3.result known.simd_eq-4.result known.bitor-is_inf.result l known.bitor-is_inf.ensures.value heq3_len heq4_len in
+    let hinfm_len : l < length (bools known.bitor-is_inf.result) =
+        omega only (ap length known.bitor-is_inf.ensures.value, length-zip_with _ (bools known.simd_eq-3.result) (bools known.simd_eq-4.result), heq3_len, heq4_len) in
+    let hres0 = simd_select known.bitand-is_zero.result known.splat-v_zero.result known.hypot_core_fma_f32x8-core.result known.select-res0.result l known.select-res0.ensures.value hzero_len omega omega in
+    let hres = simd_select known.bitor-is_inf.result known.splat-v_inf.result known.select-res0.result known.select.result l known.select.ensures.value hinfm_len omega omega in
+    let hc1 = canon_cond (get_or (bools known.bitor-is_inf.result) l false) (lane_f32 known.splat-v_inf.result l) (lane_f32 known.select-res0.result l) in
+    let hc0 = canon_cond (get_or (bools known.bitand-is_zero.result) l false) (lane_f32 known.splat-v_zero.result l) (lane_f32 known.hypot_core_fma_f32x8-core.result l) in
+    grind_qf only (known.from_bits.ensures.value, known.from_bits-2.ensures.value, hz, hinf, hax, hay, hswap, hmx, hmn, hcore, heq1, heq2, hzero, heq3, heq4, hinfm, hres0, hres, hc1, hc0)
+
+pub hypot_f32_batch_base-loop-i-preserved {𝓁} : hypot_f32_batch_base-loop-i-preserved-goal {𝓁}
+hypot_f32_batch_base-loop-i-preserved known =
+    let hlen : length (set known.loop-i.out known.loop-i.i known.hypot_f32_scalar-out.result) ≡ length known.args.out.old =
+        length-set known.loop-i.out known.loop-i.i known.hypot_f32_scalar-out.result ∙ known.loop-i.invariant.1 in
+    let hx = get_or_of_get_elem known.args.x.now known.loop-i.i known.element-x.value canonical_nan known.element-x.is in
+    let hy = get_or_of_get_elem known.args.y.now known.loop-i.i known.element-y.value canonical_nan known.element-y.is in
+    let hv = known.hypot_f32_scalar-out.ensures.value ∙ grind_qf only (hx, hy) in
+    let hlt : known.loop-i.i < length known.loop-i.out = omega only (known.loop-i-test.is, known.len-n.ensures.value, known.loop-i.invariant.1) in
+    ( omega only (known.i.is, known.loop-i-test.is, known.len-n.ensures.value, known.loop-i.invariant.1, hlen)
+    , hlen
+    , λ j hj. batch_step_set known.loop-i.out known.loop-i.i known.hypot_f32_scalar-out.result
+                (λ k. hypot_spec (lane_f32 known.args.x.now k) (lane_f32 known.args.y.now k))
+                hlt known.loop-i.invariant.2 hv j (omega only (known.i.is, hj))
+    )
+
+pub hypot_f32_batch_opt-vec-preserved {𝓁} : hypot_f32_batch_opt-vec-preserved-goal {𝓁}
+hypot_f32_batch_opt-vec-preserved known =
+    let hlen : length known.borrow-chunk_at_mut.new ≡ length known.args.out.old =
+        known.borrow-chunk_at_mut.length ∙ known.vec.invariant.1 in
+    let hchunk_len : length known.chunk_at_mut.result.new ≡ 8 =
+        ap length (known.end-value ∙ known.to_array-chunk_at_mut.ensures.value) ∙ known.hypot_f32x8-vr.range-length in
+    let hchunk_eq : known.borrow-chunk_at_mut.new ≡ take known.vec.i known.vec.out ++ known.hypot_f32x8-vr.result ++ drop (known.vec.i + 8) known.vec.out =
+        grind_qf only (known.chunk_at_mut.ensures.after hchunk_len, known.end-value, known.to_array-chunk_at_mut.ensures.value) in
+    let hbound : known.vec.i + 8 ≤ length known.vec.out =
+        omega only (known.vec-test.is, known.len-n.ensures.value, known.vec.invariant.1) in
+    let hvr : (l : ℕ) → l < 8 → clane_f32 known.hypot_f32x8-vr.result l ≡ hypot_spec (lane_f32 known.args.x.now (known.vec.i + l)) (lane_f32 known.args.y.now (known.vec.i + l)) =
+        λ l hl.
+            let hxl = chunk8_lane_eq known.args.x.now known.from_array-vx.result known.vec.i l (known.from_array-vx.ensures.value ∙ known.copy_chunk_at.ensures.value) hl in
+            let hyl = chunk8_lane_eq known.args.y.now known.from_array-vy.result known.vec.i l (known.from_array-vy.ensures.value ∙ known.copy_chunk_at-2.ensures.value) hl in
+            known.hypot_f32x8-vr.ensures.value l hl ∙ grind_qf only (hxl, hyl) in
+    ( omega only (known.i.is, known.vec-test.is, known.len-n.ensures.value, known.vec.invariant.1, hlen)
+    , hlen
+    , λ j hj.
+        ap (λ xs. clane_f32 xs j) hchunk_eq
+        ∙ batch_step_chunk8 known.vec.out known.hypot_f32x8-vr.result known.vec.i
+            (λ k. hypot_spec (lane_f32 known.args.x.now k) (lane_f32 known.args.y.now k))
+            hbound known.hypot_f32x8-vr.range-length known.vec.invariant.2 hvr j (omega only (known.i.is, hj))
+    )
+
+pub hypot_f32_batch_opt-tail-preserved {𝓁} : hypot_f32_batch_opt-tail-preserved-goal {𝓁}
+hypot_f32_batch_opt-tail-preserved known =
+    let hlen : length (set known.tail.out known.tail.i known.hypot_f32_scalar-out.result) ≡ length known.args.out.old =
+        length-set known.tail.out known.tail.i known.hypot_f32_scalar-out.result ∙ known.tail.invariant.1 in
+    let hx = get_or_of_get_elem known.args.x.now known.tail.i known.element-x.value canonical_nan known.element-x.is in
+    let hy = get_or_of_get_elem known.args.y.now known.tail.i known.element-y.value canonical_nan known.element-y.is in
+    let hv = known.hypot_f32_scalar-out.ensures.value ∙ grind_qf only (hx, hy) in
+    let hlt : known.tail.i < length known.tail.out = omega only (known.tail-test.is, known.len-n.ensures.value, known.tail.invariant.1) in
+    ( omega only (known.i.is, known.tail-test.is, known.len-n.ensures.value, known.tail.invariant.1, hlen)
+    , hlen
+    , λ j hj. batch_step_set known.tail.out known.tail.i known.hypot_f32_scalar-out.result
+                (λ k. hypot_spec (lane_f32 known.args.x.now k) (lane_f32 known.args.y.now k))
+                hlt known.tail.invariant.2 hv j (omega only (known.i.is, hj))
+    )
+
+-- ============================================================================
+-- log proofs (scalar + SIMD + base batch + opt batch)
+-- ============================================================================
+
+pub log_f32_scalar-returns {𝓁} : log_f32_scalar-returns-goal {𝓁}
+log_f32_scalar-returns known =
+    elim known.if-is_nonneg.branch
+      [ inr way ↦
+          grind_qf only (known.is_nonneg.is, known.from_bits-zero.ensures.value, way.if-is_nonneg.is, way.value-is, known.from_bits-qnan.ensures.value)
+      | inl way ↦
+          let hnonneg : le f32_zero known.args.x ≡ true =
+              grind_qf only (known.is_nonneg.is, known.from_bits-zero.ensures.value, way.if-is_nonneg.is) in
+          let hnn : is_nan known.args.x ≡ false = le_zero_not_nan known.args.x hnonneg in
+          let hmul_nn : is_nan (mul binary32 known.args.x f32_pow24) ≡ false = mul_pow24_not_nan known.args.x hnn in
+          let hxscaled : known.mul32-x_scaled.result ≡ mul binary32 known.args.x f32_pow24 =
+              eq_of_canon_eq _ _ (grind_qf only (known.mul32-x_scaled.ensures.value, known.from_bits-pow24.ensures.value)) hmul_nn in
+          let hxs : known.if-is_sub.xs ≡ cond (lt known.args.x f32_min_normal) (mul binary32 known.args.x f32_pow24) known.args.x =
+              elim known.if-is_sub.branch
+                [ inl w1 ↦ grind_qf only (known.is_sub.is, known.from_bits-min_normal.ensures.value, w1.if-is_sub.is, w1.xs-is, hxscaled)
+                | inr w1 ↦ grind_qf only (known.is_sub.is, known.from_bits-min_normal.ensures.value, w1.if-is_sub.is, w1.xs-is)
+                ] in
+          let headj : known.if-is_sub-2.e_adj ≡ cond (lt known.args.x f32_min_normal) (pos 24) (pos 0) =
+              elim known.if-is_sub-2.branch
+                [ inl w2 ↦ grind_qf only (known.is_sub.is, known.from_bits-min_normal.ensures.value, w2.if-is_sub-2.is, w2.e_adj-is)
+                | inr w2 ↦ grind_qf only (known.is_sub.is, known.from_bits-min_normal.ensures.value, w2.if-is_sub-2.is, w2.e_adj-is)
+                ] in
+          let hu : known.to_bits-u.result ≡ to_bits binary32 (cond (lt known.args.x f32_min_normal) (mul binary32 known.args.x f32_pow24) known.args.x) =
+              grind_qf only (known.to_bits-u.ensures.value, hxs) in
+          let hv : known.wrapping_sub-v.result ≡ (known.to_bits-u.result + 2 ^ 32 - 0x3f3504f3) % 2 ^ 32 =
+              known.wrapping_sub-v.ensures.value in
+          let hvi : known.cast_signed-vi.result ≡ signed 32 known.wrapping_sub-v.result =
+              known.cast_signed-vi.ensures.value in
+          let heraw : known.wrapping_shr-e_raw.result ≡ floor_div known.cast_signed-vi.result (2 ^ 23) =
+              known.wrapping_shr-e_raw.ensures.value in
+          let hei : known.wrapping_sub-e_i.result ≡ wrapped 32 (known.wrapping_shr-e_raw.result -ℤ known.if-is_sub-2.e_adj) =
+              known.wrapping_sub-e_i.ensures.value in
+          let he : known.i32_to_f32-e.result ≡ of_int binary32 known.wrapping_sub-e_i.result =
+              known.i32_to_f32-e.ensures.value in
+          let hm_bits : known.wrapping_add-m_bits.result ≡ (bit_and known.wrapping_sub-v.result 0x007fffff + 0x3f3504f3) % 2 ^ 32 =
+              known.wrapping_add-m_bits.ensures.value in
+          let hm : known.from_bits-m.result ≡ of_bits binary32 known.wrapping_add-m_bits.result =
+              known.from_bits-m.ensures.value in
+          let hpoly = log_poly_chain
+              known.from_bits-m.result known.i32_to_f32-e.result
+              known.sub32-f.result known.mul32-f2.result known.mul32-f4.result
+              known.mul_add-q0.result known.mul_add-q1.result known.mul_add-q2.result known.mul_add-q3.result
+              known.mul_add-r0.result known.mul_add-r1.result known.mul_add-p7.result known.mul_add-p.result
+              known.mul_add-poly.result known.cw_reduce_fma32-res.result
+              (grind_qf only (known.sub32-f.ensures.value, known.from_bits-one.ensures.value))
+              known.mul32-f2.ensures.value
+              known.mul32-f4.ensures.value
+              (grind_qf only (known.mul_add-q0.ensures.value, known.from_bits-c1.ensures.value, known.from_bits-c0.ensures.value))
+              (grind_qf only (known.mul_add-q1.ensures.value, known.from_bits-c3.ensures.value, known.from_bits-c2.ensures.value))
+              (grind_qf only (known.mul_add-q2.ensures.value, known.from_bits-c5.ensures.value, known.from_bits-c4.ensures.value))
+              (grind_qf only (known.mul_add-q3.ensures.value, known.from_bits-c7.ensures.value, known.from_bits-c6.ensures.value))
+              known.mul_add-r0.ensures.value
+              known.mul_add-r1.ensures.value
+              known.mul_add-p7.ensures.value
+              (grind_qf only (known.mul_add-p.ensures.value, known.from_bits-neg_half.ensures.value))
+              known.mul_add-poly.ensures.value
+              (grind_qf only (known.cw_reduce_fma32-res.ensures.value, known.from_bits-ln2_lo.ensures.value, known.from_bits-ln2_hi.ensures.value)) in
+          elim known.if-is_inf.branch
+            [ inl wi ↦
+                grind_qf only (hnonneg, known.is_inf.is, known.from_bits-pos_inf.ensures.value, wi.if-is_inf.is, wi.r_i-is, way.value-is)
+            | inr wi ↦
+                elim known.if-is_zero.branch
+                  [ inl wz ↦
+                      grind_qf only (hnonneg, known.is_inf.is, known.from_bits-pos_inf.ensures.value, wi.if-is_inf.is, wi.r_i-is, known.is_zero.is, known.from_bits-zero.ensures.value, known.from_bits-neg_inf.ensures.value, wz.if-is_zero.is, wz.r_z-is, way.value-is)
+                  | inr wz ↦
+                      grind_qf only (hnonneg, known.is_inf.is, known.from_bits-pos_inf.ensures.value, wi.if-is_inf.is, wi.r_i-is, known.is_zero.is, known.from_bits-zero.ensures.value, wz.if-is_zero.is, wz.r_z-is, way.value-is, hpoly, hm, hm_bits, he, hei, headj, heraw, hvi, hv, hu)
+                  ]
+            ]
+      ]
+
+pub log_f32x8-returns {𝓁} : log_f32x8-returns-goal {𝓁}
+log_f32x8-returns known l lt =
+    let hzero_s = splat_lane_eq 8 _ known.splat-v_zero.result l known.splat-v_zero.ensures.value lt in
+    let hpos_inf_s = splat_lane_eq 8 _ known.splat-v_pos_inf.result l known.splat-v_pos_inf.ensures.value lt in
+    let hneg_inf_s = splat_lane_eq 8 _ known.splat-v_neg_inf.result l known.splat-v_neg_inf.ensures.value lt in
+    let hqnan_s = splat_lane_eq 8 _ known.splat-v_qnan.result l known.splat-v_qnan.ensures.value lt in
+    let hnonneg = simd_le known.splat-v_zero.result known.args.x known.simd_ge-is_nonneg.result l known.simd_ge-is_nonneg.ensures.value omega omega in
+    let hnonneg_len : l < length (bools known.simd_ge-is_nonneg.result) =
+        omega only (ap length known.simd_ge-is_nonneg.ensures.value, length-zip_with _ known.splat-v_zero.result known.args.x, known.splat-v_zero.range-length, known.ranges.x-length, lt) in
+    let hsel_top = simd_select known.simd_ge-is_nonneg.result known.select-r_i.result known.splat-v_qnan.result known.select.result l known.select.ensures.value hnonneg_len omega omega in
+    let hctop = canon_cond (get_or (bools known.simd_ge-is_nonneg.result) l false) (lane_f32 known.select-r_i.result l) (lane_f32 known.splat-v_qnan.result l) in
+    elim (bool_cases (get_or (bools known.simd_ge-is_nonneg.result) l false))
+      [ inr hbf ↦
+          let hle_f : le f32_zero (lane_f32 known.args.x l) ≡ false =
+              grind_qf only (hnonneg, hbf, hzero_s, known.from_bits.ensures.value) in
+          grind_qf only (hle_f, hsel_top, hctop, hbf, hqnan_s, known.from_bits-6.ensures.value)
+      | inl hbt ↦
+          let hle_t : le f32_zero (lane_f32 known.args.x l) ≡ true =
+              grind_qf only (hnonneg, hbt, hzero_s, known.from_bits.ensures.value) in
+          let hnn : is_nan (lane_f32 known.args.x l) ≡ false = le_zero_not_nan (lane_f32 known.args.x l) hle_t in
+          let hmul_nn : is_nan (mul binary32 (lane_f32 known.args.x l) f32_pow24) ≡ false =
+              mul_pow24_not_nan (lane_f32 known.args.x l) hnn in
+          let hone_s = splat_lane_eq 8 _ known.splat-v_one.result l known.splat-v_one.ensures.value lt in
+          let hnhalf_s = splat_lane_eq 8 _ known.splat-v_neg_half.result l known.splat-v_neg_half.ensures.value lt in
+          let hminn_s = splat_lane_eq 8 _ known.splat-v_min_normal.result l known.splat-v_min_normal.ensures.value lt in
+          let hpow24_s = splat_lane_eq 8 _ known.splat-v_pow24.result l known.splat-v_pow24.ensures.value lt in
+          let hsub = simd_lt known.args.x known.splat-v_min_normal.result known.simd_lt-is_sub.result l known.simd_lt-is_sub.ensures.value omega omega in
+          let hsub_len : l < length (bools known.simd_lt-is_sub.result) =
+              omega only (ap length known.simd_lt-is_sub.ensures.value, length-zip_with _ known.args.x known.splat-v_min_normal.result, known.ranges.x-length, known.splat-v_min_normal.range-length, lt) in
+          let hxsc_c = simd_mul known.args.x known.splat-v_pow24.result known.mul-x_scaled.result l known.mul-x_scaled.ensures.value omega omega in
+          let hxsc : lane_f32 known.mul-x_scaled.result l ≡ mul binary32 (lane_f32 known.args.x l) f32_pow24 =
+              eq_of_canon_eq _ _ (grind_qf only (hxsc_c, hpow24_s, known.from_bits-8.ensures.value)) hmul_nn in
+          let hxs = simd_select known.simd_lt-is_sub.result known.mul-x_scaled.result known.args.x known.select-xs.result l known.select-xs.ensures.value hsub_len omega omega in
+          let hu = known.f32x8_to_u32x8-u.ensures.value l lt in
+          let hmagic_s : get_or known.splat-v_magic.result l 0 ≡ 0x3f3504f3 =
+              ap (λ xs. get_or xs l 0) known.splat-v_magic.ensures.value ∙ get_or_replicate 8 0x3f3504f3 0 l lt in
+          let hmask_s : get_or known.splat-v_mant_mask.result l 0 ≡ 0x007fffff =
+              ap (λ xs. get_or xs l 0) known.splat-v_mant_mask.ensures.value ∙ get_or_replicate 8 0x007fffff 0 l lt in
+          let hv = simd_u32_op (λ a b. (a + 2 ^ 32 - b) % 2 ^ 32) known.f32x8_to_u32x8-u.result known.splat-v_magic.result known.sub-v.result l known.sub-v.ensures.value omega omega in
+          let hvi = simd_u32_to_z_map (signed 32) known.sub-v.result known.cast_signed-vi.result l known.cast_signed-vi.ensures.lanes omega in
+          let hsh_s : lane_z known.splat-v_shift.result l ≡ pos 23 =
+              ap (λ xs. get_or xs l (pos 0)) known.splat-v_shift.ensures.value ∙ get_or_replicate 8 (pos 23) (pos 0) l lt in
+          let heraw = simd_z_op _ known.cast_signed-vi.result known.splat-v_shift.result known.shr-e_raw.result l known.shr-e_raw.ensures.value omega omega in
+          let h24_s : lane_z known.splat.result l ≡ pos 24 =
+              ap (λ xs. get_or xs l (pos 0)) known.splat.ensures.value ∙ get_or_replicate 8 (pos 24) (pos 0) l lt in
+          let h0z_s : lane_z known.splat-2.result l ≡ pos 0 =
+              ap (λ xs. get_or xs l (pos 0)) known.splat-2.ensures.value ∙ get_or_replicate 8 (pos 0) (pos 0) l lt in
+          let headj = simd_z_select known.simd_lt-is_sub.result known.splat.result known.splat-2.result known.select-e_adj.result l known.select-e_adj.ensures.value hsub_len omega omega in
+          let hei = simd_z_op _ known.shr-e_raw.result known.select-e_adj.result known.sub-e_i.result l known.sub-e_i.ensures.value omega omega in
+          let he = simd_z_to_f32 known.sub-e_i.result known.cast-e.result l known.cast-e.ensures.value omega in
+          let hband = simd_u32_op bit_and known.sub-v.result known.splat-v_mant_mask.result known.bitand.result l known.bitand.ensures.value omega omega in
+          let hmbits = simd_u32_op (λ a b. (a + b) % 2 ^ 32) known.bitand.result known.splat-v_magic.result known.add-m_bits.result l known.add-m_bits.ensures.value omega omega in
+          let hm = known.u32x8_to_f32x8-m.ensures.value l lt in
+          let hf = simd_f32_op (sub binary32) known.u32x8_to_f32x8-m.result known.splat-v_one.result known.sub-f.result l known.sub-f.ensures.value omega omega in
+          let hf2 = simd_mul known.sub-f.result known.sub-f.result known.mul-f2.result l known.mul-f2.ensures.value omega omega in
+          let hf4 = simd_mul known.mul-f2.result known.mul-f2.result known.mul-f4.result l known.mul-f4.ensures.value omega omega in
+          let hc0_s = splat_lane_eq 8 _ known.splat-c0.result l known.splat-c0.ensures.value lt in
+          let hc1_s = splat_lane_eq 8 _ known.splat-c1.result l known.splat-c1.ensures.value lt in
+          let hc2_s = splat_lane_eq 8 _ known.splat-c2.result l known.splat-c2.ensures.value lt in
+          let hc3_s = splat_lane_eq 8 _ known.splat-c3.result l known.splat-c3.ensures.value lt in
+          let hc4_s = splat_lane_eq 8 _ known.splat-c4.result l known.splat-c4.ensures.value lt in
+          let hc5_s = splat_lane_eq 8 _ known.splat-c5.result l known.splat-c5.ensures.value lt in
+          let hc6_s = splat_lane_eq 8 _ known.splat-c6.result l known.splat-c6.ensures.value lt in
+          let hc7_s = splat_lane_eq 8 _ known.splat-c7.result l known.splat-c7.ensures.value lt in
+          let hq0 = simd_fma known.splat-c1.result known.sub-f.result known.splat-c0.result known.mul_add-q0.result l known.mul_add-q0.ensures.value omega omega omega in
+          let hq1 = simd_fma known.splat-c3.result known.sub-f.result known.splat-c2.result known.mul_add-q1.result l known.mul_add-q1.ensures.value omega omega omega in
+          let hq2 = simd_fma known.splat-c5.result known.sub-f.result known.splat-c4.result known.mul_add-q2.result l known.mul_add-q2.ensures.value omega omega omega in
+          let hq3 = simd_fma known.splat-c7.result known.sub-f.result known.splat-c6.result known.mul_add-q3.result l known.mul_add-q3.ensures.value omega omega omega in
+          let hr0 = simd_fma known.mul_add-q1.result known.mul-f2.result known.mul_add-q0.result known.mul_add-r0.result l known.mul_add-r0.ensures.value omega omega omega in
+          let hr1 = simd_fma known.mul_add-q3.result known.mul-f2.result known.mul_add-q2.result known.mul_add-r1.result l known.mul_add-r1.ensures.value omega omega omega in
+          let hp7 = simd_fma known.mul_add-r1.result known.mul-f4.result known.mul_add-r0.result known.mul_add-p7.result l known.mul_add-p7.ensures.value omega omega omega in
+          let hp = simd_fma known.mul_add-p7.result known.sub-f.result known.splat-v_neg_half.result known.mul_add-p.result l known.mul_add-p.ensures.value omega omega omega in
+          let hpoly_op = simd_fma known.mul-f2.result known.mul_add-p.result known.sub-f.result known.mul_add-poly.result l known.mul_add-poly.ensures.value omega omega omega in
+          let hln2lo_s = splat_lane_eq 8 _ known.splat-v_ln2_lo.result l known.splat-v_ln2_lo.ensures.value lt in
+          let hln2hi_s = splat_lane_eq 8 _ known.splat-v_ln2_hi.result l known.splat-v_ln2_hi.ensures.value lt in
+          let hcw = known.cw_reduce_fma_f32x8-res.ensures.value l lt in
+          let hpoly = log_poly_chain
+              (lane_f32 known.u32x8_to_f32x8-m.result l) (lane_f32 known.cast-e.result l)
+              (lane_f32 known.sub-f.result l) (lane_f32 known.mul-f2.result l) (lane_f32 known.mul-f4.result l)
+              (lane_f32 known.mul_add-q0.result l) (lane_f32 known.mul_add-q1.result l)
+              (lane_f32 known.mul_add-q2.result l) (lane_f32 known.mul_add-q3.result l)
+              (lane_f32 known.mul_add-r0.result l) (lane_f32 known.mul_add-r1.result l)
+              (lane_f32 known.mul_add-p7.result l) (lane_f32 known.mul_add-p.result l)
+              (lane_f32 known.mul_add-poly.result l) (lane_f32 known.cw_reduce_fma_f32x8-res.result l)
+              (grind_qf only (hf, hone_s, known.from_bits-2.ensures.value))
+              hf2 hf4
+              (grind_qf only (hq0, hc1_s, hc0_s, known.from_bits-10.ensures.value, known.from_bits-9.ensures.value))
+              (grind_qf only (hq1, hc3_s, hc2_s, known.from_bits-12.ensures.value, known.from_bits-11.ensures.value))
+              (grind_qf only (hq2, hc5_s, hc4_s, known.from_bits-14.ensures.value, known.from_bits-13.ensures.value))
+              (grind_qf only (hq3, hc7_s, hc6_s, known.from_bits-16.ensures.value, known.from_bits-15.ensures.value))
+              hr0 hr1 hp7
+              (grind_qf only (hp, hnhalf_s, known.from_bits-3.ensures.value))
+              hpoly_op
+              (grind_qf only (hcw, hln2lo_s, hln2hi_s, known.from_bits-17.ensures.value, known.from_bits-18.ensures.value)) in
+          let hz_cmp = simd_cmp eq known.args.x known.splat-v_zero.result known.simd_eq-is_zero.result l known.simd_eq-is_zero.ensures.value omega omega in
+          let hz_len : l < length (bools known.simd_eq-is_zero.result) =
+              omega only (ap length known.simd_eq-is_zero.ensures.value, length-zip_with _ known.args.x known.splat-v_zero.result, known.ranges.x-length, known.splat-v_zero.range-length, lt) in
+          let hinf_cmp = simd_cmp eq known.args.x known.splat-v_pos_inf.result known.simd_eq-is_inf.result l known.simd_eq-is_inf.ensures.value omega omega in
+          let hinf_len : l < length (bools known.simd_eq-is_inf.result) =
+              omega only (ap length known.simd_eq-is_inf.ensures.value, length-zip_with _ known.args.x known.splat-v_pos_inf.result, known.ranges.x-length, known.splat-v_pos_inf.range-length, lt) in
+          let hrz = simd_select known.simd_eq-is_zero.result known.splat-v_neg_inf.result known.cw_reduce_fma_f32x8-res.result known.select-r_z.result l known.select-r_z.ensures.value hz_len omega omega in
+          let hri = simd_select known.simd_eq-is_inf.result known.splat-v_pos_inf.result known.select-r_z.result known.select-r_i.result l known.select-r_i.ensures.value hinf_len omega omega in
+          let hcrz = canon_cond (get_or (bools known.simd_eq-is_zero.result) l false) (lane_f32 known.splat-v_neg_inf.result l) (lane_f32 known.cw_reduce_fma_f32x8-res.result l) in
+          let hcri = canon_cond (get_or (bools known.simd_eq-is_inf.result) l false) (lane_f32 known.splat-v_pos_inf.result l) (lane_f32 known.select-r_z.result l) in
+          grind_qf only
+            ( hle_t, hsel_top, hctop, hbt, hri, hcri, hrz, hcrz, hinf_cmp, hz_cmp
+            , hzero_s, hpos_inf_s, hneg_inf_s, hminn_s
+            , known.from_bits.ensures.value, known.from_bits-4.ensures.value, known.from_bits-5.ensures.value, known.from_bits-7.ensures.value
+            , hpoly, hm, hmbits, hband, he, hei, headj, h24_s, h0z_s, heraw, hsh_s, hvi, hv, hmagic_s, hmask_s, hu, hxs, hxsc, hsub )
+      ]
+
+pub log_f32_batch_base-loop-i-preserved {𝓁} : log_f32_batch_base-loop-i-preserved-goal {𝓁}
+log_f32_batch_base-loop-i-preserved known =
+    let hlen : length (set known.loop-i.out known.loop-i.i known.log_f32_scalar-out.result) ≡ length known.args.out.old =
+        length-set known.loop-i.out known.loop-i.i known.log_f32_scalar-out.result ∙ known.loop-i.invariant.1 in
+    let hx = get_or_of_get_elem known.args.inp.now known.loop-i.i known.element-inp.value canonical_nan known.element-inp.is in
+    let hv = known.log_f32_scalar-out.ensures.value ∙ grind_qf only hx in
+    let hlt : known.loop-i.i < length known.loop-i.out = omega only (known.loop-i-test.is, known.len-n.ensures.value, known.loop-i.invariant.1) in
+    ( omega only (known.i.is, known.loop-i-test.is, known.len-n.ensures.value, known.loop-i.invariant.1, hlen)
+    , hlen
+    , λ j hj. batch_step_set known.loop-i.out known.loop-i.i known.log_f32_scalar-out.result
+                (λ k. log_spec (lane_f32 known.args.inp.now k))
+                hlt known.loop-i.invariant.2 hv j (omega only (known.i.is, hj))
+    )
+
+pub log_f32_batch_opt-vec-preserved {𝓁} : log_f32_batch_opt-vec-preserved-goal {𝓁}
+log_f32_batch_opt-vec-preserved known =
+    let hlen : length known.borrow-chunk_at_mut.new ≡ length known.args.out.old =
+        known.borrow-chunk_at_mut.length ∙ known.vec.invariant.1 in
+    let hchunk_len : length known.chunk_at_mut.result.new ≡ 8 =
+        ap length (known.end-value ∙ known.to_array-chunk_at_mut.ensures.value) ∙ known.log_f32x8-vr.range-length in
+    let hchunk_eq : known.borrow-chunk_at_mut.new ≡ take known.vec.i known.vec.out ++ known.log_f32x8-vr.result ++ drop (known.vec.i + 8) known.vec.out =
+        grind_qf only (known.chunk_at_mut.ensures.after hchunk_len, known.end-value, known.to_array-chunk_at_mut.ensures.value) in
+    let hbound : known.vec.i + 8 ≤ length known.vec.out =
+        omega only (known.vec-test.is, known.len-n.ensures.value, known.vec.invariant.1) in
+    let hvr : (l : ℕ) → l < 8 → clane_f32 known.log_f32x8-vr.result l ≡ log_spec (lane_f32 known.args.inp.now (known.vec.i + l)) =
+        λ l hl.
+            let hxl = chunk8_lane_eq known.args.inp.now known.from_array-vx.result known.vec.i l (known.from_array-vx.ensures.value ∙ known.copy_chunk_at.ensures.value) hl in
+            known.log_f32x8-vr.ensures.value l hl ∙ grind_qf only hxl in
+    ( omega only (known.i.is, known.vec-test.is, known.len-n.ensures.value, known.vec.invariant.1, hlen)
+    , hlen
+    , λ j hj.
+        ap (λ xs. clane_f32 xs j) hchunk_eq
+        ∙ batch_step_chunk8 known.vec.out known.log_f32x8-vr.result known.vec.i
+            (λ k. log_spec (lane_f32 known.args.inp.now k))
+            hbound known.log_f32x8-vr.range-length known.vec.invariant.2 hvr j (omega only (known.i.is, hj))
+    )
+
+pub log_f32_batch_opt-tail-preserved {𝓁} : log_f32_batch_opt-tail-preserved-goal {𝓁}
+log_f32_batch_opt-tail-preserved known =
+    let hlen : length (set known.tail.out known.tail.i known.log_f32_scalar-out.result) ≡ length known.args.out.old =
+        length-set known.tail.out known.tail.i known.log_f32_scalar-out.result ∙ known.tail.invariant.1 in
+    let hx = get_or_of_get_elem known.args.inp.now known.tail.i known.element-inp.value canonical_nan known.element-inp.is in
+    let hv = known.log_f32_scalar-out.ensures.value ∙ grind_qf only hx in
+    let hlt : known.tail.i < length known.tail.out = omega only (known.tail-test.is, known.len-n.ensures.value, known.tail.invariant.1) in
+    ( omega only (known.i.is, known.tail-test.is, known.len-n.ensures.value, known.tail.invariant.1, hlen)
+    , hlen
+    , λ j hj. batch_step_set known.tail.out known.tail.i known.log_f32_scalar-out.result
+                (λ k. log_spec (lane_f32 known.args.inp.now k))
+                hlt known.tail.invariant.2 hv j (omega only (known.i.is, hj))
+    )

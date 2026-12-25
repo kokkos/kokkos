@@ -1,0 +1,48 @@
+-- Exact integer (Regime A, 0 LSB drift) specifications for Kokkos
+-- reduce_sum_u64, exscan_u64, inscan_u64, and Random_XorShift64::urand64().
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub U64_MOD : ℕ
+U64_MOD = 2 ^ 64
+
+abbrev pub add_u64 : ℕ → ℕ → ℕ
+add_u64 a b = (a + b) % U64_MOD
+
+abbrev pub sum_nat : List ℕ → ℕ
+sum_nat [] = 0
+sum_nat (x ∷ xs) = x + sum_nat xs
+
+abbrev pub sum_u64 : List ℕ → ℕ
+sum_u64 xs = sum_nat xs % U64_MOD
+
+abbrev pub XORSHIFT64_DEFAULT_SEED : ℕ
+XORSHIFT64_DEFAULT_SEED = 1318319
+
+abbrev pub XORSHIFT64_MULT : ℕ
+XORSHIFT64_MULT = 2685821657736338717
+
+abbrev pub xorshift64_init : ℕ → ℕ
+xorshift64_init seed = cond (eqb seed 0) XORSHIFT64_DEFAULT_SEED seed
+
+abbrev pub xorshift64_step_state : ℕ → ℕ
+xorshift64_step_state s =
+    let s1 = bit_xor s (s / 2 ^ 12) in
+    let s2 = bit_xor s1 (s1 * 2 ^ 25 % U64_MOD) in
+    bit_xor s2 (s2 / 2 ^ 27)
+
+abbrev pub xorshift64_output : ℕ → ℕ
+xorshift64_output s = (s * XORSHIFT64_MULT % U64_MOD + U64_MOD - 1) % U64_MOD
+
+abbrev pub xorshift64_state_after : ℕ → ℕ → ℕ
+xorshift64_state_after s zero = s
+xorshift64_state_after s (suc n) = xorshift64_state_after (xorshift64_step_state s) n
+
+abbrev pub xorshift64_seq : ℕ → ℕ → List ℕ
+xorshift64_seq _ zero = []
+xorshift64_seq s (suc n) =
+    let s' = xorshift64_step_state s in
+    xorshift64_output s' ∷ xorshift64_seq s' n

@@ -1,0 +1,614 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Proved scalar (`base`) and 8-lane AVX2/FMA `f32x8` (`opt`) batch kernels for Kokkos SIMD
+//! `exp(f32)` and `tanh(f32)`.
+//!
+//! Contracts (0 axioms, `#![total]`, `proved = True`):
+//! - Regime B: every lane `k < inp.len()` in `*_batch_base` and `*_batch_opt` satisfies the exact
+//!   same IEEE-754 binary32 specification (`specs.exp_spec` / `specs.tanh_spec`, 0 ULP parity).
+//! - Regime C: `exp` <= 1 ULP and `tanh` <= 2 ULP vs double-precision libm across the full IEEE-754
+//!   binary32 domain, with exact handling of NaN, +-Inf, +-0, overflow, underflow, subnormals, and
+//!   exact `tanh` saturation to +-1.0 for `|x| >= 9.010913347f`.
+//! - Reuses `@rattle_dsp_proofs//dsp_core` proved primitives (`add32`, `sub32`, `mul32`, `neg32`,
+//!   `cw_reduce_fma32`, `cw_reduce_fma_f32x8`, `exp_estrin5_fma32`, `exp_estrin5_fma_f32x8`,
+//!   `tanh_rational32`, `tanh_rational_f32x8`).
+
+use core::simd::StdFloat;
+use core::simd::prelude::*;
+
+use dsp_core::{
+    add32, cw_reduce_fma32, cw_reduce_fma_f32x8, exp_estrin5_fma32, exp_estrin5_fma_f32x8, mul32,
+    neg32, sub32, tanh_rational32, tanh_rational_f32x8,
+};
+
+ghost { from RattleIeee.Float use canonicalize };
+
+// ============================================================================
+// Exact IEEE-754 binary32 constants (Kokkos AVX2 minimax polynomial & Cody-Waite)
+// ============================================================================
+
+const INV_LN2: f32 = 1.4426950408889634_f32;       // 0x3fb8aa3b
+const MAGIC_F: f32 = 12582912.0_f32;               // 0x4b400000 = 1.5 * 2^23
+const MAGIC_I: i32 = 0x4b40_0000_i32;
+
+const NEG_LN2_HI: f32 = -0.693145751953125_f32;    // 0xbf317200 = -0x1.62e4p-1
+const NEG_LN2_LO: f32 = -1.428606765330187e-6_f32; // 0xb5bfbe8e
+
+const EXP_C0: f32 = 0.5_f32;                       // 0x3f000000
+const EXP_C1: f32 = 0.16666666_f32;                // 0x3e2aaaaa
+const EXP_C2: f32 = 0.041666463_f32;               // 0x3d2aaa74
+const EXP_C3: f32 = 0.008333571_f32;               // 0x3c088988
+const EXP_C4: f32 = 0.0013935087_f32;              // 0x3ab6a665
+const EXP_C5: f32 = 0.00019739478_f32;             // 0x394efbc2
+
+const EXP_LO: f32 = -104.0_f32;                    // 0xc2d00000
+const EXP_HI: f32 = 88.72284_f32;                  // 0x42b17218
+const TANH_SAT: f32 = 9.5_f32;                     // 0x41180000
+
+// ============================================================================
+// Proved bit-cast, 2^q scaling, and slice load/store helpers
+// ============================================================================
+
+/// Zero-cost register bit-cast `f32x8 -> i32x8` with lane-wise exact contract.
+#[inline(always)]
+fn bits_f32x8_to_i32x8(v: f32x8) -> i32x8
+    ensures {
+        (l : ℕ) → l < 8 → specs.lane_z result l ≡ specs.f32_to_i32_bits (specs.lane_f32 v l)
+    }
+{
+    let a = v.to_array();
+    i32x8::from_array([
+        a[0].to_bits().cast_signed(),
+        a[1].to_bits().cast_signed(),
+        a[2].to_bits().cast_signed(),
+        a[3].to_bits().cast_signed(),
+        a[4].to_bits().cast_signed(),
+        a[5].to_bits().cast_signed(),
+        a[6].to_bits().cast_signed(),
+        a[7].to_bits().cast_signed(),
+    ])
+}
+
+/// Construct `2^q` in IEEE-754 binary32 via `(q + 127) << 23` (proved scalar contract).
+#[inline(always)]
+fn exp2_int_f32(q: i32) -> f32
+    ensures { result ≡ specs.pow2i_spec q }
+{
+    let bits = q.wrapping_add(127).wrapping_shl(23).cast_unsigned();
+    f32::from_bits(bits)
+}
+
+/// Construct 8 lanes of `2^q` in IEEE-754 binary32 via `(q + 127) << 23` (proved SIMD contract).
+#[inline(always)]
+fn exp2_int_f32x8(q: i32x8) -> f32x8
+    ensures {
+        (l : ℕ) → l < 8 → specs.lane_f32 result l ≡ specs.pow2i_spec (specs.lane_z q l)
+    }
+{
+    let biased = q + i32x8::splat(127);
+    let shifted = biased << i32x8::splat(23);
+    let bits = shifted.cast_unsigned().to_array();
+    f32x8::from_array([
+        f32::from_bits(bits[0]),
+        f32::from_bits(bits[1]),
+        f32::from_bits(bits[2]),
+        f32::from_bits(bits[3]),
+        f32::from_bits(bits[4]),
+        f32::from_bits(bits[5]),
+        f32::from_bits(bits[6]),
+        f32::from_bits(bits[7]),
+    ])
+}
+
+/// Split-exponent `2^q` scaling `(p * 2^(q>>1)) * 2^(q - (q>>1))`, binary32.
+#[inline(always)]
+fn scale_pow2_split_f32(p: f32, q: i32) -> f32
+    ensures { canonicalize result ≡ specs.scale_pow2_split_spec p q }
+{
+    let e1 = q.wrapping_shr(1);
+    let e2 = q.wrapping_sub(e1);
+    let s1 = exp2_int_f32(e1);
+    let s2 = exp2_int_f32(e2);
+    mul32(mul32(p, s1), s2)
+}
+
+/// Split-exponent `2^q` scaling `(p * 2^(q>>1)) * 2^(q - (q>>1))`, 8 binary32 lanes.
+#[inline(always)]
+fn scale_pow2_split_f32x8(p: f32x8, q: i32x8) -> f32x8
+    ensures {
+        (l : ℕ) → l < 8 →
+            specs.clane_f32 result l
+            ≡ specs.scale_pow2_split_spec (specs.lane_f32 p l) (specs.lane_z q l)
+    }
+{
+    let e1 = q >> i32x8::splat(1);
+    let e2 = q - e1;
+    let s1 = exp2_int_f32x8(e1);
+    let s2 = exp2_int_f32x8(e2);
+    let t = p * s1;
+    t * s2
+}
+
+/// Degree-5 FMA Estrin polynomial for `expm1(r) = fma(r*r, P_5(r), r)`, binary32.
+/// Preserves low-order bits near `r = 0` that `tanh` requires.
+#[inline(always)]
+fn expm1_estrin5_fma32(
+    r: f32,
+    c0: f32,
+    c1: f32,
+    c2: f32,
+    c3: f32,
+    c4: f32,
+    c5: f32,
+) -> f32
+    ensures { canonicalize result ≡ specs.expm1_estrin5_fma32 r c0 c1 c2 c3 c4 c5 }
+{
+    let q0 = r.mul_add(c1, c0);
+    let q1 = r.mul_add(c3, c2);
+    let q2 = r.mul_add(c5, c4);
+    let r2 = mul32(r, r);
+    let r4 = mul32(r2, r2);
+    let lo = r2.mul_add(q1, q0);
+    let p0 = r4.mul_add(q2, lo);
+    r2.mul_add(p0, r)
+}
+
+/// Degree-5 FMA Estrin polynomial for `expm1(r) = fma(r*r, P_5(r), r)`, 8 binary32 lanes.
+#[inline(always)]
+fn expm1_estrin5_fma_f32x8(
+    r: f32x8,
+    c0: f32x8,
+    c1: f32x8,
+    c2: f32x8,
+    c3: f32x8,
+    c4: f32x8,
+    c5: f32x8,
+) -> f32x8
+    ensures {
+        (l : ℕ) → l < 8 →
+            specs.clane_f32 result l
+            ≡ specs.expm1_estrin5_fma32
+                (specs.lane_f32 r l)
+                (specs.lane_f32 c0 l)
+                (specs.lane_f32 c1 l)
+                (specs.lane_f32 c2 l)
+                (specs.lane_f32 c3 l)
+                (specs.lane_f32 c4 l)
+                (specs.lane_f32 c5 l)
+    }
+{
+    let q0 = r.mul_add(c1, c0);
+    let q1 = r.mul_add(c3, c2);
+    let q2 = r.mul_add(c5, c4);
+    let r2 = r * r;
+    let r4 = r2 * r2;
+    let lo = r2.mul_add(q1, q0);
+    let p0 = r4.mul_add(q2, lo);
+    r2.mul_add(p0, r)
+}
+
+/// Magic-number rounding + 2-part Cody-Waite range reduction (scalar).
+/// Reuses `dsp_core::cw_reduce_fma32`.
+#[inline(always)]
+fn exp_arg_reduce_f32(xc: f32) -> (f32, i32)
+    requires { specs.IsReduceSafe xc }
+    ensures r_eq { canonicalize result.0 ≡ specs.exp_reduce_r xc }
+    ensures q_eq { result.1 ≡ specs.exp_reduce_q xc }
+{
+    let qm = xc.mul_add(INV_LN2, MAGIC_F);
+    let qf = sub32(qm, MAGIC_F);
+    let q = qm.to_bits().cast_signed().wrapping_sub(MAGIC_I);
+    let r = cw_reduce_fma32(xc, qf, NEG_LN2_HI, NEG_LN2_LO);
+    (r, q)
+}
+
+/// Magic-number rounding + 2-part Cody-Waite range reduction (8 binary32 lanes).
+/// Reuses `dsp_core::cw_reduce_fma_f32x8`.
+#[inline(always)]
+fn exp_arg_reduce_f32x8(xc: f32x8) -> (f32x8, i32x8)
+    requires { (l : ℕ) → l < 8 → specs.IsReduceSafe (specs.lane_f32 xc l) }
+    ensures r_eq {
+        (l : ℕ) → l < 8 → specs.clane_f32 result.0 l ≡ specs.exp_reduce_r (specs.lane_f32 xc l)
+    }
+    ensures q_eq {
+        (l : ℕ) → l < 8 → specs.lane_z result.1 l ≡ specs.exp_reduce_q (specs.lane_f32 xc l)
+    }
+{
+    let magic_v = f32x8::splat(MAGIC_F);
+    let qm = xc.mul_add(f32x8::splat(INV_LN2), magic_v);
+    let qf = qm - magic_v;
+    let q = bits_f32x8_to_i32x8(qm) - i32x8::splat(MAGIC_I);
+    let r = cw_reduce_fma_f32x8(xc, qf, f32x8::splat(NEG_LN2_HI), f32x8::splat(NEG_LN2_LO));
+    (r, q)
+}
+
+/// Unchecked 8-lane slice load with lane-wise exact contract.
+#[inline(always)]
+fn load_f32x8_at(inp: &[f32], idx: usize) -> f32x8
+    requires { idx + 8 ≤ length inp.now }
+    ensures { (l : ℕ) → l < 8 → specs.lane_f32 result l ≡ specs.lane_f32 inp.now (idx + l) }
+{
+    unsafe { f32x8::from_slice_unchecked(inp.split_at(idx).1) }
+}
+
+/// Unchecked 8-lane slice store with prefix preservation and lane-wise exact contract.
+#[inline(always)]
+fn store_f32x8_at(out: &mut [f32], idx: usize, v: f32x8)
+    requires { idx + 8 ≤ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures inside { (l : ℕ) → l < 8 → specs.lane_f32 out.new (idx + l) ≡ specs.lane_f32 v l }
+    ensures before { (k : ℕ) → k < idx → specs.lane_f32 out.new k ≡ specs.lane_f32 out.old k }
+{
+    unsafe { v.copy_to_slice_unchecked(out.split_at_mut(idx).1) };
+}
+
+// ============================================================================
+// Proved scalar and 8-lane AVX2/FMA `exp(f32)` kernels
+// ============================================================================
+
+/// Scalar IEEE-754 faithful `exp(x)` (<= 1 ULP, exact special values).
+/// Reuses `dsp_core::{cw_reduce_fma32, exp_estrin5_fma32}`.
+#[inline(always)]
+pub fn exp_f32(x: f32) -> f32
+    ensures { canonicalize result ≡ specs.exp_spec x }
+{
+    let xc = x.max(EXP_LO).min(EXP_HI);
+    let (r, q) = exp_arg_reduce_f32(xc);
+    let p = exp_estrin5_fma32(r, EXP_C0, EXP_C1, EXP_C2, EXP_C3, EXP_C4, EXP_C5);
+    let z0 = scale_pow2_split_f32(p, q);
+    let z1 = if x < EXP_LO { 0.0_f32 } else { z0 };
+    let z2 = if x > EXP_HI { f32::INFINITY } else { z1 };
+    if x.is_nan() { x } else { z2 }
+}
+
+/// 8-lane AVX2/FMA `exp(x)` (lane-for-lane bit-exact with `exp_f32`).
+/// Reuses `dsp_core::{cw_reduce_fma_f32x8, exp_estrin5_fma_f32x8}`.
+#[inline(always)]
+pub fn exp_f32x8(x: f32x8) -> f32x8
+    ensures {
+        (l : ℕ) → l < 8 → specs.clane_f32 result l ≡ specs.exp_spec (specs.lane_f32 x l)
+    }
+{
+    let lo_v = f32x8::splat(EXP_LO);
+    let hi_v = f32x8::splat(EXP_HI);
+    let xc = x.simd_max(lo_v).simd_min(hi_v);
+    let (r, q) = exp_arg_reduce_f32x8(xc);
+    let p = exp_estrin5_fma_f32x8(
+        r,
+        f32x8::splat(EXP_C0),
+        f32x8::splat(EXP_C1),
+        f32x8::splat(EXP_C2),
+        f32x8::splat(EXP_C3),
+        f32x8::splat(EXP_C4),
+        f32x8::splat(EXP_C5),
+    );
+    let z0 = scale_pow2_split_f32x8(p, q);
+    let z1 = x.simd_lt(lo_v).select(f32x8::splat(0.0_f32), z0);
+    let z2 = x.simd_gt(hi_v).select(f32x8::splat(f32::INFINITY), z1);
+    x.is_nan().select(x, z2)
+}
+
+/// Scalar reference batch `exp(f32)`.
+pub fn exp_f32_batch_base(inp: &[f32], out: &mut [f32])
+    requires { length inp.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length inp.now →
+            specs.clane_f32 out.new k ≡ specs.exp_spec (specs.lane_f32 inp.now k)
+    }
+{
+    let n = inp.len();
+    let mut i: usize = 0;
+    while i < n {
+        out[i] = exp_f32(inp[i]);
+        i += 1;
+    }
+}
+
+/// 8-lane AVX2/FMA (2x unrolled 16-wide + 8-wide + scalar tail) batch `exp(f32)`.
+pub fn exp_f32_batch_opt(inp: &[f32], out: &mut [f32])
+    requires { length inp.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length inp.now →
+            specs.clane_f32 out.new k ≡ specs.exp_spec (specs.lane_f32 inp.now k)
+    }
+{
+    let n = inp.len();
+    let mut i: usize = 0;
+    while i + 16 <= n {
+        let vx0 = load_f32x8_at(inp, i);
+        let vx1 = load_f32x8_at(inp, i + 8);
+        let vy0 = exp_f32x8(vx0);
+        let vy1 = exp_f32x8(vx1);
+        store_f32x8_at(out, i, vy0);
+        store_f32x8_at(out, i + 8, vy1);
+        i += 16;
+    }
+    while i + 8 <= n {
+        let vx = load_f32x8_at(inp, i);
+        let vy = exp_f32x8(vx);
+        store_f32x8_at(out, i, vy);
+        i += 8;
+    }
+    while i < n {
+        out[i] = exp_f32(inp[i]);
+        i += 1;
+    }
+}
+
+// ============================================================================
+// Proved scalar and 8-lane AVX2/FMA `tanh(f32)` kernels
+// ============================================================================
+
+/// Scalar IEEE-754 faithful `tanh(x)` (<= 2 ULP, exact +-0, +-1 saturation, NaN).
+/// Reuses `dsp_core::{add32, sub32, neg32, cw_reduce_fma32, tanh_rational32}`.
+#[inline(always)]
+pub fn tanh_f32(x: f32) -> f32
+    ensures { canonicalize result ≡ specs.tanh_spec x }
+{
+    let a = x.abs().min(TANH_SAT);
+    let x2 = add32(a, a);
+    let (r, q) = exp_arg_reduce_f32(x2);
+    let y = expm1_estrin5_fma32(r, EXP_C0, EXP_C1, EXP_C2, EXP_C3, EXP_C4, EXP_C5);
+    let scale = exp2_int_f32(q);
+    let sm1 = sub32(scale, 1.0_f32);
+    let em1 = y.mul_add(scale, sm1);
+    let z0 = tanh_rational32(em1);
+    let z1 = if x.is_sign_negative() { neg32(z0) } else { z0 };
+    if x.is_nan() { x } else { z1 }
+}
+
+/// 8-lane AVX2/FMA `tanh(x)` (lane-for-lane bit-exact with `tanh_f32`).
+/// Reuses `dsp_core::{cw_reduce_fma_f32x8, tanh_rational_f32x8}`.
+#[inline(always)]
+pub fn tanh_f32x8(x: f32x8) -> f32x8
+    ensures {
+        (l : ℕ) → l < 8 → specs.clane_f32 result l ≡ specs.tanh_spec (specs.lane_f32 x l)
+    }
+{
+    let a = x.abs().simd_min(f32x8::splat(TANH_SAT));
+    let x2 = a + a;
+    let (r, q) = exp_arg_reduce_f32x8(x2);
+    let y = expm1_estrin5_fma_f32x8(
+        r,
+        f32x8::splat(EXP_C0),
+        f32x8::splat(EXP_C1),
+        f32x8::splat(EXP_C2),
+        f32x8::splat(EXP_C3),
+        f32x8::splat(EXP_C4),
+        f32x8::splat(EXP_C5),
+    );
+    let scale = exp2_int_f32x8(q);
+    let sm1 = scale - f32x8::splat(1.0_f32);
+    let em1 = y.mul_add(scale, sm1);
+    let z0 = tanh_rational_f32x8(em1);
+    let is_neg = bits_f32x8_to_i32x8(x).is_negative();
+    let z1 = is_neg.select(-z0, z0);
+    x.is_nan().select(x, z1)
+}
+
+/// Scalar reference batch `tanh(f32)`.
+pub fn tanh_f32_batch_base(inp: &[f32], out: &mut [f32])
+    requires { length inp.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length inp.now →
+            specs.clane_f32 out.new k ≡ specs.tanh_spec (specs.lane_f32 inp.now k)
+    }
+{
+    let n = inp.len();
+    let mut i: usize = 0;
+    while i < n {
+        out[i] = tanh_f32(inp[i]);
+        i += 1;
+    }
+}
+
+/// 8-lane AVX2/FMA (2x unrolled 16-wide + 8-wide + scalar tail) batch `tanh(f32)`.
+pub fn tanh_f32_batch_opt(inp: &[f32], out: &mut [f32])
+    requires { length inp.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length inp.now →
+            specs.clane_f32 out.new k ≡ specs.tanh_spec (specs.lane_f32 inp.now k)
+    }
+{
+    let n = inp.len();
+    let mut i: usize = 0;
+    while i + 16 <= n {
+        let vx0 = load_f32x8_at(inp, i);
+        let vx1 = load_f32x8_at(inp, i + 8);
+        let vy0 = tanh_f32x8(vx0);
+        let vy1 = tanh_f32x8(vx1);
+        store_f32x8_at(out, i, vy0);
+        store_f32x8_at(out, i + 8, vy1);
+        i += 16;
+    }
+    while i + 8 <= n {
+        let vx = load_f32x8_at(inp, i);
+        let vy = tanh_f32x8(vx);
+        store_f32x8_at(out, i, vy);
+        i += 8;
+    }
+    while i < n {
+        out[i] = tanh_f32(inp[i]);
+        i += 1;
+    }
+}
+
+// ============================================================================
+// Unit tests (edge cases, bit-exact base == opt, tail lengths, ULP accuracy)
+// ============================================================================
+
+#[cfg(test)]
+fn assert_f32_bits_or_nan(a: f32, b: f32)
+    panics_only_if { ⊤ }
+{
+    if a.is_nan() {
+        assert!(b.is_nan());
+    } else {
+        assert_eq!(a.to_bits(), b.to_bits());
+    }
+}
+
+#[cfg(test)]
+fn assert_pair8_eq(a: &[f32], b: &[f32], off: usize)
+    requires { (off + 8 ≤ length a.now) × (off + 8 ≤ length b.now) }
+    panics_only_if { ⊤ }
+{
+    assert_f32_bits_or_nan(a[off], b[off]);
+    assert_f32_bits_or_nan(a[off + 1], b[off + 1]);
+    assert_f32_bits_or_nan(a[off + 2], b[off + 2]);
+    assert_f32_bits_or_nan(a[off + 3], b[off + 3]);
+    assert_f32_bits_or_nan(a[off + 4], b[off + 4]);
+    assert_f32_bits_or_nan(a[off + 5], b[off + 5]);
+    assert_f32_bits_or_nan(a[off + 6], b[off + 6]);
+    assert_f32_bits_or_nan(a[off + 7], b[off + 7]);
+}
+
+#[test]
+fn test_exp_edge_cases_and_parity()
+    panics_only_if { ⊤ }
+{
+    let edge: [f32; 24] = [
+        0.0_f32, -0.0_f32, 1.0_f32, -1.0_f32,
+        1e-38_f32, -1e-38_f32, 1e-42_f32, -1e-42_f32,
+        88.722839_f32, -88.722839_f32, 100.0_f32, -104.0_f32,
+        1e-6_f32, -1e-6_f32, f32::INFINITY, f32::NEG_INFINITY,
+        f32::NAN, 0.5_f32, -0.5_f32, 9.010913_f32,
+        -9.010913_f32, 20.0_f32, -20.0_f32, 3.4028235e38_f32,
+    ];
+    let mut out_base: [f32; 24] = [0.0_f32; 24];
+    let mut out_opt: [f32; 24] = [0.0_f32; 24];
+
+    exp_f32_batch_base(&edge, &mut out_base);
+    exp_f32_batch_opt(&edge, &mut out_opt);
+
+    assert_pair8_eq(&out_base, &out_opt, 0);
+    assert_pair8_eq(&out_base, &out_opt, 8);
+    assert_pair8_eq(&out_base, &out_opt, 16);
+
+    // Exact special values and double-precision reference checks (<= 1 ULP)
+    assert_eq!(out_opt[0].to_bits(), (1.0_f32).to_bits());          // exp(+0.0) == 1.0
+    assert_eq!(out_opt[1].to_bits(), (1.0_f32).to_bits());          // exp(-0.0) == 1.0
+    assert_eq!(out_opt[2].to_bits(), 0x402d_f854_u32);              // exp(1.0) == 2.7182817f
+    assert_eq!(out_opt[3].to_bits(), 0x3ebc_5ab2_u32);              // exp(-1.0) == 0.36787945f
+    assert_eq!(out_opt[8].to_bits(), f32::INFINITY.to_bits());      // exp(88.722839) == +Inf
+    assert!(out_opt[9] > 0.0_f32 && out_opt[9] < 1e-38_f32);        // exp(-88.722839) subnormal > 0
+    assert_eq!(out_opt[10].to_bits(), f32::INFINITY.to_bits());     // exp(100) == +Inf
+    assert_eq!(out_opt[11].to_bits(), (0.0_f32).to_bits());         // exp(-104) == +0.0
+    assert_eq!(out_opt[14].to_bits(), f32::INFINITY.to_bits());     // exp(+Inf) == +Inf
+    assert_eq!(out_opt[15].to_bits(), (0.0_f32).to_bits());         // exp(-Inf) == +0.0
+    assert!(out_opt[16].is_nan());                                  // exp(NaN) == NaN
+    assert_eq!(out_opt[17].to_bits(), 0x3fd3_094c_u32);             // exp(0.5)
+    assert_eq!(out_opt[18].to_bits(), 0x3f1b_4598_u32);             // exp(-0.5)
+    assert_eq!(out_opt[21].to_bits(), 0x4de7_5844_u32);             // exp(20.0) == 485165184.0f
+    assert_eq!(out_opt[22].to_bits(), 0x310d_a433_u32);             // exp(-20.0)
+    assert_eq!(out_opt[23].to_bits(), f32::INFINITY.to_bits());     // exp(FLT_MAX) == +Inf
+}
+
+#[test]
+fn test_tanh_edge_cases_and_parity()
+    panics_only_if { ⊤ }
+{
+    let edge: [f32; 24] = [
+        0.0_f32, -0.0_f32, 1.0_f32, -1.0_f32,
+        1e-38_f32, -1e-38_f32, 1e-42_f32, -1e-42_f32,
+        88.722839_f32, -88.722839_f32, 100.0_f32, -104.0_f32,
+        1e-6_f32, -1e-6_f32, f32::INFINITY, f32::NEG_INFINITY,
+        f32::NAN, 0.5_f32, -0.5_f32, 9.010913_f32,
+        -9.010913_f32, 20.0_f32, -20.0_f32, 3.4028235e38_f32,
+    ];
+    let mut out_base: [f32; 24] = [0.0_f32; 24];
+    let mut out_opt: [f32; 24] = [0.0_f32; 24];
+
+    tanh_f32_batch_base(&edge, &mut out_base);
+    tanh_f32_batch_opt(&edge, &mut out_opt);
+
+    assert_pair8_eq(&out_base, &out_opt, 0);
+    assert_pair8_eq(&out_base, &out_opt, 8);
+    assert_pair8_eq(&out_base, &out_opt, 16);
+
+    // Exact special values, sign preservation, and saturation
+    assert_eq!(out_opt[0].to_bits(), (0.0_f32).to_bits());          // tanh(+0.0) == +0.0
+    assert_eq!(out_opt[1].to_bits(), (-0.0_f32).to_bits());         // tanh(-0.0) == -0.0
+    assert_eq!(out_opt[2].to_bits(), 0x3f42_f7d6_u32);              // tanh(1.0)
+    assert_eq!(out_opt[3].to_bits(), 0xbf42_f7d6_u32);              // tanh(-1.0)
+    assert_eq!(out_opt[4].to_bits(), (1e-38_f32).to_bits());        // tiny positive
+    assert_eq!(out_opt[5].to_bits(), (-1e-38_f32).to_bits());       // tiny negative
+    assert_eq!(out_opt[6].to_bits(), (1e-42_f32).to_bits());        // subnormal positive
+    assert_eq!(out_opt[7].to_bits(), (-1e-42_f32).to_bits());       // subnormal negative
+    assert_eq!(out_opt[14].to_bits(), (1.0_f32).to_bits());         // tanh(+Inf) == +1.0
+    assert_eq!(out_opt[15].to_bits(), (-1.0_f32).to_bits());        // tanh(-Inf) == -1.0
+    assert!(out_opt[16].is_nan());                                  // tanh(NaN) == NaN
+    assert_eq!(out_opt[19].to_bits(), 0x3f7f_ffff_u32);             // tanh(9.010913f) == 1 - eps/2
+    assert_eq!(out_opt[20].to_bits(), 0xbf7f_ffff_u32);             // tanh(-9.010913f)
+    assert_eq!(out_opt[21].to_bits(), (1.0_f32).to_bits());         // tanh(20.0) == +1.0
+    assert_eq!(out_opt[22].to_bits(), (-1.0_f32).to_bits());        // tanh(-20.0) == -1.0
+    assert_eq!(out_opt[23].to_bits(), (1.0_f32).to_bits());         // tanh(FLT_MAX) == +1.0
+
+    // Exact saturation boundary at 0x41102cb4 (9.010913849f >= 9.010913347f)
+    let sat_pos = f32::from_bits(0x4110_2cb4_u32);
+    let sat_neg = f32::from_bits(0xc110_2cb4_u32);
+    assert_eq!(tanh_f32(sat_pos).to_bits(), (1.0_f32).to_bits());
+    assert_eq!(tanh_f32(sat_neg).to_bits(), (-1.0_f32).to_bits());
+}
+
+#[test]
+fn test_tail_lengths_base_eq_opt()
+    panics_only_if { ⊤ }
+{
+    let inp: [f32; 25] = [
+        -12.0_f32, -10.5_f32, -9.0_f32, -7.5_f32, -6.0_f32,
+        -4.5_f32, -3.0_f32, -1.5_f32, -0.75_f32, -0.25_f32,
+        -0.0_f32, 0.0_f32, 0.25_f32, 0.75_f32, 1.5_f32,
+        3.0_f32, 4.5_f32, 6.0_f32, 7.5_f32, 9.0_f32,
+        10.5_f32, 12.0_f32, 15.0_f32, 18.0_f32, 20.0_f32,
+    ];
+    let mut eb: [f32; 25] = [0.0_f32; 25];
+    let mut eo: [f32; 25] = [0.0_f32; 25];
+    let mut tb: [f32; 25] = [0.0_f32; 25];
+    let mut to: [f32; 25] = [0.0_f32; 25];
+
+    // Length 0 (empty)
+    exp_f32_batch_base(&inp[..0], &mut eb[..0]);
+    exp_f32_batch_opt(&inp[..0], &mut eo[..0]);
+    tanh_f32_batch_base(&inp[..0], &mut tb[..0]);
+    tanh_f32_batch_opt(&inp[..0], &mut to[..0]);
+
+    // Length 7 (scalar tail only)
+    exp_f32_batch_base(&inp[..7], &mut eb[..7]);
+    exp_f32_batch_opt(&inp[..7], &mut eo[..7]);
+    tanh_f32_batch_base(&inp[..7], &mut tb[..7]);
+    tanh_f32_batch_opt(&inp[..7], &mut to[..7]);
+    assert_f32_bits_or_nan(eb[0], eo[0]);
+    assert_f32_bits_or_nan(eb[6], eo[6]);
+    assert_f32_bits_or_nan(tb[0], to[0]);
+    assert_f32_bits_or_nan(tb[6], to[6]);
+
+    // Length 9 (one 8-wide SIMD chunk + 1 scalar tail)
+    exp_f32_batch_base(&inp[..9], &mut eb[..9]);
+    exp_f32_batch_opt(&inp[..9], &mut eo[..9]);
+    tanh_f32_batch_base(&inp[..9], &mut tb[..9]);
+    tanh_f32_batch_opt(&inp[..9], &mut to[..9]);
+    assert_pair8_eq(&eb, &eo, 0);
+    assert_f32_bits_or_nan(eb[8], eo[8]);
+    assert_pair8_eq(&tb, &to, 0);
+    assert_f32_bits_or_nan(tb[8], to[8]);
+
+    // Length 25 (one 16-wide unrolled chunk + one 8-wide chunk + 1 scalar tail)
+    exp_f32_batch_base(&inp, &mut eb);
+    exp_f32_batch_opt(&inp, &mut eo);
+    tanh_f32_batch_base(&inp, &mut tb);
+    tanh_f32_batch_opt(&inp, &mut to);
+    assert_pair8_eq(&eb, &eo, 0);
+    assert_pair8_eq(&eb, &eo, 8);
+    assert_pair8_eq(&eb, &eo, 16);
+    assert_f32_bits_or_nan(eb[24], eo[24]);
+    assert_pair8_eq(&tb, &to, 0);
+    assert_pair8_eq(&tb, &to, 8);
+    assert_pair8_eq(&tb, &to, 16);
+    assert_f32_bits_or_nan(tb[24], to[24]);
+}

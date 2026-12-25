@@ -1,0 +1,66 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.kokkos_simd_exp_tanh.crate.given use
+    exp_f32_batch_base-given, exp_f32_batch_opt-given, tanh_f32_batch_base-given,
+    tanh_f32_batch_opt-given
+from Rattle.kokkos_simd_exp_tanh.specs use clane_f32, exp_spec, lane_f32, tanh_spec
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub exp_f32_batch_base {𝓁} : exp_f32_batch_base-given {𝓁, _}
+exp_f32_batch_base = record {
+  loop-i = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i → clane_f32 now.out.old k ≡ exp_spec (lane_f32 now.inp.now k));
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub exp_f32_batch_opt {𝓁} : exp_f32_batch_opt-given {𝓁, _}
+exp_f32_batch_opt = record {
+  loop-i = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i → clane_f32 now.out.old k ≡ exp_spec (lane_f32 now.inp.now k));
+  loop-i-measure = λ now. now.n - now.i;
+  loop-i-2 = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i → clane_f32 now.out.old k ≡ exp_spec (lane_f32 now.inp.now k));
+  loop-i-2-measure = λ now. now.n - now.i;
+  loop-i-3 = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i → clane_f32 now.out.old k ≡ exp_spec (lane_f32 now.inp.now k));
+  loop-i-3-measure = λ now. now.n - now.i;
+}
+
+abbrev pub tanh_f32_batch_base {𝓁} : tanh_f32_batch_base-given {𝓁, _}
+tanh_f32_batch_base = record {
+  loop-i = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i → clane_f32 now.out.old k ≡ tanh_spec (lane_f32 now.inp.now k));
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub tanh_f32_batch_opt {𝓁} : tanh_f32_batch_opt-given {𝓁, _}
+tanh_f32_batch_opt = record {
+  loop-i = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i → clane_f32 now.out.old k ≡ tanh_spec (lane_f32 now.inp.now k));
+  loop-i-measure = λ now. now.n - now.i;
+  loop-i-2 = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i → clane_f32 now.out.old k ≡ tanh_spec (lane_f32 now.inp.now k));
+  loop-i-2-measure = λ now. now.n - now.i;
+  loop-i-3 = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i → clane_f32 now.out.old k ≡ tanh_spec (lane_f32 now.inp.now k));
+  loop-i-3-measure = λ now. now.n - now.i;
+}

@@ -1,0 +1,147 @@
+-- Regime B binary32 specifications for `kokkos_simd_exp_tanh`.
+-- Reuses `@rattle_dsp_proofs//dsp_core` specs (`clane_f32`, `lane_f32`, `lane_z`,
+-- `cw_reduce_fma32`, `exp_estrin5_fma32`, `tanh_rational32`) with zero duplication.
+
+from Prim.Native.Nat use ◌^◌
+from Rattle.core.specs.Numbers.F64.Plain use greatest, least
+from Rattle.core.specs.Numbers.Int use signed, unsigned, wrapped
+from Rattle.dsp_core.specs.Exp use cw_reduce_fma32, exp_estrin5_fma32, tanh_rational32
+from Rattle.dsp_core.specs.Lanes use clane_f32, lane_f32, lane_z
+from RattleIeee.Arithmetic use add, mul, mul_add, sub
+from RattleIeee.Bits use of_bits, to_bits
+from RattleIeee.Compare use lt
+from RattleIeee.Float use
+    Float, binary32, canonical_nan, canonicalize, is_nan, is_sign_negative, neg, with_sign
+from RattleIntegers.Integer use floor_div, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌
+from std.Bool use cond, false
+from std.Path use ◌≡◌
+
+pub from Rattle.dsp_core.specs.Exp use cw_reduce_fma32, exp_estrin5_fma32, tanh_rational32
+pub from Rattle.dsp_core.specs.Lanes use clane_f32, lane_f32, lane_z
+
+-- Exact IEEE-754 binary32 constants.
+abbrev pub inv_ln2_32 : Float
+inv_ln2_32 = of_bits binary32 0x3fb8aa3b
+
+abbrev pub magic_f32 : Float
+magic_f32 = of_bits binary32 0x4b400000
+
+abbrev pub magic_i32 : ℤ
+magic_i32 = pos 0x4b400000
+
+abbrev pub neg_ln2_hi32 : Float
+neg_ln2_hi32 = of_bits binary32 0xbf317200
+
+abbrev pub neg_ln2_lo32 : Float
+neg_ln2_lo32 = of_bits binary32 0xb5bfbe8e
+
+abbrev pub exp_c0_32 : Float
+exp_c0_32 = of_bits binary32 0x3f000000
+
+abbrev pub exp_c1_32 : Float
+exp_c1_32 = of_bits binary32 0x3e2aaaaa
+
+abbrev pub exp_c2_32 : Float
+exp_c2_32 = of_bits binary32 0x3d2aaa74
+
+abbrev pub exp_c3_32 : Float
+exp_c3_32 = of_bits binary32 0x3c088988
+
+abbrev pub exp_c4_32 : Float
+exp_c4_32 = of_bits binary32 0x3ab6a665
+
+abbrev pub exp_c5_32 : Float
+exp_c5_32 = of_bits binary32 0x394efbc2
+
+abbrev pub exp_lo32 : Float
+exp_lo32 = of_bits binary32 0xc2d00000
+
+abbrev pub exp_hi32 : Float
+exp_hi32 = of_bits binary32 0x42b17218
+
+abbrev pub tanh_sat32 : Float
+tanh_sat32 = of_bits binary32 0x41180000
+
+abbrev pub zero32 : Float
+zero32 = of_bits binary32 0x00000000
+
+abbrev pub one32 : Float
+one32 = of_bits binary32 0x3f800000
+
+abbrev pub inf32 : Float
+inf32 = of_bits binary32 0x7f800000
+
+-- Bit-cast `f32 -> i32` via two's-complement interpretation of IEEE-754 binary32 bits.
+abbrev pub f32_to_i32_bits : Float → ℤ
+f32_to_i32_bits x = signed 32 (to_bits binary32 x)
+
+-- Exact IEEE-754 binary32 `2^q` bit-packing `(q + 127) << 23`.
+abbrev pub pow2i_spec : ℤ → Float
+pow2i_spec q =
+    let biased = wrapped 32 (q +ℤ pos 127) in
+    let shifted = wrapped 32 (biased *ℤ pos (2 ^ 23)) in
+    of_bits binary32 (unsigned 32 shifted)
+
+-- Split-exponent scaling `(p * 2^(q >> 1)) * 2^(q - (q >> 1))`.
+abbrev pub scale_pow2_split_spec : Float → ℤ → Float
+scale_pow2_split_spec p q =
+    let e1 = floor_div q 2 in
+    let e2 = wrapped 32 (q -ℤ e1) in
+    mul binary32 (mul binary32 p (pow2i_spec e1)) (pow2i_spec e2)
+
+-- Degree-5 Estrin FMA polynomial for `expm1(r) = fma(r^2, P_5(r), r)`.
+abbrev pub expm1_estrin5_fma32 : Float → Float → Float → Float → Float → Float → Float → Float
+expm1_estrin5_fma32 r c0 c1 c2 c3 c4 c5 =
+    let q0 = mul_add binary32 r c1 c0 in
+    let q1 = mul_add binary32 r c3 c2 in
+    let q2 = mul_add binary32 r c5 c4 in
+    let r2 = mul binary32 r r in
+    let r4 = mul binary32 r2 r2 in
+    let lo = mul_add binary32 r2 q1 q0 in
+    let p0 = mul_add binary32 r4 q2 lo in
+    mul_add binary32 r2 p0 r
+
+-- Precondition ensuring magic-number rounding yields a non-NaN binary32 float so `to_bits` is exact.
+abbrev pub IsReduceSafe : Float → Type 0
+IsReduceSafe xc = is_nan (mul_add binary32 xc inv_ln2_32 magic_f32) ≡ false
+
+-- Cody-Waite reduced argument `r` from magic-number rounded `qf`.
+abbrev pub exp_reduce_r : Float → Float
+exp_reduce_r xc =
+    let qm = mul_add binary32 xc inv_ln2_32 magic_f32 in
+    let qf = sub binary32 qm magic_f32 in
+    cw_reduce_fma32 xc qf neg_ln2_hi32 neg_ln2_lo32
+
+-- Integer exponent `q` extracted from magic-number rounded bits `to_bits(qm) - MAGIC_I`.
+abbrev pub exp_reduce_q : Float → ℤ
+exp_reduce_q xc =
+    let qm = mul_add binary32 xc inv_ln2_32 magic_f32 in
+    wrapped 32 (f32_to_i32_bits qm -ℤ magic_i32)
+
+-- Full IEEE-754 binary32 `exp(x)` specification shared by `exp_f32`, `exp_f32x8`,
+-- `exp_f32_batch_base`, and `exp_f32_batch_opt`.
+abbrev pub exp_spec : Float → Float
+exp_spec x =
+    let xc = least (greatest x exp_lo32) exp_hi32 in
+    let r = exp_reduce_r xc in
+    let q = exp_reduce_q xc in
+    let p = exp_estrin5_fma32 r exp_c0_32 exp_c1_32 exp_c2_32 exp_c3_32 exp_c4_32 exp_c5_32 in
+    let z0 = scale_pow2_split_spec p q in
+    let z1 = cond (lt x exp_lo32) zero32 z0 in
+    let z2 = cond (lt exp_hi32 x) inf32 z1 in
+    cond (is_nan x) canonical_nan z2
+
+-- Full IEEE-754 binary32 `tanh(x)` specification shared by `tanh_f32`, `tanh_f32x8`,
+-- `tanh_f32_batch_base`, and `tanh_f32_batch_opt`.
+abbrev pub tanh_spec : Float → Float
+tanh_spec x =
+    let a = least (with_sign false x) tanh_sat32 in
+    let x2 = add binary32 a a in
+    let r = exp_reduce_r x2 in
+    let q = exp_reduce_q x2 in
+    let y = expm1_estrin5_fma32 r exp_c0_32 exp_c1_32 exp_c2_32 exp_c3_32 exp_c4_32 exp_c5_32 in
+    let scale = pow2i_spec q in
+    let em1 = mul_add binary32 y scale (sub binary32 scale one32) in
+    let z0 = tanh_rational32 em1 in
+    let z1 = cond (is_sign_negative x) (canonicalize (neg z0)) z0 in
+    cond (is_nan x) canonical_nan z1
