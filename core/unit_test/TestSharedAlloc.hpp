@@ -31,10 +31,10 @@ template <class MemorySpace, class ExecutionSpace>
 void test_shared_alloc() {
   using Header     = const Kokkos::Impl::SharedAllocationHeader;
   using Tracker    = Kokkos::Impl::SharedAllocationTracker;
-  using RecordBase = Kokkos::Impl::SharedAllocationRecord<void, void>;
-  using RecordMemS = Kokkos::Impl::SharedAllocationRecord<MemorySpace, void>;
-  using RecordFull =
-      Kokkos::Impl::SharedAllocationRecord<MemorySpace, SharedAllocDestroy>;
+  using RecordBase = Kokkos::Impl::SharedAllocationRecord;
+  using RecordMemS = Kokkos::Impl::SharedAllocationMemoryHandler<MemorySpace>;
+  using RecordFull = Kokkos::Impl::SharedAllocationMemoryAndDestructionHandler<
+      MemorySpace, SharedAllocDestroy>;
 
   static_assert(sizeof(Tracker) == sizeof(int*),
                 "SharedAllocationTracker has wrong size!");
@@ -75,7 +75,7 @@ void test_shared_alloc() {
     // Sanity check for the whole set of allocation records to which this record
     // belongs.
     RecordBase::is_sane(r[0]);
-    // RecordMemS::print_records( std::cout, s, true );
+    // RecordMemS::print_records( std::cout, true );
 #endif
 
     // This must be a plain for-loop since deallocation (which can be triggered

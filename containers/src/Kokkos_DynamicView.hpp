@@ -163,7 +163,8 @@ struct ChunkedArrayManager {
                              pointer_type* linked_allocation = nullptr) {
     using destroy_type = Destroy<Space>;
     using record_type =
-        Kokkos::Impl::SharedAllocationRecord<MemorySpace, destroy_type>;
+        Kokkos::Impl::SharedAllocationMemoryAndDestructionHandler<MemorySpace,
+                                                                  destroy_type>;
 
     // Allocate + 2 extra slots so that *m_chunk[m_chunk_max] ==
     // num_chunks_alloc and *m_chunk[m_chunk_max+1] == extent This must match in
@@ -332,7 +333,7 @@ class DynamicView : public Kokkos::ViewTraits<DataType, P...> {
   int use_count() const { return m_chunks_host.track().use_count(); }
 
   inline const std::string label() const {
-    return m_chunks_host.track().template get_label<host_space>();
+    return m_chunks_host.track().get_label();
   }
 
   //----------------------------------------------------------------------
@@ -397,7 +398,7 @@ class DynamicView : public Kokkos::ViewTraits<DataType, P...> {
     // *m_chunks[m_chunk_max] stores the current number of chunks being used
     uintptr_t* const pc =
         reinterpret_cast<uintptr_t*>(m_chunks_host + m_chunk_max);
-    std::string _label = m_chunks_host.track().template get_label<host_space>();
+    std::string _label = m_chunks_host.track().get_label();
 
     if (*pc < NC) {
       while (*pc < NC) {

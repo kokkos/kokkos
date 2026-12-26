@@ -94,7 +94,7 @@ bool ThreadsInternal::is_process() {
 void execute_function_noop(ThreadsInternal &, const void *) {}
 
 void ThreadsInternal::driver() {
-  SharedAllocationRecord<void, void>::tracking_enable();
+  SharedAllocationRecord::tracking_enable();
 
   ThreadsInternal this_thread;
 
@@ -597,7 +597,7 @@ void ThreadsInternal::initialize(int thread_count_arg) {
               << thread_count << " threads per process." << std::endl;
   }
 
-  Impl::SharedAllocationRecord<void, void>::tracking_enable();
+  Impl::SharedAllocationRecord::tracking_enable();
 }
 
 //----------------------------------------------------------------------------

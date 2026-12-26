@@ -55,6 +55,8 @@ export {
   using ::Kokkos::Impl::ReferenceCountedDataHandle;
   using ::Kokkos::Impl::runtime_check_memory_access_violation;
   using ::Kokkos::Impl::SharedAllocationHeader;
+  using ::Kokkos::Impl::SharedAllocationMemoryAndDestructionHandler;
+  using ::Kokkos::Impl::SharedAllocationMemoryHandler;
   using ::Kokkos::Impl::SharedAllocationRecord;
   using ::Kokkos::Impl::SharedAllocationTracker;
   using ::Kokkos::Impl::size_mismatch;
