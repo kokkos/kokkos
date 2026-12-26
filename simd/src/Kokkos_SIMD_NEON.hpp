@@ -29,6 +29,10 @@ class neon_fixed_size {};
 
 namespace Impl {
 
+template <typename Abi>
+concept NeonAbi = std::same_as<Abi, simd_abi::neon_fixed_size<2>> ||
+                  std::same_as<Abi, simd_abi::neon_fixed_size<4>>;
+
 template <class Derived, int Bits, simd_size_t Size>
 class neon_mask;
 
@@ -651,83 +655,75 @@ min(Experimental::basic_simd<
 
 namespace Experimental {
 
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<2>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<double, simd_abi::neon_fixed_size<2>>
-    simd_unchecked_load(const double* ptr,
-                        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<double, simd_abi::neon_fixed_size<2>>(ptr, flag);
-}
-
-template <typename... Flags>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<double, simd_abi::neon_fixed_size<2>>
-    simd_unchecked_load(
-        const double* ptr,
-        basic_simd_mask<double, simd_abi::neon_fixed_size<2>> const& mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<double, simd_abi::neon_fixed_size<2>>(ptr, mask, flag);
-}
-
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<2>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<double, simd_abi::neon_fixed_size<2>>
-    simd_unchecked_load(
-        const double* ptr,
-        basic_simd_mask<double, simd_abi::neon_fixed_size<2>> const& mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<double, simd_abi::neon_fixed_size<2>>(ptr, mask, flag);
-}
-
-template <typename... Flags>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<double, simd_abi::neon_fixed_size<2>>
-    simd_partial_load(
-        const double* ptr,
-        basic_simd_mask<double, simd_abi::neon_fixed_size<2>> const& mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<double, simd_abi::neon_fixed_size<2>>(ptr, mask, flag);
-}
-
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<2>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<double, simd_abi::neon_fixed_size<2>>
-    simd_partial_load(
-        const double* ptr,
-        basic_simd_mask<double, simd_abi::neon_fixed_size<2>> const& mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<double, simd_abi::neon_fixed_size<2>>(ptr, mask, flag);
-}
-
-template <typename... Flags>
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
-    basic_simd<double, simd_abi::neon_fixed_size<2>> const& simd, double* ptr,
+    basic_simd<double, simd_abi::neon_fixed_size<2>> const& simd, Ptr&& ptr,
     simd_flags<Flags...> = simd_flag_default) {
   vst1q_f64(ptr, static_cast<float64x2_t>(simd));
 }
 
-template <typename... Flags>
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
-    basic_simd<double, simd_abi::neon_fixed_size<2>> const& simd, double* ptr,
+    basic_simd<double, simd_abi::neon_fixed_size<2>> const& simd, Ptr&& ptr,
     basic_simd_mask<double, simd_abi::neon_fixed_size<2>> const& mask,
     simd_flags<Flags...> = simd_flag_default) {
   if (mask[0]) ptr[0] = simd[0];
   if (mask[1]) ptr[1] = simd[1];
 }
 
-template <typename... Flags>
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
+    basic_simd<double, simd_abi::neon_fixed_size<2>> const& simd, R&& r,
+    simd_flags<Flags...> = simd_flag_default) {
+  Impl::check_static_range_size<
+      basic_simd<double, simd_abi::neon_fixed_size<2>>>(r);
+  vst1q_f64(Impl::Ranges::data(r), static_cast<float64x2_t>(simd));
+}
+
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
+    basic_simd<double, simd_abi::neon_fixed_size<2>> const& simd, R&& r,
+    basic_simd_mask<double, simd_abi::neon_fixed_size<2>> const& mask,
+    simd_flags<Flags...> = simd_flag_default) {
+  Impl::check_static_range_size<
+      basic_simd<double, simd_abi::neon_fixed_size<2>>>(r);
+  if (mask[0]) Impl::Ranges::data(r)[0] = simd[0];
+  if (mask[1]) Impl::Ranges::data(r)[1] = simd[1];
+}
+
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
-    basic_simd<double, simd_abi::neon_fixed_size<2>> const& simd, double* ptr,
+    basic_simd<double, simd_abi::neon_fixed_size<2>> const& simd, Ptr&& ptr,
     basic_simd_mask<double, simd_abi::neon_fixed_size<2>> const& mask,
     simd_flags<Flags...> = simd_flag_default) {
   if (mask[0]) ptr[0] = simd[0];
   if (mask[1]) ptr[1] = simd[1];
+}
+
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
+    basic_simd<double, simd_abi::neon_fixed_size<2>> const& simd, R&& r,
+    basic_simd_mask<double, simd_abi::neon_fixed_size<2>> const& mask,
+    simd_flags<Flags...> = simd_flag_default) {
+  using simd_type = basic_simd<double, simd_abi::neon_fixed_size<2>>;
+  using mask_type = typename simd_type::mask_type;
+
+  const std::size_t range_size = Impl::Ranges::size(r);
+  mask_type bounded_mask       = mask;
+
+  if (range_size < simd_type::size()) {
+    const mask_type in_range([=](std::size_t i) { return i < range_size; });
+    bounded_mask = (mask && in_range);
+  }
+
+  if (bounded_mask[0]) Impl::Ranges::data(r)[0] = simd[0];
+  if (bounded_mask[1]) Impl::Ranges::data(r)[1] = simd[1];
 }
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
@@ -1016,83 +1012,75 @@ Experimental::basic_simd<float, Experimental::simd_abi::neon_fixed_size<2>> min(
 
 namespace Experimental {
 
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<2>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<float, simd_abi::neon_fixed_size<2>>
-    simd_unchecked_load(const float* ptr,
-                        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<float, simd_abi::neon_fixed_size<2>>(ptr, flag);
-}
-
-template <typename... Flags>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<float, simd_abi::neon_fixed_size<2>>
-    simd_unchecked_load(
-        const float* ptr,
-        basic_simd_mask<float, simd_abi::neon_fixed_size<2>> const& mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<float, simd_abi::neon_fixed_size<2>>(ptr, mask, flag);
-}
-
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<2>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<float, simd_abi::neon_fixed_size<2>>
-    simd_unchecked_load(
-        const float* ptr,
-        basic_simd_mask<float, simd_abi::neon_fixed_size<2>> const& mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<float, simd_abi::neon_fixed_size<2>>(ptr, mask, flag);
-}
-
-template <typename... Flags>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<float, simd_abi::neon_fixed_size<2>>
-    simd_partial_load(
-        const float* ptr,
-        basic_simd_mask<float, simd_abi::neon_fixed_size<2>> const& mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<float, simd_abi::neon_fixed_size<2>>(ptr, mask, flag);
-}
-
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<2>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<float, simd_abi::neon_fixed_size<2>>
-    simd_partial_load(
-        const float* ptr,
-        basic_simd_mask<float, simd_abi::neon_fixed_size<2>> const& mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<float, simd_abi::neon_fixed_size<2>>(ptr, mask, flag);
-}
-
-template <typename... Flags>
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
-    basic_simd<float, simd_abi::neon_fixed_size<2>> const& simd, float* ptr,
+    basic_simd<float, simd_abi::neon_fixed_size<2>> const& simd, Ptr&& ptr,
     simd_flags<Flags...> = simd_flag_default) {
   vst1_f32(ptr, static_cast<float32x2_t>(simd));
 }
 
-template <typename... Flags>
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
-    basic_simd<float, simd_abi::neon_fixed_size<2>> const& simd, float* ptr,
+    basic_simd<float, simd_abi::neon_fixed_size<2>> const& simd, Ptr&& ptr,
     basic_simd_mask<float, simd_abi::neon_fixed_size<2>> const& mask,
     simd_flags<Flags...> = simd_flag_default) {
   if (mask[0]) ptr[0] = simd[0];
   if (mask[1]) ptr[1] = simd[1];
 }
 
-template <typename... Flags>
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
+    basic_simd<float, simd_abi::neon_fixed_size<2>> const& simd, R&& r,
+    simd_flags<Flags...> = simd_flag_default) {
+  Impl::check_static_range_size<
+      basic_simd<float, simd_abi::neon_fixed_size<2>>>(r);
+  vst1_f32(Impl::Ranges::data(r), static_cast<float32x2_t>(simd));
+}
+
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
+    basic_simd<float, simd_abi::neon_fixed_size<2>> const& simd, R&& r,
+    basic_simd_mask<float, simd_abi::neon_fixed_size<2>> const& mask,
+    simd_flags<Flags...> = simd_flag_default) {
+  Impl::check_static_range_size<
+      basic_simd<float, simd_abi::neon_fixed_size<2>>>(r);
+  if (mask[0]) Impl::Ranges::data(r)[0] = simd[0];
+  if (mask[1]) Impl::Ranges::data(r)[1] = simd[1];
+}
+
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
-    basic_simd<float, simd_abi::neon_fixed_size<2>> const& simd, float* ptr,
+    basic_simd<float, simd_abi::neon_fixed_size<2>> const& simd, Ptr&& ptr,
     basic_simd_mask<float, simd_abi::neon_fixed_size<2>> const& mask,
     simd_flags<Flags...> = simd_flag_default) {
   if (mask[0]) ptr[0] = simd[0];
   if (mask[1]) ptr[1] = simd[1];
+}
+
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
+    basic_simd<float, simd_abi::neon_fixed_size<2>> const& simd, R&& r,
+    basic_simd_mask<float, simd_abi::neon_fixed_size<2>> const& mask,
+    simd_flags<Flags...> = simd_flag_default) {
+  using simd_type = basic_simd<float, simd_abi::neon_fixed_size<2>>;
+  using mask_type = typename simd_type::mask_type;
+
+  const std::size_t range_size = Impl::Ranges::size(r);
+  mask_type bounded_mask       = mask;
+
+  if (range_size < simd_type::size()) {
+    const mask_type in_range([=](std::size_t i) { return i < range_size; });
+    bounded_mask = (mask && in_range);
+  }
+
+  if (bounded_mask[0]) Impl::Ranges::data(r)[0] = simd[0];
+  if (bounded_mask[1]) Impl::Ranges::data(r)[1] = simd[1];
 }
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
@@ -1385,70 +1373,18 @@ Experimental::basic_simd<float, Experimental::simd_abi::neon_fixed_size<4>> min(
 
 namespace Experimental {
 
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<4>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<float, simd_abi::neon_fixed_size<4>>
-    simd_unchecked_load(const float* ptr,
-                        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<float, simd_abi::neon_fixed_size<4>>(ptr, flag);
-}
-
-template <typename... Flags>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<float, simd_abi::neon_fixed_size<4>>
-    simd_unchecked_load(
-        const float* ptr,
-        basic_simd_mask<float, simd_abi::neon_fixed_size<4>> const& mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<float, simd_abi::neon_fixed_size<4>>(ptr, mask, flag);
-}
-
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<4>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<float, simd_abi::neon_fixed_size<4>>
-    simd_unchecked_load(
-        const float* ptr,
-        basic_simd_mask<float, simd_abi::neon_fixed_size<4>> const& mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<float, simd_abi::neon_fixed_size<4>>(ptr, mask, flag);
-}
-
-template <typename... Flags>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<float, simd_abi::neon_fixed_size<4>>
-    simd_partial_load(
-        const float* ptr,
-        basic_simd_mask<float, simd_abi::neon_fixed_size<4>> const& mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<float, simd_abi::neon_fixed_size<4>>(ptr, mask, flag);
-}
-
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<4>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<float, simd_abi::neon_fixed_size<4>>
-    simd_partial_load(
-        const float* ptr,
-        basic_simd_mask<float, simd_abi::neon_fixed_size<4>> const& mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<float, simd_abi::neon_fixed_size<4>>(ptr, mask, flag);
-}
-
-template <typename... Flags>
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
-    basic_simd<float, simd_abi::neon_fixed_size<4>> const& simd, float* ptr,
+    basic_simd<float, simd_abi::neon_fixed_size<4>> const& simd, Ptr&& ptr,
     simd_flags<Flags...> = simd_flag_default) {
   vst1q_f32(ptr, static_cast<float32x4_t>(simd));
 }
 
-template <typename... Flags>
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
-    basic_simd<float, simd_abi::neon_fixed_size<4>> const& simd, float* ptr,
+    basic_simd<float, simd_abi::neon_fixed_size<4>> const& simd, Ptr&& ptr,
     basic_simd_mask<float, simd_abi::neon_fixed_size<4>> const& mask,
     simd_flags<Flags...> = simd_flag_default) {
   if (mask[0]) ptr[0] = simd[0];
@@ -1457,15 +1393,63 @@ KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
   if (mask[3]) ptr[3] = simd[3];
 }
 
-template <typename... Flags>
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
+    basic_simd<float, simd_abi::neon_fixed_size<4>> const& simd, R&& r,
+    simd_flags<Flags...> = simd_flag_default) {
+  Impl::check_static_range_size<
+      basic_simd<float, simd_abi::neon_fixed_size<4>>>(r);
+  vst1q_f32(Impl::Ranges::data(r), static_cast<float32x4_t>(simd));
+}
+
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
+    basic_simd<float, simd_abi::neon_fixed_size<4>> const& simd, R&& r,
+    basic_simd_mask<float, simd_abi::neon_fixed_size<4>> const& mask,
+    simd_flags<Flags...> = simd_flag_default) {
+  Impl::check_static_range_size<
+      basic_simd<float, simd_abi::neon_fixed_size<4>>>(r);
+  if (mask[0]) Impl::Ranges::data(r)[0] = simd[0];
+  if (mask[1]) Impl::Ranges::data(r)[1] = simd[1];
+  if (mask[2]) Impl::Ranges::data(r)[2] = simd[2];
+  if (mask[3]) Impl::Ranges::data(r)[3] = simd[3];
+}
+
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
-    basic_simd<float, simd_abi::neon_fixed_size<4>> const& simd, float* ptr,
+    basic_simd<float, simd_abi::neon_fixed_size<4>> const& simd, Ptr&& ptr,
     basic_simd_mask<float, simd_abi::neon_fixed_size<4>> const& mask,
     simd_flags<Flags...> = simd_flag_default) {
   if (mask[0]) ptr[0] = simd[0];
   if (mask[1]) ptr[1] = simd[1];
   if (mask[2]) ptr[2] = simd[2];
   if (mask[3]) ptr[3] = simd[3];
+}
+
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
+    basic_simd<float, simd_abi::neon_fixed_size<4>> const& simd, R&& r,
+    basic_simd_mask<float, simd_abi::neon_fixed_size<4>> const& mask,
+    simd_flags<Flags...> = simd_flag_default) {
+  using simd_type = basic_simd<float, simd_abi::neon_fixed_size<4>>;
+  using mask_type = typename simd_type::mask_type;
+
+  const std::size_t range_size = Impl::Ranges::size(r);
+  mask_type bounded_mask       = mask;
+
+  if (range_size < simd_type::size()) {
+    const mask_type in_range([=](std::size_t i) { return i < range_size; });
+    bounded_mask = (mask && in_range);
+  }
+
+  if (bounded_mask[0]) Impl::Ranges::data(r)[0] = simd[0];
+  if (bounded_mask[1]) Impl::Ranges::data(r)[1] = simd[1];
+  if (bounded_mask[2]) Impl::Ranges::data(r)[2] = simd[2];
+  if (bounded_mask[3]) Impl::Ranges::data(r)[3] = simd[3];
 }
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
@@ -1760,89 +1744,77 @@ min(Experimental::basic_simd<
 
 namespace Experimental {
 
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<2>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<std::int32_t, simd_abi::neon_fixed_size<2>>
-    simd_unchecked_load(const std::int32_t* ptr,
-                        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::int32_t, simd_abi::neon_fixed_size<2>>(ptr, flag);
-}
-
-template <typename... Flags>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<std::int32_t, simd_abi::neon_fixed_size<2>>
-    simd_unchecked_load(
-        const std::int32_t* ptr,
-        basic_simd_mask<std::int32_t, simd_abi::neon_fixed_size<2>> const& mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::int32_t, simd_abi::neon_fixed_size<2>>(ptr, mask,
-                                                                flag);
-}
-
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<2>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<std::int32_t, simd_abi::neon_fixed_size<2>>
-    simd_unchecked_load(
-        const std::int32_t* ptr,
-        basic_simd_mask<std::int32_t, simd_abi::neon_fixed_size<2>> const& mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::int32_t, simd_abi::neon_fixed_size<2>>(ptr, mask,
-                                                                flag);
-}
-
-template <typename... Flags>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<std::int32_t, simd_abi::neon_fixed_size<2>>
-    simd_partial_load(
-        const std::int32_t* ptr,
-        basic_simd_mask<std::int32_t, simd_abi::neon_fixed_size<2>> const& mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::int32_t, simd_abi::neon_fixed_size<2>>(ptr, mask,
-                                                                flag);
-}
-
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<2>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<std::int32_t, simd_abi::neon_fixed_size<2>>
-    simd_partial_load(
-        const std::int32_t* ptr,
-        basic_simd_mask<std::int32_t, simd_abi::neon_fixed_size<2>> const& mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::int32_t, simd_abi::neon_fixed_size<2>>(ptr, mask,
-                                                                flag);
-}
-
-template <typename... Flags>
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
     basic_simd<std::int32_t, simd_abi::neon_fixed_size<2>> const& simd,
-    std::int32_t* ptr, simd_flags<Flags...> = simd_flag_default) {
+    Ptr&& ptr, simd_flags<Flags...> = simd_flag_default) {
   vst1_s32(ptr, static_cast<int32x2_t>(simd));
 }
 
-template <typename... Flags>
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
     basic_simd<std::int32_t, simd_abi::neon_fixed_size<2>> const& simd,
-    std::int32_t* ptr,
+    Ptr&& ptr,
     basic_simd_mask<std::int32_t, simd_abi::neon_fixed_size<2>> const& mask,
     simd_flags<Flags...> = simd_flag_default) {
   if (mask[0]) ptr[0] = simd[0];
   if (mask[1]) ptr[1] = simd[1];
 }
 
-template <typename... Flags>
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
+    basic_simd<std::int32_t, simd_abi::neon_fixed_size<2>> const& simd, R&& r,
+    simd_flags<Flags...> = simd_flag_default) {
+  Impl::check_static_range_size<
+      basic_simd<std::int32_t, simd_abi::neon_fixed_size<2>>>(r);
+  vst1_s32(Impl::Ranges::data(r), static_cast<int32x2_t>(simd));
+}
+
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
+    basic_simd<std::int32_t, simd_abi::neon_fixed_size<2>> const& simd, R&& r,
+    basic_simd_mask<std::int32_t, simd_abi::neon_fixed_size<2>> const& mask,
+    simd_flags<Flags...> = simd_flag_default) {
+  Impl::check_static_range_size<
+      basic_simd<std::int32_t, simd_abi::neon_fixed_size<2>>>(r);
+  if (mask[0]) Impl::Ranges::data(r)[0] = simd[0];
+  if (mask[1]) Impl::Ranges::data(r)[1] = simd[1];
+}
+
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
     basic_simd<std::int32_t, simd_abi::neon_fixed_size<2>> const& simd,
-    std::int32_t* ptr,
+    Ptr&& ptr,
     basic_simd_mask<std::int32_t, simd_abi::neon_fixed_size<2>> const& mask,
     simd_flags<Flags...> = simd_flag_default) {
   if (mask[0]) ptr[0] = simd[0];
   if (mask[1]) ptr[1] = simd[1];
+}
+
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
+    basic_simd<std::int32_t, simd_abi::neon_fixed_size<2>> const& simd, R&& r,
+    basic_simd_mask<std::int32_t, simd_abi::neon_fixed_size<2>> const& mask,
+    simd_flags<Flags...> = simd_flag_default) {
+  using simd_type = basic_simd<std::int32_t, simd_abi::neon_fixed_size<2>>;
+  using mask_type = typename simd_type::mask_type;
+
+  const std::size_t range_size = Impl::Ranges::size(r);
+  mask_type bounded_mask       = mask;
+
+  if (range_size < simd_type::size()) {
+    const mask_type in_range([=](std::size_t i) { return i < range_size; });
+    bounded_mask = (mask && in_range);
+  }
+
+  if (bounded_mask[0]) Impl::Ranges::data(r)[0] = simd[0];
+  if (bounded_mask[1]) Impl::Ranges::data(r)[1] = simd[1];
 }
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
@@ -2135,75 +2107,19 @@ min(Experimental::basic_simd<
 
 namespace Experimental {
 
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<4>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<std::int32_t, simd_abi::neon_fixed_size<4>>
-    simd_unchecked_load(const std::int32_t* ptr,
-                        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::int32_t, simd_abi::neon_fixed_size<4>>(ptr, flag);
-}
-
-template <typename... Flags>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<std::int32_t, simd_abi::neon_fixed_size<4>>
-    simd_unchecked_load(
-        const std::int32_t* ptr,
-        basic_simd_mask<std::int32_t, simd_abi::neon_fixed_size<4>> const& mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::int32_t, simd_abi::neon_fixed_size<4>>(ptr, mask,
-                                                                flag);
-}
-
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<4>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<std::int32_t, simd_abi::neon_fixed_size<4>>
-    simd_unchecked_load(
-        const std::int32_t* ptr,
-        basic_simd_mask<std::int32_t, simd_abi::neon_fixed_size<4>> const& mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::int32_t, simd_abi::neon_fixed_size<4>>(ptr, mask,
-                                                                flag);
-}
-
-template <typename... Flags>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<std::int32_t, simd_abi::neon_fixed_size<4>>
-    simd_partial_load(
-        const std::int32_t* ptr,
-        basic_simd_mask<std::int32_t, simd_abi::neon_fixed_size<4>> const& mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::int32_t, simd_abi::neon_fixed_size<4>>(ptr, mask,
-                                                                flag);
-}
-
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<4>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<std::int32_t, simd_abi::neon_fixed_size<4>>
-    simd_partial_load(
-        const std::int32_t* ptr,
-        basic_simd_mask<std::int32_t, simd_abi::neon_fixed_size<4>> const& mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::int32_t, simd_abi::neon_fixed_size<4>>(ptr, mask,
-                                                                flag);
-}
-
-template <typename... Flags>
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
     basic_simd<std::int32_t, simd_abi::neon_fixed_size<4>> const& simd,
-    std::int32_t* ptr, simd_flags<Flags...> = simd_flag_default) {
+    Ptr&& ptr, simd_flags<Flags...> = simd_flag_default) {
   vst1q_s32(ptr, static_cast<int32x4_t>(simd));
 }
 
-template <typename... Flags>
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
     basic_simd<std::int32_t, simd_abi::neon_fixed_size<4>> const& simd,
-    std::int32_t* ptr,
+    Ptr&& ptr,
     basic_simd_mask<std::int32_t, simd_abi::neon_fixed_size<4>> const& mask,
     simd_flags<Flags...> = simd_flag_default) {
   if (mask[0]) ptr[0] = simd[0];
@@ -2212,16 +2128,64 @@ KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
   if (mask[3]) ptr[3] = simd[3];
 }
 
-template <typename... Flags>
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
+    basic_simd<std::int32_t, simd_abi::neon_fixed_size<4>> const& simd, R&& r,
+    simd_flags<Flags...> = simd_flag_default) {
+  Impl::check_static_range_size<
+      basic_simd<std::int32_t, simd_abi::neon_fixed_size<4>>>(r);
+  vst1q_s32(Impl::Ranges::data(r), static_cast<int32x4_t>(simd));
+}
+
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
+    basic_simd<std::int32_t, simd_abi::neon_fixed_size<4>> const& simd, R&& r,
+    basic_simd_mask<std::int32_t, simd_abi::neon_fixed_size<4>> const& mask,
+    simd_flags<Flags...> = simd_flag_default) {
+  Impl::check_static_range_size<
+      basic_simd<std::int32_t, simd_abi::neon_fixed_size<4>>>(r);
+  if (mask[0]) Impl::Ranges::data(r)[0] = simd[0];
+  if (mask[1]) Impl::Ranges::data(r)[1] = simd[1];
+  if (mask[2]) Impl::Ranges::data(r)[2] = simd[2];
+  if (mask[3]) Impl::Ranges::data(r)[3] = simd[3];
+}
+
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
     basic_simd<std::int32_t, simd_abi::neon_fixed_size<4>> const& simd,
-    std::int32_t* ptr,
+    Ptr&& ptr,
     basic_simd_mask<std::int32_t, simd_abi::neon_fixed_size<4>> const& mask,
     simd_flags<Flags...> = simd_flag_default) {
   if (mask[0]) ptr[0] = simd[0];
   if (mask[1]) ptr[1] = simd[1];
   if (mask[2]) ptr[2] = simd[2];
   if (mask[3]) ptr[3] = simd[3];
+}
+
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
+    basic_simd<std::int32_t, simd_abi::neon_fixed_size<4>> const& simd, R&& r,
+    basic_simd_mask<std::int32_t, simd_abi::neon_fixed_size<4>> const& mask,
+    simd_flags<Flags...> = simd_flag_default) {
+  using simd_type = basic_simd<std::int32_t, simd_abi::neon_fixed_size<4>>;
+  using mask_type = typename simd_type::mask_type;
+
+  const std::size_t range_size = Impl::Ranges::size(r);
+  mask_type bounded_mask       = mask;
+
+  if (range_size < simd_type::size()) {
+    const mask_type in_range([=](std::size_t i) { return i < range_size; });
+    bounded_mask = (mask && in_range);
+  }
+
+  if (bounded_mask[0]) Impl::Ranges::data(r)[0] = simd[0];
+  if (bounded_mask[1]) Impl::Ranges::data(r)[1] = simd[1];
+  if (bounded_mask[2]) Impl::Ranges::data(r)[2] = simd[2];
+  if (bounded_mask[3]) Impl::Ranges::data(r)[3] = simd[3];
 }
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
@@ -2516,89 +2480,77 @@ min(Experimental::basic_simd<
 
 namespace Experimental {
 
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<2>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<std::uint32_t, simd_abi::neon_fixed_size<2>>
-    simd_unchecked_load(const std::uint32_t* ptr,
-                        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::uint32_t, simd_abi::neon_fixed_size<2>>(ptr, flag);
-}
-
-template <typename... Flags>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd<std::uint32_t,
-                                                 simd_abi::neon_fixed_size<2>>
-simd_unchecked_load(
-    const std::uint32_t* ptr,
-    basic_simd_mask<std::uint32_t, simd_abi::neon_fixed_size<2>> const& mask,
-    simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::uint32_t, simd_abi::neon_fixed_size<2>>(ptr, mask,
-                                                                 flag);
-}
-
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<2>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd<std::uint32_t,
-                                                 simd_abi::neon_fixed_size<2>>
-simd_unchecked_load(
-    const std::uint32_t* ptr,
-    basic_simd_mask<std::uint32_t, simd_abi::neon_fixed_size<2>> const& mask,
-    simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::uint32_t, simd_abi::neon_fixed_size<2>>(ptr, mask,
-                                                                 flag);
-}
-
-template <typename... Flags>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd<std::uint32_t,
-                                                 simd_abi::neon_fixed_size<2>>
-simd_partial_load(
-    const std::uint32_t* ptr,
-    basic_simd_mask<std::uint32_t, simd_abi::neon_fixed_size<2>> const& mask,
-    simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::uint32_t, simd_abi::neon_fixed_size<2>>(ptr, mask,
-                                                                 flag);
-}
-
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<2>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd<std::uint32_t,
-                                                 simd_abi::neon_fixed_size<2>>
-simd_partial_load(
-    const std::uint32_t* ptr,
-    basic_simd_mask<std::uint32_t, simd_abi::neon_fixed_size<2>> const& mask,
-    simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::uint32_t, simd_abi::neon_fixed_size<2>>(ptr, mask,
-                                                                 flag);
-}
-
-template <typename... Flags>
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
     basic_simd<std::uint32_t, simd_abi::neon_fixed_size<2>> const& simd,
-    std::uint32_t* ptr, simd_flags<Flags...> = simd_flag_default) {
+    Ptr&& ptr, simd_flags<Flags...> = simd_flag_default) {
   vst1_u32(ptr, static_cast<uint32x2_t>(simd));
 }
 
-template <typename... Flags>
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
     basic_simd<std::uint32_t, simd_abi::neon_fixed_size<2>> const& simd,
-    std::uint32_t* ptr,
+    Ptr&& ptr,
     basic_simd_mask<std::uint32_t, simd_abi::neon_fixed_size<2>> const& mask,
     simd_flags<Flags...> = simd_flag_default) {
   if (mask[0]) ptr[0] = simd[0];
   if (mask[1]) ptr[1] = simd[1];
 }
 
-template <typename... Flags>
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
+    basic_simd<std::uint32_t, simd_abi::neon_fixed_size<2>> const& simd, R&& r,
+    simd_flags<Flags...> = simd_flag_default) {
+  Impl::check_static_range_size<
+      basic_simd<std::uint32_t, simd_abi::neon_fixed_size<2>>>(r);
+  vst1_u32(Impl::Ranges::data(r), static_cast<uint32x2_t>(simd));
+}
+
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
+    basic_simd<std::uint32_t, simd_abi::neon_fixed_size<2>> const& simd, R&& r,
+    basic_simd_mask<std::uint32_t, simd_abi::neon_fixed_size<2>> const& mask,
+    simd_flags<Flags...> = simd_flag_default) {
+  Impl::check_static_range_size<
+      basic_simd<std::uint32_t, simd_abi::neon_fixed_size<2>>>(r);
+  if (mask[0]) Impl::Ranges::data(r)[0] = simd[0];
+  if (mask[1]) Impl::Ranges::data(r)[1] = simd[1];
+}
+
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
     basic_simd<std::uint32_t, simd_abi::neon_fixed_size<2>> const& simd,
-    std::uint32_t* ptr,
+    Ptr&& ptr,
     basic_simd_mask<std::uint32_t, simd_abi::neon_fixed_size<2>> const& mask,
     simd_flags<Flags...> = simd_flag_default) {
   if (mask[0]) ptr[0] = simd[0];
   if (mask[1]) ptr[1] = simd[1];
+}
+
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
+    basic_simd<std::uint32_t, simd_abi::neon_fixed_size<2>> const& simd, R&& r,
+    basic_simd_mask<std::uint32_t, simd_abi::neon_fixed_size<2>> const& mask,
+    simd_flags<Flags...> = simd_flag_default) {
+  using simd_type = basic_simd<std::uint32_t, simd_abi::neon_fixed_size<2>>;
+  using mask_type = typename simd_type::mask_type;
+
+  const std::size_t range_size = Impl::Ranges::size(r);
+  mask_type bounded_mask       = mask;
+
+  if (range_size < simd_type::size()) {
+    const mask_type in_range([=](std::size_t i) { return i < range_size; });
+    bounded_mask = (mask && in_range);
+  }
+
+  if (bounded_mask[0]) Impl::Ranges::data(r)[0] = simd[0];
+  if (bounded_mask[1]) Impl::Ranges::data(r)[1] = simd[1];
 }
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
@@ -2891,75 +2843,19 @@ min(Experimental::basic_simd<
 
 namespace Experimental {
 
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<4>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<std::uint32_t, simd_abi::neon_fixed_size<4>>
-    simd_unchecked_load(const std::uint32_t* ptr,
-                        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::uint32_t, simd_abi::neon_fixed_size<4>>(ptr, flag);
-}
-
-template <typename... Flags>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd<std::uint32_t,
-                                                 simd_abi::neon_fixed_size<4>>
-simd_unchecked_load(
-    const std::uint32_t* ptr,
-    basic_simd_mask<std::uint32_t, simd_abi::neon_fixed_size<4>> const& mask,
-    simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::uint32_t, simd_abi::neon_fixed_size<4>>(ptr, mask,
-                                                                 flag);
-}
-
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<4>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd<std::uint32_t,
-                                                 simd_abi::neon_fixed_size<4>>
-simd_unchecked_load(
-    const std::uint32_t* ptr,
-    basic_simd_mask<std::uint32_t, simd_abi::neon_fixed_size<4>> const& mask,
-    simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::uint32_t, simd_abi::neon_fixed_size<4>>(ptr, mask,
-                                                                 flag);
-}
-
-template <typename... Flags>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd<std::uint32_t,
-                                                 simd_abi::neon_fixed_size<4>>
-simd_partial_load(
-    const std::uint32_t* ptr,
-    basic_simd_mask<std::uint32_t, simd_abi::neon_fixed_size<4>> const& mask,
-    simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::uint32_t, simd_abi::neon_fixed_size<4>>(ptr, mask,
-                                                                 flag);
-}
-
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<4>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd<std::uint32_t,
-                                                 simd_abi::neon_fixed_size<4>>
-simd_partial_load(
-    const std::uint32_t* ptr,
-    basic_simd_mask<std::uint32_t, simd_abi::neon_fixed_size<4>> const& mask,
-    simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::uint32_t, simd_abi::neon_fixed_size<4>>(ptr, mask,
-                                                                 flag);
-}
-
-template <typename... Flags>
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
     basic_simd<std::uint32_t, simd_abi::neon_fixed_size<4>> const& simd,
-    std::uint32_t* ptr, simd_flags<Flags...> = simd_flag_default) {
+    Ptr&& ptr, simd_flags<Flags...> = simd_flag_default) {
   vst1q_u32(ptr, static_cast<uint32x4_t>(simd));
 }
 
-template <typename... Flags>
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
     basic_simd<std::uint32_t, simd_abi::neon_fixed_size<4>> const& simd,
-    std::uint32_t* ptr,
+    Ptr&& ptr,
     basic_simd_mask<std::uint32_t, simd_abi::neon_fixed_size<4>> const& mask,
     simd_flags<Flags...> = simd_flag_default) {
   if (mask[0]) ptr[0] = simd[0];
@@ -2968,16 +2864,64 @@ KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
   if (mask[3]) ptr[3] = simd[3];
 }
 
-template <typename... Flags>
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
+    basic_simd<std::uint32_t, simd_abi::neon_fixed_size<4>> const& simd, R&& r,
+    simd_flags<Flags...> = simd_flag_default) {
+  Impl::check_static_range_size<
+      basic_simd<std::uint32_t, simd_abi::neon_fixed_size<4>>>(r);
+  vst1q_u32(Impl::Ranges::data(r), static_cast<uint32x4_t>(simd));
+}
+
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
+    basic_simd<std::uint32_t, simd_abi::neon_fixed_size<4>> const& simd, R&& r,
+    basic_simd_mask<std::uint32_t, simd_abi::neon_fixed_size<4>> const& mask,
+    simd_flags<Flags...> = simd_flag_default) {
+  Impl::check_static_range_size<
+      basic_simd<std::uint32_t, simd_abi::neon_fixed_size<4>>>(r);
+  if (mask[0]) Impl::Ranges::data(r)[0] = simd[0];
+  if (mask[1]) Impl::Ranges::data(r)[1] = simd[1];
+  if (mask[2]) Impl::Ranges::data(r)[2] = simd[2];
+  if (mask[3]) Impl::Ranges::data(r)[3] = simd[3];
+}
+
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
     basic_simd<std::uint32_t, simd_abi::neon_fixed_size<4>> const& simd,
-    std::uint32_t* ptr,
+    Ptr&& ptr,
     basic_simd_mask<std::uint32_t, simd_abi::neon_fixed_size<4>> const& mask,
     simd_flags<Flags...> = simd_flag_default) {
   if (mask[0]) ptr[0] = simd[0];
   if (mask[1]) ptr[1] = simd[1];
   if (mask[2]) ptr[2] = simd[2];
   if (mask[3]) ptr[3] = simd[3];
+}
+
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
+    basic_simd<std::uint32_t, simd_abi::neon_fixed_size<4>> const& simd, R&& r,
+    basic_simd_mask<std::uint32_t, simd_abi::neon_fixed_size<4>> const& mask,
+    simd_flags<Flags...> = simd_flag_default) {
+  using simd_type = basic_simd<std::uint32_t, simd_abi::neon_fixed_size<4>>;
+  using mask_type = typename simd_type::mask_type;
+
+  const std::size_t range_size = Impl::Ranges::size(r);
+  mask_type bounded_mask       = mask;
+
+  if (range_size < simd_type::size()) {
+    const mask_type in_range([=](std::size_t i) { return i < range_size; });
+    bounded_mask = (mask && in_range);
+  }
+
+  if (bounded_mask[0]) Impl::Ranges::data(r)[0] = simd[0];
+  if (bounded_mask[1]) Impl::Ranges::data(r)[1] = simd[1];
+  if (bounded_mask[2]) Impl::Ranges::data(r)[2] = simd[2];
+  if (bounded_mask[3]) Impl::Ranges::data(r)[3] = simd[3];
 }
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
@@ -3273,89 +3217,77 @@ min(Experimental::basic_simd<
 
 namespace Experimental {
 
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<2>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<std::int64_t, simd_abi::neon_fixed_size<2>>
-    simd_unchecked_load(const std::int64_t* ptr,
-                        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::int64_t, simd_abi::neon_fixed_size<2>>(ptr, flag);
-}
-
-template <typename... Flags>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<std::int64_t, simd_abi::neon_fixed_size<2>>
-    simd_unchecked_load(
-        const std::int64_t* ptr,
-        basic_simd_mask<std::int64_t, simd_abi::neon_fixed_size<2>> const& mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::int64_t, simd_abi::neon_fixed_size<2>>(ptr, mask,
-                                                                flag);
-}
-
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<2>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<std::int64_t, simd_abi::neon_fixed_size<2>>
-    simd_unchecked_load(
-        const std::int64_t* ptr,
-        basic_simd_mask<std::int64_t, simd_abi::neon_fixed_size<2>> const& mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::int64_t, simd_abi::neon_fixed_size<2>>(ptr, mask,
-                                                                flag);
-}
-
-template <typename... Flags>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<std::int64_t, simd_abi::neon_fixed_size<2>>
-    simd_partial_load(
-        const std::int64_t* ptr,
-        basic_simd_mask<std::int64_t, simd_abi::neon_fixed_size<2>> const& mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::int64_t, simd_abi::neon_fixed_size<2>>(ptr, mask,
-                                                                flag);
-}
-
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<2>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<std::int64_t, simd_abi::neon_fixed_size<2>>
-    simd_partial_load(
-        const std::int64_t* ptr,
-        basic_simd_mask<std::int64_t, simd_abi::neon_fixed_size<2>> const& mask,
-        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::int64_t, simd_abi::neon_fixed_size<2>>(ptr, mask,
-                                                                flag);
-}
-
-template <typename... Flags>
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
     basic_simd<std::int64_t, simd_abi::neon_fixed_size<2>> const& simd,
-    std::int64_t* ptr, simd_flags<Flags...> = simd_flag_default) {
+    Ptr&& ptr, simd_flags<Flags...> = simd_flag_default) {
   vst1q_s64(ptr, static_cast<int64x2_t>(simd));
 }
 
-template <typename... Flags>
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
     basic_simd<std::int64_t, simd_abi::neon_fixed_size<2>> const& simd,
-    std::int64_t* ptr,
+    Ptr&& ptr,
     basic_simd_mask<std::int64_t, simd_abi::neon_fixed_size<2>> const& mask,
     simd_flags<Flags...> = simd_flag_default) {
   if (mask[0]) ptr[0] = simd[0];
   if (mask[1]) ptr[1] = simd[1];
 }
 
-template <typename... Flags>
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
+    basic_simd<std::int64_t, simd_abi::neon_fixed_size<2>> const& simd, R&& r,
+    simd_flags<Flags...> = simd_flag_default) {
+  Impl::check_static_range_size<
+      basic_simd<std::int64_t, simd_abi::neon_fixed_size<2>>>(r);
+  vst1q_s64(Impl::Ranges::data(r), static_cast<int64x2_t>(simd));
+}
+
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
+    basic_simd<std::int64_t, simd_abi::neon_fixed_size<2>> const& simd, R&& r,
+    basic_simd_mask<std::int64_t, simd_abi::neon_fixed_size<2>> const& mask,
+    simd_flags<Flags...> = simd_flag_default) {
+  Impl::check_static_range_size<
+      basic_simd<std::int64_t, simd_abi::neon_fixed_size<2>>>(r);
+  if (mask[0]) Impl::Ranges::data(r)[0] = simd[0];
+  if (mask[1]) Impl::Ranges::data(r)[1] = simd[1];
+}
+
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
     basic_simd<std::int64_t, simd_abi::neon_fixed_size<2>> const& simd,
-    std::int64_t* ptr,
+    Ptr&& ptr,
     basic_simd_mask<std::int64_t, simd_abi::neon_fixed_size<2>> const& mask,
     simd_flags<Flags...> = simd_flag_default) {
   if (mask[0]) ptr[0] = simd[0];
   if (mask[1]) ptr[1] = simd[1];
+}
+
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
+    basic_simd<std::int64_t, simd_abi::neon_fixed_size<2>> const& simd, R&& r,
+    basic_simd_mask<std::int64_t, simd_abi::neon_fixed_size<2>> const& mask,
+    simd_flags<Flags...> = simd_flag_default) {
+  using simd_type = basic_simd<std::int64_t, simd_abi::neon_fixed_size<2>>;
+  using mask_type = typename simd_type::mask_type;
+
+  const std::size_t range_size = Impl::Ranges::size(r);
+  mask_type bounded_mask       = mask;
+
+  if (range_size < simd_type::size()) {
+    const mask_type in_range([=](std::size_t i) { return i < range_size; });
+    bounded_mask = (mask && in_range);
+  }
+
+  if (bounded_mask[0]) Impl::Ranges::data(r)[0] = simd[0];
+  if (bounded_mask[1]) Impl::Ranges::data(r)[1] = simd[1];
 }
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
@@ -3646,89 +3578,77 @@ min(Experimental::basic_simd<
 
 namespace Experimental {
 
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<2>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
-    basic_simd<std::uint64_t, simd_abi::neon_fixed_size<2>>
-    simd_unchecked_load(const std::uint64_t* ptr,
-                        simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::uint64_t, simd_abi::neon_fixed_size<2>>(ptr, flag);
-}
-
-template <typename... Flags>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd<std::uint64_t,
-                                                 simd_abi::neon_fixed_size<2>>
-simd_unchecked_load(
-    const std::uint64_t* ptr,
-    basic_simd_mask<std::uint64_t, simd_abi::neon_fixed_size<2>> const& mask,
-    simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::uint64_t, simd_abi::neon_fixed_size<2>>(ptr, mask,
-                                                                 flag);
-}
-
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<2>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd<std::uint64_t,
-                                                 simd_abi::neon_fixed_size<2>>
-simd_unchecked_load(
-    const std::uint64_t* ptr,
-    basic_simd_mask<std::uint64_t, simd_abi::neon_fixed_size<2>> const& mask,
-    simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::uint64_t, simd_abi::neon_fixed_size<2>>(ptr, mask,
-                                                                 flag);
-}
-
-template <typename... Flags>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd<std::uint64_t,
-                                                 simd_abi::neon_fixed_size<2>>
-simd_partial_load(
-    const std::uint64_t* ptr,
-    basic_simd_mask<std::uint64_t, simd_abi::neon_fixed_size<2>> const& mask,
-    simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::uint64_t, simd_abi::neon_fixed_size<2>>(ptr, mask,
-                                                                 flag);
-}
-
-template <typename SimdType, typename... Flags>
-  requires std::same_as<typename SimdType::abi_type,
-                        simd_abi::neon_fixed_size<2>>
-KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd<std::uint64_t,
-                                                 simd_abi::neon_fixed_size<2>>
-simd_partial_load(
-    const std::uint64_t* ptr,
-    basic_simd_mask<std::uint64_t, simd_abi::neon_fixed_size<2>> const& mask,
-    simd_flags<Flags...> flag = simd_flag_default) {
-  return basic_simd<std::uint64_t, simd_abi::neon_fixed_size<2>>(ptr, mask,
-                                                                 flag);
-}
-
-template <typename... Flags>
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
     basic_simd<std::uint64_t, simd_abi::neon_fixed_size<2>> const& simd,
-    std::uint64_t* ptr, simd_flags<Flags...> = simd_flag_default) {
+    Ptr&& ptr, simd_flags<Flags...> = simd_flag_default) {
   vst1q_u64(ptr, static_cast<uint64x2_t>(simd));
 }
 
-template <typename... Flags>
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
     basic_simd<std::uint64_t, simd_abi::neon_fixed_size<2>> const& simd,
-    std::uint64_t* ptr,
+    Ptr&& ptr,
     basic_simd_mask<std::uint64_t, simd_abi::neon_fixed_size<2>> const& mask,
     simd_flags<Flags...> = simd_flag_default) {
   if (mask[0]) ptr[0] = simd[0];
   if (mask[1]) ptr[1] = simd[1];
 }
 
-template <typename... Flags>
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
+    basic_simd<std::uint64_t, simd_abi::neon_fixed_size<2>> const& simd, R&& r,
+    simd_flags<Flags...> = simd_flag_default) {
+  Impl::check_static_range_size<
+      basic_simd<std::uint64_t, simd_abi::neon_fixed_size<2>>>(r);
+  vst1q_u64(Impl::Ranges::data(r), static_cast<uint64x2_t>(simd));
+}
+
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_unchecked_store(
+    basic_simd<std::uint64_t, simd_abi::neon_fixed_size<2>> const& simd, R&& r,
+    basic_simd_mask<std::uint64_t, simd_abi::neon_fixed_size<2>> const& mask,
+    simd_flags<Flags...> = simd_flag_default) {
+  Impl::check_static_range_size<
+      basic_simd<std::uint64_t, simd_abi::neon_fixed_size<2>>>(r);
+  if (mask[0]) Impl::Ranges::data(r)[0] = simd[0];
+  if (mask[1]) Impl::Ranges::data(r)[1] = simd[1];
+}
+
+template <typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
     basic_simd<std::uint64_t, simd_abi::neon_fixed_size<2>> const& simd,
-    std::uint64_t* ptr,
+    Ptr&& ptr,
     basic_simd_mask<std::uint64_t, simd_abi::neon_fixed_size<2>> const& mask,
     simd_flags<Flags...> = simd_flag_default) {
   if (mask[0]) ptr[0] = simd[0];
   if (mask[1]) ptr[1] = simd[1];
+}
+
+template <Impl::Ranges::contiguous_range R, typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION void simd_partial_store(
+    basic_simd<std::uint64_t, simd_abi::neon_fixed_size<2>> const& simd, R&& r,
+    basic_simd_mask<std::uint64_t, simd_abi::neon_fixed_size<2>> const& mask,
+    simd_flags<Flags...> = simd_flag_default) {
+  using simd_type = basic_simd<std::uint64_t, simd_abi::neon_fixed_size<2>>;
+  using mask_type = typename simd_type::mask_type;
+
+  const std::size_t range_size = Impl::Ranges::size(r);
+  mask_type bounded_mask       = mask;
+
+  if (range_size < simd_type::size()) {
+    const mask_type in_range([=](std::size_t i) { return i < range_size; });
+    bounded_mask = (mask && in_range);
+  }
+
+  if (bounded_mask[0]) Impl::Ranges::data(r)[0] = simd[0];
+  if (bounded_mask[1]) Impl::Ranges::data(r)[1] = simd[1];
 }
 
 KOKKOS_SIMD_IMPL_MEMORY_PERMUTE_UNCHECKED_GATHER_FROM(
@@ -3841,6 +3761,87 @@ basic_simd<std::uint64_t, simd_abi::neon_fixed_size<2>>::basic_simd(
     basic_simd<std::int32_t, simd_abi::neon_fixed_size<2>> const&
         other) noexcept
     : m_value(vreinterpretq_u64_s64(vmovl_s32(static_cast<int32x2_t>(other)))) {
+}
+
+template <typename SimdType, typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>> &&
+           Impl::NeonAbi<typename SimdType::abi_type>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION SimdType
+simd_unchecked_load(Ptr&& ptr, simd_flags<Flags...> flag = simd_flag_default) {
+  return SimdType(ptr, flag);
+}
+
+template <typename Ptr, typename T, Impl::NeonAbi Abi, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd<T, Abi> simd_unchecked_load(
+    Ptr&& ptr, basic_simd_mask<T, Abi> const& mask,
+    simd_flags<Flags...> flag = simd_flag_default) {
+  return basic_simd<T, Abi>(ptr, mask, flag);
+}
+
+template <typename SimdType, typename Ptr, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>> &&
+           Impl::NeonAbi<typename SimdType::abi_type>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION SimdType
+simd_unchecked_load(Ptr&& ptr, typename SimdType::mask_type const& mask,
+                    simd_flags<Flags...> flag = simd_flag_default) {
+  return SimdType(ptr, mask, flag);
+}
+
+template <typename SimdType, Impl::Ranges::contiguous_range R,
+          typename... Flags>
+  requires Impl::NeonAbi<typename SimdType::abi_type> &&
+           Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION SimdType
+simd_unchecked_load(R&& r, simd_flags<Flags...> flag = simd_flag_default) {
+  Impl::check_static_range_size<SimdType>(r);
+  return SimdType(Impl::Ranges::data(r), flag);
+}
+
+template <Impl::Ranges::contiguous_range R, typename T, Impl::NeonAbi Abi,
+          typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd<T, Abi> simd_unchecked_load(
+    R&& r, basic_simd_mask<T, Abi> const& mask,
+    simd_flags<Flags...> flag = simd_flag_default) {
+  Impl::check_static_range_size<basic_simd<T, Abi>>(r);
+  return basic_simd<T, Abi>(Impl::Ranges::data(r), mask, flag);
+}
+
+template <typename SimdType, Impl::Ranges::contiguous_range R,
+          typename... Flags>
+  requires Impl::NeonAbi<typename SimdType::abi_type> &&
+           Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION SimdType
+simd_unchecked_load(R&& r, typename SimdType::mask_type const& mask,
+                    simd_flags<Flags...> flag = simd_flag_default) {
+  Impl::check_static_range_size<SimdType>(r);
+  return SimdType(Impl::Ranges::data(r), mask, flag);
+}
+
+template <typename Ptr, typename T, Impl::NeonAbi Abi, typename... Flags>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd<T, Abi> simd_partial_load(
+    Ptr&& ptr, basic_simd_mask<T, Abi> const& mask,
+    simd_flags<Flags...> flag = simd_flag_default) {
+  return basic_simd<T, Abi>(ptr, mask, flag);
+}
+
+template <Impl::Ranges::contiguous_range R, typename T, Impl::NeonAbi Abi,
+          typename... Flags>
+  requires Impl::Ranges::sized_range<R>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION basic_simd<T, Abi> simd_partial_load(
+    R&& r, basic_simd_mask<T, Abi> const& mask,
+    simd_flags<Flags...> flag = simd_flag_default) {
+  using simd_type = basic_simd<T, Abi>;
+
+  const auto range_size = Impl::Ranges::size(r);
+  if (range_size >= simd_type::size())
+    return simd_type(Impl::Ranges::data(r), mask, flag);
+
+  const typename simd_type::mask_type in_range(
+      [=](std::size_t i) { return i < range_size; });
+  return simd_type(Impl::Ranges::data(r), mask && in_range, flag);
 }
 
 // KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION std::int32_t

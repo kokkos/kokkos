@@ -201,22 +201,47 @@ using simd = basic_simd<T, simd_abi::Impl::native_abi<T, N>>;
 template <class T, Impl::simd_size_t N = 0>
 using simd_mask = basic_simd_mask<T, simd_abi::Impl::native_abi<T, N>>;
 
-template <typename T, typename... Flags>
-  requires Impl::NonScalarAbi<simd_abi::Impl::host_fixed_native<T>>
+template <typename Ptr, typename... Flags,
+          typename T = std::remove_cv_t<std::remove_pointer_t<Ptr>>>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>> &&
+           Impl::NonScalarAbi<simd_abi::Impl::host_fixed_native<T>>
 KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
     basic_simd<T, simd_abi::Impl::host_fixed_native<T>>
-    simd_unchecked_load(const T* ptr,
+    simd_unchecked_load(Ptr&& ptr,
                         simd_flags<Flags...> flag = simd_flag_default) {
   return simd_unchecked_load<
       basic_simd<T, simd_abi::Impl::host_fixed_native<T>>>(ptr, flag);
 }
 
-template <typename T, typename... Flags>
-  requires Impl::ScalarAbi<simd_abi::Impl::host_fixed_native<T>>
+template <typename Ptr, typename... Flags,
+          typename T = std::remove_cv_t<std::remove_pointer_t<Ptr>>>
+  requires std::is_pointer_v<std::remove_cvref_t<Ptr>> &&
+           Impl::ScalarAbi<simd_abi::Impl::host_fixed_native<T>>
 KOKKOS_FORCEINLINE_FUNCTION constexpr basic_simd<T, simd_abi::scalar>
-simd_unchecked_load(const T* ptr,
-                    simd_flags<Flags...> flag = simd_flag_default) {
+simd_unchecked_load(Ptr&& ptr, simd_flags<Flags...> flag = simd_flag_default) {
   return simd_unchecked_load<basic_simd<T, simd_abi::scalar>>(ptr, flag);
+}
+
+template <Impl::Ranges::contiguous_range R, typename... Flags,
+          typename T = Impl::Ranges::range_value_t<R>>
+  requires Impl::Ranges::sized_range<R> &&
+           Impl::NonScalarAbi<simd_abi::Impl::host_fixed_native<T>>
+KOKKOS_IMPL_HOST_FORCEINLINE_FUNCTION
+    basic_simd<T, simd_abi::Impl::host_fixed_native<T>>
+    simd_unchecked_load(R&& r, simd_flags<Flags...> flag = simd_flag_default) {
+  return simd_unchecked_load<
+      basic_simd<T, simd_abi::Impl::host_fixed_native<T>>>(std::forward<R>(r),
+                                                           flag);
+}
+
+template <Impl::Ranges::contiguous_range R, typename... Flags,
+          typename T = Impl::Ranges::range_value_t<R>>
+  requires Impl::Ranges::sized_range<R> &&
+           Impl::ScalarAbi<simd_abi::Impl::host_fixed_native<T>>
+KOKKOS_FORCEINLINE_FUNCTION constexpr basic_simd<T, simd_abi::scalar>
+simd_unchecked_load(R&& r, simd_flags<Flags...> flag = simd_flag_default) {
+  return simd_unchecked_load<basic_simd<T, simd_abi::scalar>>(
+      std::forward<R>(r), flag);
 }
 
 template <Impl::Ranges::contiguous_range R, Impl::SimdIntegral I,
