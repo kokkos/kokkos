@@ -348,6 +348,7 @@ auto make_sycl_function_wrapper(const Functor& functor, Storage& storage) {
   return SYCLFunctionWrapper<Functor, Storage>(functor, storage);
 }
 
+#if !defined(__ACPP__)
 // Returns the executable kernel bundle containing the kernel named KernelName,
 // together with that kernel, for the context of the given queue.
 //
@@ -384,6 +385,7 @@ SYCLKernelBundleAndKernel sycl_get_kernel_bundle_and_kernel(
   }
   return it->second;
 }
+#endif
 }  // namespace Impl
 }  // namespace Kokkos
 

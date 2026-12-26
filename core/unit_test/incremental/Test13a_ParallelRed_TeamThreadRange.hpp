@@ -26,18 +26,18 @@ struct Hierarchical_Red_A {
     using team_policy = Kokkos::TeamPolicy<ExecSpace>;
     using member_type = typename Kokkos::TeamPolicy<ExecSpace>::member_type;
 
-    using viewDataType = Kokkos::View<SCALAR_TYPE *, ExecSpace>;
+    using viewDataType = Kokkos::View<SCALAR_TYPE*, ExecSpace>;
     viewDataType v("Vector", pN);
 
     Kokkos::parallel_for(
         "Team", team_policy(pN, Kokkos::AUTO),
-        KOKKOS_LAMBDA(const member_type &team) {
+        KOKKOS_LAMBDA(const member_type& team) {
           const int n     = team.league_rank();
           SCALAR_TYPE out = 0;
 
           Kokkos::parallel_reduce(
               Kokkos::TeamThreadRange(team, sX),
-              [=](const int i, SCALAR_TYPE &tmp) {
+              [=](const int i, SCALAR_TYPE& tmp) {
                 tmp += n * v.extent(0) + i;
               },
               out);
@@ -65,5 +65,33 @@ TEST(TEST_CATEGORY, IncrTest_13a_Hierarchical_Red) {
   test.run(2, 39);
   test.run(39, 3);
 }
+
+#ifdef KOKKOS_ARCH_APPLE_GPU
+TEST(TEST_CATEGORY, IncrTest_13a_MultiSubgroupScratchReuse) {
+  if constexpr (!std::is_same_v<TEST_EXECSPACE, Kokkos::SYCL>) GTEST_SKIP();
+
+  using policy            = Kokkos::TeamPolicy<Kokkos::SYCL>;
+  using value_type        = Kokkos::complex<float>;
+  constexpr int team_size = 64;
+  Kokkos::View<value_type*, Kokkos::SYCL> results("results", team_size);
+  Kokkos::parallel_for(
+      policy(1, team_size), KOKKOS_LAMBDA(const policy::member_type& team) {
+        int first = 0;
+        Kokkos::parallel_reduce(
+            Kokkos::TeamThreadRange(team, 129),
+            [](int i, int& sum) { sum += i; }, first);
+        value_type second;
+        Kokkos::parallel_reduce(
+            Kokkos::TeamThreadRange(team, 129),
+            [](int i, value_type& sum) { sum += value_type(1, i); },
+            Kokkos::Sum<value_type>(second));
+        results(team.team_rank()) = second + value_type(first, 0);
+      });
+  auto host = Kokkos::create_mirror_view_and_copy(results);
+  for (int i = 0; i < team_size; ++i) {
+    EXPECT_EQ(host(i), value_type(8385, 8256));
+  }
+}
+#endif
 
 }  // namespace Test

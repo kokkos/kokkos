@@ -18,9 +18,15 @@ import kokkos.core;
 
 namespace Test05 {
 
+#ifdef KOKKOS_ARCH_APPLE_GPU
+using value_type =
+    std::conditional_t<std::is_same_v<TEST_EXECSPACE, Kokkos::SYCL>, float,
+                       double>;
+#else
 using value_type = double;
-const int N      = 10;
-const int M      = 10;
+#endif
+const int N = 10;
+const int M = 10;
 
 template <class ExecSpace>
 struct TestMDRangePolicy {

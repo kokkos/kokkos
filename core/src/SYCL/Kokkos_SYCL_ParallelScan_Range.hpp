@@ -272,6 +272,11 @@ class ParallelScanSYCLBase {
     auto perform_work_group_scans = q.submit([&](sycl::handler& cgh) {
       sycl::local_accessor<unsigned int> num_teams_done(1, cgh);
 
+#if defined(__ACPP__)
+      const auto limits   = Impl::sycl_device_kernel_limits(q.get_device());
+      const auto multiple = limits.preferred_work_group_size_multiple;
+      const auto max      = limits.work_group_size;
+#else
       auto dummy_scan_lambda =
           scan_lambda_factory({1, cgh}, num_teams_done, nullptr, nullptr);
 
@@ -288,6 +293,7 @@ class ParallelScanSYCLBase {
       auto max =
           kernel.get_info<sycl::info::kernel_device_specific::work_group_size>(
               q.get_device());
+#endif
 
       wgroup_size = static_cast<size_t>(max / multiple) * multiple;
       n_wgroups   = (size + wgroup_size - 1) / wgroup_size;
