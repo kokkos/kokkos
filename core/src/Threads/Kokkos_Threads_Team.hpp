@@ -896,7 +896,7 @@ namespace Kokkos {
  * The range i=0..N-1 is mapped to all threads of the the calling thread team.
  */
 template <typename iType, class Lambda>
-KOKKOS_INLINE_FUNCTION void parallel_for(
+KOKKOS_INLINE_FUNCTION void parallel_for_impl(
     const Impl::TeamThreadRangeBoundariesStruct<
         iType, Impl::ThreadsExecTeamMember>& loop_boundaries,
     const Lambda& lambda) {
@@ -904,10 +904,10 @@ KOKKOS_INLINE_FUNCTION void parallel_for(
 
   for (iType i = loop_boundaries.start; i < loop_boundaries.end;
        i += loop_boundaries.increment) {
-    if constexpr (std::is_invocable_v<Lambda, iType>) {
+    if constexpr (Impl::is_invocable_by_index<iType, Lambda>) {
       lambda(i);
-    } else if constexpr (std::is_invocable_v<Lambda, thread_handle_t const&,
-                                             iType>) {
+    } else if constexpr (Impl::is_invocable_by_handle<
+                             iType, Lambda, Impl::ThreadsExecTeamMember>) {
       lambda(thread_handle_t(loop_boundaries.member), i);
     } else {
       static_assert(Kokkos::Impl::always_false<Lambda>::value,
@@ -916,6 +916,31 @@ KOKKOS_INLINE_FUNCTION void parallel_for(
     }
   }
 }
+
+template <typename iType, class Lambda>
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+  requires Impl::is_invocable_functor<iType, Lambda,
+                                      Impl::ThreadsExecTeamMember>
+#endif
+KOKKOS_INLINE_FUNCTION void parallel_for(
+    const Impl::TeamThreadRangeBoundariesStruct<
+        iType, Impl::ThreadsExecTeamMember>& loop_boundaries,
+    const Lambda& lambda) {
+  parallel_for_impl<iType, Lambda>(loop_boundaries, lambda);
+}
+
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+template <typename iType, class Lambda>
+  requires(
+      !Impl::is_invocable_functor<iType, Lambda, Impl::ThreadsExecTeamMember>)
+KOKKOS_DEPRECATED_WITH_COMMENT("Do not take indices by non-const reference")
+    KOKKOS_INLINE_FUNCTION
+    void parallel_for(const Impl::TeamThreadRangeBoundariesStruct<
+                          iType, Impl::ThreadsExecTeamMember>& loop_boundaries,
+                      const Lambda& lambda) {
+  parallel_for_impl<iType, Lambda>(loop_boundaries, lambda);
+}
+#endif
 
 /** \brief  Inter-thread vector parallel_reduce. Executes lambda(iType i,
  * ValueType & val) for each i=0..N-1.
@@ -1007,7 +1032,7 @@ namespace Kokkos {
  * The range i=0..N-1 is mapped to all vector lanes of the the calling thread.
  */
 template <typename iType, class Lambda>
-KOKKOS_INLINE_FUNCTION void parallel_for(
+KOKKOS_INLINE_FUNCTION void parallel_for_impl(
     const Impl::ThreadVectorRangeBoundariesStruct<
         iType, Impl::ThreadsExecTeamMember>& loop_boundaries,
     const Lambda& lambda) {
@@ -1015,9 +1040,41 @@ KOKKOS_INLINE_FUNCTION void parallel_for(
 #pragma ivdep
 #endif
   for (iType i = loop_boundaries.start; i < loop_boundaries.end;
-       i += loop_boundaries.increment)
-    lambda(i);
+       i += loop_boundaries.increment) {
+    if constexpr (Impl::is_invocable_by_index<iType, Lambda>) {
+      lambda(i);
+    } else {
+      static_assert(Kokkos::Impl::always_false<Lambda>::value,
+                    "Kokkos::parallel_for(ThreadVectorRange) closure must be "
+                    "invocable with (iType) or (ThreadHandleType, iType)");
+    }
+  }
 }
+
+template <typename iType, class Lambda>
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+  requires Impl::is_invocable_functor<iType, Lambda,
+                                      Impl::ThreadsExecTeamMember>
+#endif
+KOKKOS_INLINE_FUNCTION void parallel_for(
+    const Impl::ThreadVectorRangeBoundariesStruct<
+        iType, Impl::ThreadsExecTeamMember>& loop_boundaries,
+    const Lambda& lambda) {
+  parallel_for_impl<iType, Lambda>(loop_boundaries, lambda);
+}
+
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+template <typename iType, class Lambda>
+  requires(
+      !Impl::is_invocable_functor<iType, Lambda, Impl::ThreadsExecTeamMember>)
+KOKKOS_DEPRECATED_WITH_COMMENT("Do not take indices by non-const reference")
+    KOKKOS_INLINE_FUNCTION
+    void parallel_for(const Impl::ThreadVectorRangeBoundariesStruct<
+                          iType, Impl::ThreadsExecTeamMember>& loop_boundaries,
+                      const Lambda& lambda) {
+  parallel_for_impl<iType, Lambda>(loop_boundaries, lambda);
+}
+#endif
 
 /** \brief  Intra-thread vector parallel_reduce. Executes lambda(iType i,
  * ValueType & val) for each i=0..N-1.
