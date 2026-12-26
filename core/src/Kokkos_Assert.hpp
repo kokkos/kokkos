@@ -14,39 +14,48 @@
 
 #if !defined(NDEBUG) || defined(KOKKOS_ENFORCE_CONTRACTS) || \
     defined(KOKKOS_ENABLE_DEBUG)
-#define KOKKOS_EXPECTS(...)                                                    \
+
+template <typename... Args>
+KOKKOS_FUNCTION void abort_with_error(const char *const msg_format,
+                                      Args... args) {
+  Kokkos::printf(msg_format, args...);
+  ::Kokkos::abort(msg_format);
+}
+
+#define KOKKOS_EXPECTS(predicate, ...)                                         \
   {                                                                            \
-    if (!bool(__VA_ARGS__)) {                                                  \
-      ::Kokkos::abort(                                                         \
-          "Kokkos contract violation:\n  "                                     \
-          "  Expected precondition `" #__VA_ARGS__                             \
+    if (!bool(predicate)) {                                                    \
+      abort_with_error(                                                        \
+          "Kokkos contract violation:\n"                                       \
+          "  Expected precondition `" #predicate                               \
           "` evaluated false.\n"                                               \
           "Error at " KOKKOS_IMPL_TOSTRING(__FILE__) ":" KOKKOS_IMPL_TOSTRING( \
-              __LINE__) " \n");                                                \
+              __LINE__) " \n" __VA_OPT__(__VA_ARGS__));                        \
     }                                                                          \
   }
-#define KOKKOS_ENSURES(...)                                                    \
+#define KOKKOS_ENSURES(predicate, ...)                                         \
   {                                                                            \
-    if (!bool(__VA_ARGS__)) {                                                  \
-      ::Kokkos::abort(                                                         \
-          "Kokkos contract violation:\n  "                                     \
-          "  Ensured postcondition `" #__VA_ARGS__                             \
+    if (!bool(predicate)) {                                                    \
+      abort_with_error(                                                        \
+          "Kokkos contract violation:\n"                                       \
+          "  Ensured postcondition `" #predicate                               \
           "` evaluated false.\n"                                               \
           "Error at " KOKKOS_IMPL_TOSTRING(__FILE__) ":" KOKKOS_IMPL_TOSTRING( \
-              __LINE__) " \n");                                                \
+              __LINE__) " \n" __VA_OPT__(__VA_ARGS__));                        \
     }                                                                          \
   }
-#define KOKKOS_ASSERT(...)                                                     \
+#define KOKKOS_ASSERT(predicate, ...)                                          \
   {                                                                            \
-    if (!bool(__VA_ARGS__)) {                                                  \
-      ::Kokkos::abort(                                                         \
-          "Kokkos contract violation:\n  "                                     \
-          "  Asserted condition `" #__VA_ARGS__                                \
+    if (!bool(predicate)) {                                                    \
+      abort_with_error(                                                        \
+          "Kokkos contract violation:\n"                                       \
+          "  Asserted condition `" #predicate                                  \
           "` evaluated false.\n"                                               \
           "Error at " KOKKOS_IMPL_TOSTRING(__FILE__) ":" KOKKOS_IMPL_TOSTRING( \
-              __LINE__) " \n");                                                \
+              __LINE__) " \n" __VA_OPT__(__VA_ARGS__));                        \
     }                                                                          \
   }
+
 #else  // not debug mode
 #define KOKKOS_EXPECTS(...)
 #define KOKKOS_ENSURES(...)
