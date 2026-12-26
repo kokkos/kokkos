@@ -5,11 +5,11 @@
 - **Date:** 2026-12-25
 - **Host CPU:** AMD Ryzen 9 7900X3D (12-core / 24-thread, AVX2 + FMA + AVX-512, 128 MiB L3)
 - **OS:** Linux x86-64
-- **Compilers:** GCC 16.2.1 (`g++`), Clang 23.1.5 (`clang++`), Zig 0.17.1 (`zig`), Rattle + AnTT (`/home/offlineartisan/rattle/rattle/build/rattle`)
+- **Compilers:** GCC 16.2.1 (`g++`), Clang 23.1.5 (`clang++`), Zig 0.17.1 (`zig`), Rattle + AnTT (`$RATTLE_DSP/rattle/build/rattle`)
 - **Upstream Commit:** `1fb3dd3e4` (`kokkos/kokkos` `develop`, v5.3.99)
 - **License:** `Apache-2.0 WITH LLVM-exception` (permissive)
 - **Linked Hardware:** `Nicholas’s MacBook Air` (`a0a18dca-df8b-41e8-95e1-4a357484ee14`, reachable via T3 Connect)
-- **Zig Rewrite Workspace:** `/home/offlineartisan/.t3/scratch/2026-12-25-goal-rattlecage-kokkos-and-rewrite-d19d5f0b`
+- **Zig Rewrite Workspace:** `$KOKKOS_ZIG_DIR`
 - **Clean C++ Backport Branch:** `opt/avx2-simd-math` (`7ea06b229ac2645f4f84b604027c8ded54f08b16`, off `1fb3dd3e4`, zero `rattle_opt/` files)
 
 ## Stage 1: Oracle & Shipped Baselines
@@ -136,5 +136,5 @@ Full hardware roofline analysis, `llvm-mca -mcpu=znver4` port-pressure proofs, 4
 - **Planted-Bug Verification (Regime C):** tightened `cw_reduce_fma32_near` error coefficient from `whole 2 * (sx + sq * shi) + sq * slo` to `(sx + sq * shi) + sq * slo` -> `bazel test //simd_exp_tanh:all` failed **RED** (`NotByTheseFacts` at `simd_exp_tanh/proofs/Lib.antt:616`); restored and re-verified **GREEN**.
 - **Full Verification Gates:**
   - `bash scripts/check.sh` (updated to include `@rattle_dsp_proofs//math_f64:math_f64_test`): **exit code `0`** (ALL 7 gates PASS, 10/10 Bazel tests PASS, `libkokkos_rattle.so` SIMD audit: `fma=1571, ymm=5122, syms=45`, C++ & Zokkos FFI parity PASS, cross-arch QEMU/macOS/WASM PASS).
-  - `dup_scan.py --min 2 --extra /home/offlineartisan/code/zokkos-13/kokkos/rattle_opt`: **0 `DUPLICATE` lines** (0 cross-library duplicates).
+  - `dup_scan.py --min 2 --extra <kokkos>/rattle_opt`: **0 `DUPLICATE` lines** (0 cross-library duplicates).
   - 0-axiom / 0-`unsafe`-block audit: **0 axioms**, **0 `unproved`**, **0 `proved = False`**, **0 `unsafe { ... }` blocks** (only Rust 2024 `#[unsafe(no_mangle)]` FFI export attributes in `src/lib.rt`).
