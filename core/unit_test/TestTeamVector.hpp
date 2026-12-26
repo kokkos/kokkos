@@ -14,6 +14,8 @@ import kokkos.core;
 #include <cstdlib>
 #include <cstdint>
 #include <cinttypes>
+#include <iterator>
+#include <utility>
 #include <TestNonTrivialScalarTypes.hpp>
 
 namespace TestTeamVector {
@@ -1201,6 +1203,598 @@ TEST(TEST_CATEGORY, thread_vector_scan_return_value) {
   using T = double;
   ThreadVectorScanReturnValue::check_scan_return_value<
       TEST_EXECSPACE, Kokkos::Max<T, TEST_EXECSPACE>>();
+}
+
+// Vector and team-level operations under each StaticVectorLength, with the
+// run-time vector length as a baseline.
+namespace {
+
+using runtime_policy = Kokkos::TeamPolicy<TEST_EXECSPACE>;
+
+/// StaticVectorLength<1> needs no shuffles, <8> uses partial-warp masks, and
+/// <32> uses full-warp masks and elect.sync in single(PerThread).
+template <int N>
+using static_policy =
+    Kokkos::TeamPolicy<TEST_EXECSPACE,
+                       Kokkos::Experimental::StaticVectorLength<N>>;
+
+/// N for a StaticVectorLength<N> policy, and 8 for the run-time policy.
+template <class Policy>
+constexpr int test_vector_length =
+    Policy::traits::static_vector_length::vector_length != 0
+        ? Policy::traits::static_vector_length::vector_length
+        : 8;
+
+/// Ranges with zero, partial, and multiple vector-length chunks and nonzero
+/// starts.
+constexpr std::pair<int, int> test_ranges[] = {
+    {0, 0}, {4, 13}, {2, 5}, {3, 16}, {1, 70}};
+
+/// Trivial functor for querying team_size_max.
+template <class Policy>
+struct FunctorFor {
+  KOKKOS_FUNCTION void operator()(const typename Policy::member_type &) const {}
+};
+
+/// 4 teams of up to 4 threads, at test_vector_length<Policy>.
+template <class Policy>
+Policy make_policy() {
+  constexpr int vector_length = test_vector_length<Policy>;
+  const int team_size         = std::min(
+      4, Policy(1, 1, vector_length)
+             .team_size_max(FunctorFor<Policy>{}, Kokkos::ParallelForTag{}));
+  return Policy(4, team_size, vector_length);
+}
+
+/// Calls run(begin, end) for each of test_ranges, if Policy supports
+/// test_vector_length<Policy>.
+template <class Policy>
+void for_each_range(void (*run)(int, int)) {
+  if (test_vector_length<Policy> > Policy::vector_length_max()) return;
+  for (auto [begin, end] : test_ranges) run(begin, end);
+}
+
+/// Failure counts of a kernel's checks, one per check so that a test failure
+/// names the operation that failed.
+template <std::size_t NumChecks>
+using error_counts = Kokkos::View<int[NumChecks], TEST_EXECSPACE>;
+
+/// Expects that no check named in check_names failed.
+template <class ErrorCounts, std::size_t NumChecks>
+void expect_no_errors(const ErrorCounts &errors,
+                      const char *const (&check_names)[NumChecks],
+                      int vector_length, int begin, int end) {
+  auto h_errors =
+      Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, errors);
+  for (std::size_t i = 0; i < NumChecks; ++i) {
+    EXPECT_EQ(h_errors(i), 0)
+        << check_names[i] << " failed with vector length " << vector_length
+        << " over [" << begin << ", " << end << ")";
+  }
+}
+
+/// The sum of i over [begin, end).
+KOKKOS_INLINE_FUNCTION long range_sum(int begin, int end) {
+  return (long(end) * (end - 1) - long(begin) * (begin - 1)) / 2;
+}
+
+/// A 16-byte class type that is not trivially default constructible, which
+/// Cuda shuffles as multiple words.
+using complex_t = Kokkos::complex<double>;
+
+/// The parts differ, so that mixing them up changes the result.
+KOKKOS_INLINE_FUNCTION complex_t complex_contribution(int i) {
+  return complex_t(i, -i);
+}
+
+KOKKOS_INLINE_FUNCTION complex_t complex_range_sum(int begin, int end) {
+  const long sum = range_sum(begin, end);
+  return complex_t(sum, -sum);
+}
+
+enum class VectorOperationCheck {
+  single_broadcast,
+  single_complex_broadcast,
+  single_once,
+  vector_for,
+  vector_count_reduce,
+  complex_reduce,
+  complex_scan,
+  team_vector_reduce,
+  team_thread_reduce,
+  count
+};
+
+constexpr const char *vector_operation_check_names[] = {
+    "single(PerThread) broadcast",
+    "single(PerThread) broadcast of complex",
+    "single(PerThread) runs once",
+    "parallel_for",
+    "parallel_reduce over ThreadVectorRange(team, count)",
+    "parallel_reduce of complex",
+    "parallel_scan of complex",
+    "parallel_reduce over TeamVectorRange",
+    "parallel_reduce over TeamThreadRange",
+};
+static_assert(std::size(vector_operation_check_names) ==
+              static_cast<std::size_t>(VectorOperationCheck::count));
+
+/// single(PerThread), and the ThreadVectorRange, TeamVectorRange and
+/// TeamThreadRange operations not covered by run_reducers, over [begin, end).
+/// Each lane checks every result it receives.
+template <class Policy>
+void run_vector_operations(int begin, int end) {
+  using member_t = typename Policy::member_type;
+  using Check    = VectorOperationCheck;
+
+  const Policy policy = make_policy<Policy>();
+  error_counts<std::size(vector_operation_check_names)> errors("errors");
+  Kokkos::View<long **, TEST_EXECSPACE> thread_sums(
+      "thread_sums", policy.league_size(), policy.team_size());
+  Kokkos::View<int **, TEST_EXECSPACE> single_counts(
+      "single_counts", policy.league_size(), policy.team_size());
+
+  Kokkos::parallel_for(
+      policy, KOKKOS_LAMBDA(const member_t &team) {
+        auto check = [&](const Check id, const bool ok) {
+          if (!ok) Kokkos::atomic_add(&errors(static_cast<int>(id)), 1);
+        };
+        const long expected_sum = range_sum(begin, end);
+        const int league_rank   = team.league_rank();
+        const int team_rank     = team.team_rank();
+        auto range              = Kokkos::ThreadVectorRange(team, begin, end);
+
+        int broadcast = 0;
+        Kokkos::single(
+            Kokkos::PerThread(team), [&](int &val) { val = end + 1; },
+            broadcast);
+        check(Check::single_broadcast, broadcast == end + 1);
+
+        const int thread_index = league_rank * team.team_size() + team_rank;
+        complex_t thread_single_complex;
+        Kokkos::single(
+            Kokkos::PerThread(team),
+            [&](complex_t &val) {
+              val = complex_contribution(end + thread_index);
+            },
+            thread_single_complex);
+        check(
+            Check::single_complex_broadcast,
+            thread_single_complex == complex_contribution(end + thread_index));
+
+        Kokkos::single(Kokkos::PerThread(team), [&]() {
+          Kokkos::atomic_add(&single_counts(league_rank, team_rank), 1);
+        });
+        check(Check::single_once, single_counts(league_rank, team_rank) == 1);
+
+        Kokkos::parallel_for(range, [&](const int i) {
+          Kokkos::atomic_add(&thread_sums(league_rank, team_rank), long(i));
+        });
+        check(Check::vector_for,
+              thread_sums(league_rank, team_rank) == expected_sum);
+
+        long count_sum = 0;
+        Kokkos::parallel_reduce(
+            Kokkos::ThreadVectorRange(team, end - begin),
+            [&](const int k, long &val) { val += begin + k; }, count_sum);
+        check(Check::vector_count_reduce, count_sum == expected_sum);
+
+        complex_t reduced_complex;
+        Kokkos::parallel_reduce(
+            range,
+            [&](const int i, complex_t &val) {
+              val += complex_contribution(i);
+            },
+            reduced_complex);
+        check(Check::complex_reduce,
+              reduced_complex == complex_range_sum(begin, end));
+
+        Kokkos::parallel_scan(
+            range, [&](const int i, complex_t &val, const bool final) {
+              if (final)
+                check(Check::complex_scan, val == complex_range_sum(begin, i));
+              val += complex_contribution(i);
+            });
+
+        // The Cuda StaticVectorLength member type has no overloads for these,
+        // so they use the CudaTeamMember ones.
+        long team_vector_sum = 0;
+        Kokkos::parallel_reduce(
+            Kokkos::TeamVectorRange(team, begin, end),
+            [&](const int k, long &val) { val += k; }, team_vector_sum);
+        check(Check::team_vector_reduce, team_vector_sum == expected_sum);
+
+        long team_thread_sum = 0;
+        Kokkos::parallel_reduce(
+            Kokkos::TeamThreadRange(team, begin, end),
+            [&](const int k, long &val) { val += k; }, team_thread_sum);
+        check(Check::team_thread_reduce, team_thread_sum == expected_sum);
+      });
+
+  expect_no_errors(errors, vector_operation_check_names,
+                   test_vector_length<Policy>, begin, end);
+}
+}  // namespace
+
+/// The operations of run_vector_operations under each StaticVectorLength.
+TEST(TEST_CATEGORY, thread_vector_static_vector_length) {
+  for_each_range<runtime_policy>(run_vector_operations<runtime_policy>);
+  for_each_range<static_policy<1>>(run_vector_operations<static_policy<1>>);
+  for_each_range<static_policy<8>>(run_vector_operations<static_policy<8>>);
+  for_each_range<static_policy<32>>(run_vector_operations<static_policy<32>>);
+}
+
+namespace {
+
+/// Small integers, so that every sum, minimum, maximum and bit pattern below is
+/// exact in each tested type and independent of the order of joins. Sums over
+/// up to 69 values in [-1, 1] fit in int8_t.
+template <class T>
+KOKKOS_INLINE_FUNCTION T sum_value(int i) {
+  return static_cast<T>(i % 3 - 1);
+}
+/// Non-monotonic, so that a max-scan is not just the latest value.
+template <class T>
+KOKKOS_INLINE_FUNCTION T minmax_value(int i) {
+  return static_cast<T>((i * 37) % 23 - 11);
+}
+template <class T>
+KOKKOS_INLINE_FUNCTION T bit_value(int i) {
+  return static_cast<T>(1 << (i % 7));
+}
+
+/// Results computed sequentially.
+template <class T>
+struct Expected {
+  using identity = Kokkos::reduction_identity<T>;
+  KOKKOS_INLINE_FUNCTION static T sum(int begin, int end) {
+    T r = identity::sum();
+    for (int i = begin; i < end; ++i) r += sum_value<T>(i);
+    return r;
+  }
+  KOKKOS_INLINE_FUNCTION static T min(int begin, int end) {
+    T r = identity::min();
+    for (int i = begin; i < end; ++i)
+      if (minmax_value<T>(i) < r) r = minmax_value<T>(i);
+    return r;
+  }
+  KOKKOS_INLINE_FUNCTION static T max(int begin, int end) {
+    T r = identity::max();
+    for (int i = begin; i < end; ++i)
+      if (minmax_value<T>(i) > r) r = minmax_value<T>(i);
+    return r;
+  }
+  KOKKOS_INLINE_FUNCTION static T band(int begin, int end) {
+    T r = identity::band();
+    for (int i = begin; i < end; ++i) r &= static_cast<T>(~bit_value<T>(i));
+    return r;
+  }
+  KOKKOS_INLINE_FUNCTION static T bor(int begin, int end) {
+    T r = identity::bor();
+    for (int i = begin; i < end; ++i) r |= bit_value<T>(i);
+    return r;
+  }
+};
+
+enum class ReducerCheck {
+  sum,
+  sum_reducer,
+  min,
+  max,
+  band,
+  bor,
+  scan,
+  scan_total,
+  scan_max,
+  count
+};
+
+constexpr const char *reducer_check_names[] = {
+    "parallel_reduce",
+    "parallel_reduce with Sum",
+    "parallel_reduce with Min",
+    "parallel_reduce with Max",
+    "parallel_reduce with BAnd",
+    "parallel_reduce with BOr",
+    "parallel_scan",
+    "parallel_scan with total",
+    "parallel_scan with Max",
+};
+static_assert(std::size(reducer_check_names) ==
+              static_cast<std::size_t>(ReducerCheck::count));
+
+/// Built-in reducers and scans over ThreadVectorRange [begin, end). Every
+/// vector lane checks its result.
+template <class T, class Policy>
+void run_reducers(int begin, int end) {
+  using member_t = typename Policy::member_type;
+  using Check    = ReducerCheck;
+
+  error_counts<std::size(reducer_check_names)> errors("errors");
+
+  Kokkos::parallel_for(
+      make_policy<Policy>(), KOKKOS_LAMBDA(const member_t &team) {
+        using E    = Expected<T>;
+        auto range = Kokkos::ThreadVectorRange(team, begin, end);
+        auto check = [&](const Check id, const bool ok) {
+          if (!ok) Kokkos::atomic_add(&errors(static_cast<int>(id)), 1);
+        };
+
+        T sum{};
+        Kokkos::parallel_reduce(
+            range, [&](const int i, T &v) { v += sum_value<T>(i); }, sum);
+        check(Check::sum, sum == E::sum(begin, end));
+
+        T sum_reducer{};
+        Kokkos::parallel_reduce(
+            range, [&](const int i, T &v) { v += sum_value<T>(i); },
+            Kokkos::Sum<T>(sum_reducer));
+        check(Check::sum_reducer, sum_reducer == E::sum(begin, end));
+
+        T min{};
+        Kokkos::parallel_reduce(
+            range,
+            [&](const int i, T &v) {
+              if (minmax_value<T>(i) < v) v = minmax_value<T>(i);
+            },
+            Kokkos::Min<T>(min));
+        check(Check::min, min == E::min(begin, end));
+
+        T max{};
+        Kokkos::parallel_reduce(
+            range,
+            [&](const int i, T &v) {
+              if (minmax_value<T>(i) > v) v = minmax_value<T>(i);
+            },
+            Kokkos::Max<T>(max));
+        check(Check::max, max == E::max(begin, end));
+
+        if constexpr (std::is_integral_v<T>) {
+          T band{};
+          Kokkos::parallel_reduce(
+              range,
+              [&](const int i, T &v) { v &= static_cast<T>(~bit_value<T>(i)); },
+              Kokkos::BAnd<T>(band));
+          check(Check::band, band == E::band(begin, end));
+
+          T bor{};
+          Kokkos::parallel_reduce(
+              range, [&](const int i, T &v) { v |= bit_value<T>(i); },
+              Kokkos::BOr<T>(bor));
+          check(Check::bor, bor == E::bor(begin, end));
+        }
+
+        Kokkos::parallel_scan(range, [&](const int i, T &v, const bool final) {
+          if (final) check(Check::scan, v == E::sum(begin, i));
+          v += sum_value<T>(i);
+        });
+
+        T scanned_sum{};
+        Kokkos::parallel_scan(
+            range,
+            [&](const int i, T &v, const bool final) {
+              if (final) check(Check::scan_total, v == E::sum(begin, i));
+              v += sum_value<T>(i);
+            },
+            scanned_sum);
+        check(Check::scan_total, scanned_sum == E::sum(begin, end));
+
+        T scanned_max{};
+        Kokkos::parallel_scan(
+            range,
+            [&](const int i, T &v, const bool final) {
+              if (final) check(Check::scan_max, v == E::max(begin, i));
+              if (minmax_value<T>(i) > v) v = minmax_value<T>(i);
+            },
+            Kokkos::Max<T>(scanned_max));
+        check(Check::scan_max, scanned_max == E::max(begin, end));
+      });
+
+  expect_no_errors(errors, reducer_check_names, test_vector_length<Policy>,
+                   begin, end);
+}
+
+template <class T>
+void check_reducers_all_policies() {
+  for_each_range<runtime_policy>(run_reducers<T, runtime_policy>);
+  for_each_range<static_policy<1>>(run_reducers<T, static_policy<1>>);
+  for_each_range<static_policy<8>>(run_reducers<T, static_policy<8>>);
+  for_each_range<static_policy<32>>(run_reducers<T, static_policy<32>>);
+}
+}  // namespace
+
+/// Built-in reducers and scans over ThreadVectorRange under each
+/// StaticVectorLength, for types covering sub-word (int8_t), 32-bit (int) and
+/// 64-bit (double) shuffles.
+TEST(TEST_CATEGORY, thread_vector_static_vector_length_reducers) {
+  check_reducers_all_policies<std::int8_t>();
+  check_reducers_all_policies<int>();
+  check_reducers_all_policies<double>();
+}
+
+namespace {
+
+enum class TeamHandleRangeCheck {
+  range_for,
+  range_reduce,
+  range_max,
+  range_count_reduce,
+  count
+};
+
+constexpr const char *team_handle_range_check_names[] = {
+    "parallel_for over RangePolicy(team)",
+    "parallel_reduce over RangePolicy(team)",
+    "parallel_reduce over RangePolicy(team) with Max",
+    "parallel_reduce over RangePolicy(team, count)",
+};
+static_assert(std::size(team_handle_range_check_names) ==
+              static_cast<std::size_t>(TeamHandleRangeCheck::count));
+
+/// parallel_for and parallel_reduce over RangePolicy(team, begin, end), and
+/// parallel_reduce over RangePolicy(team, count).
+template <class Policy>
+void run_team_handle_range(int begin, int end) {
+  using member_t = typename Policy::member_type;
+  using Check    = TeamHandleRangeCheck;
+
+  const Policy policy = make_policy<Policy>();
+  error_counts<std::size(team_handle_range_check_names)> errors("errors");
+  Kokkos::View<long *, TEST_EXECSPACE> team_sums("team_sums",
+                                                 policy.league_size());
+
+  Kokkos::parallel_for(
+      policy, KOKKOS_LAMBDA(const member_t &team) {
+        auto check = [&](const Check id, const bool ok) {
+          if (!ok) Kokkos::atomic_add(&errors(static_cast<int>(id)), 1);
+        };
+        const long expected_sum = range_sum(begin, end);
+        const int league_rank   = team.league_rank();
+        const auto range        = Kokkos::RangePolicy(team, begin, end);
+        static_assert(
+            std::is_same_v<decltype(range.space()), const member_t &>);
+
+        Kokkos::parallel_for(range, [&](const int i) {
+          Kokkos::atomic_add(&team_sums(league_rank), long(i));
+        });
+        team.team_barrier();
+        check(Check::range_for, team_sums(league_rank) == expected_sum);
+
+        long range_reduce_sum = 0;
+        Kokkos::parallel_reduce(
+            range, [&](const int i, long &val) { val += i; }, range_reduce_sum);
+        check(Check::range_reduce, range_reduce_sum == expected_sum);
+
+        int range_max = 0;
+        Kokkos::parallel_reduce(
+            range, [&](const int i, int &val) { val = Kokkos::max(val, i); },
+            Kokkos::Max<int>(range_max));
+        check(Check::range_max, begin == end || range_max == end - 1);
+
+        // RangePolicy has no deduction guide for the count form.
+        const auto count_range =
+            Kokkos::RangePolicy<member_t>(team, end - begin);
+        static_assert(
+            std::is_same_v<decltype(count_range.space()), const member_t &>);
+        long count_sum = 0;
+        Kokkos::parallel_reduce(
+            count_range, [&](const int k, long &val) { val += begin + k; },
+            count_sum);
+        check(Check::range_count_reduce, count_sum == expected_sum);
+      });
+
+  expect_no_errors(errors, team_handle_range_check_names,
+                   test_vector_length<Policy>, begin, end);
+}
+}  // namespace
+
+/// parallel_for and parallel_reduce over RangePolicy(team, ...) under each
+/// StaticVectorLength.
+TEST(TEST_CATEGORY, team_handle_range_policy_static_vector_length) {
+  for_each_range<runtime_policy>(run_team_handle_range<runtime_policy>);
+  for_each_range<static_policy<1>>(run_team_handle_range<static_policy<1>>);
+  for_each_range<static_policy<8>>(run_team_handle_range<static_policy<8>>);
+  for_each_range<static_policy<32>>(run_team_handle_range<static_policy<32>>);
+}
+
+namespace {
+
+enum class MDRangeReduceCheck { thread_vector, team_vector, count };
+
+constexpr const char *md_range_reduce_check_names[] = {
+    "parallel_reduce over ThreadVectorMDRange",
+    "parallel_reduce over TeamVectorMDRange",
+};
+static_assert(std::size(md_range_reduce_check_names) ==
+              static_cast<std::size_t>(MDRangeReduceCheck::count));
+
+/// Team threads in the MDRange reductions, more than make_policy's team size.
+constexpr int md_range_team_extent = 5;
+
+/// A distinct value for each league rank and MDRange index.
+KOKKOS_INLINE_FUNCTION long md_range_value(int league_rank, int i, int j,
+                                           int k) {
+  return 1000L * league_rank + 100L * i + 10L * j + k;
+}
+
+/// The sum of md_range_value over j in [0, n1) and k in [0, n2).
+KOKKOS_INLINE_FUNCTION long md_range_inner_sum(int league_rank, int i, int n1,
+                                               int n2) {
+  return long(n1) * n2 * (1000L * league_rank + 100L * i) +
+         10L * n2 * (long(n1) * (n1 - 1) / 2) + n1 * (long(n2) * (n2 - 1) / 2);
+}
+
+/// parallel_reduce over a ThreadVectorMDRange of extents n1 x n2 in each team
+/// thread, and over a TeamVectorMDRange of extents
+/// md_range_team_extent x n1 x n2. On Cuda both finish with the member's
+/// vector_reduce.
+template <class Policy>
+void run_md_range_reduce(int n1, int n2) {
+  using member_t = typename Policy::member_type;
+  using Check    = MDRangeReduceCheck;
+
+  const Policy policy = make_policy<Policy>();
+  error_counts<std::size(md_range_reduce_check_names)> errors("errors");
+  const int n0 = md_range_team_extent;
+
+  Kokkos::parallel_for(
+      policy, KOKKOS_LAMBDA(const member_t &team) {
+        auto check = [&](const Check id, const bool ok) {
+          if (!ok) Kokkos::atomic_add(&errors(static_cast<int>(id)), 1);
+        };
+        const int league_rank = team.league_rank();
+
+        Kokkos::parallel_for(
+            Kokkos::TeamThreadRange(team, n0), [&](const int i) {
+              long thread_sum = 0;
+              Kokkos::parallel_reduce(
+                  Kokkos::ThreadVectorMDRange<Kokkos::Rank<2>, member_t>(
+                      team, n1, n2),
+                  [&](const int j, const int k, long &val) {
+                    val += md_range_value(league_rank, i, j, k);
+                  },
+                  thread_sum);
+              check(Check::thread_vector,
+                    thread_sum == md_range_inner_sum(league_rank, i, n1, n2));
+            });
+
+        long team_sum = 0;
+        Kokkos::parallel_reduce(
+            Kokkos::TeamVectorMDRange<Kokkos::Rank<3>, member_t>(team, n0, n1,
+                                                                 n2),
+            [&](const int i, const int j, const int k, long &val) {
+              val += md_range_value(league_rank, i, j, k);
+            },
+            team_sum);
+        long expected_team_sum = 0;
+        for (int i = 0; i < n0; ++i) {
+          expected_team_sum += md_range_inner_sum(league_rank, i, n1, n2);
+        }
+        check(Check::team_vector, team_sum == expected_team_sum);
+      });
+
+  expect_no_errors(errors, md_range_reduce_check_names,
+                   test_vector_length<Policy>, 0, n1 * n2);
+}
+
+/// Inner extents with empty, partial, and multiple vector-length chunks.
+template <class Policy>
+void for_each_md_range_extent() {
+  if (test_vector_length<Policy> > Policy::vector_length_max()) return;
+  for (auto [n1, n2] : {std::pair{0, 5}, std::pair{1, 1}, std::pair{3, 7},
+                        std::pair{2, 16}, std::pair{5, 13}}) {
+    run_md_range_reduce<Policy>(n1, n2);
+  }
+}
+}  // namespace
+
+/// parallel_reduce over ThreadVectorMDRange and TeamVectorMDRange, which use
+/// the member's vector_reduce, under each StaticVectorLength.
+TEST(TEST_CATEGORY, md_range_reduce_static_vector_length) {
+  for_each_md_range_extent<runtime_policy>();
+  for_each_md_range_extent<static_policy<1>>();
+  for_each_md_range_extent<static_policy<8>>();
+  for_each_md_range_extent<static_policy<32>>();
 }
 
 }  // namespace Test

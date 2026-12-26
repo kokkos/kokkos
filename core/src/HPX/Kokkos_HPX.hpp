@@ -792,9 +792,9 @@ class TeamPolicyInternal<Kokkos::Experimental::HPX, Properties...>
 
   static int vector_length_max() { return 1; }
 
-  inline int impl_vector_length() noexcept { return 1; }
-  inline bool impl_auto_team_size() noexcept { return false; }
-  inline bool impl_auto_vector_length() noexcept { return false; }
+  inline int impl_vector_length() const noexcept { return 1; }
+  inline bool impl_auto_team_size() const noexcept { return false; }
+  inline bool impl_auto_vector_length() const noexcept { return false; }
   inline void impl_set_vector_length(int) noexcept {}
   inline void impl_set_team_size(int) noexcept {}
 
