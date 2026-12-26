@@ -52,6 +52,7 @@ set(COMPILE_ONLY_SOURCES
     TestViewTypedefs.cpp
     TestTypeInfo.cpp
     TestTypeList.cpp
+    TestUtilities.cpp
     TestMDRangePolicyCTAD.cpp
     TestTeamPolicyCTAD.cpp
     TestTeamPolicyCompileOnly.cpp

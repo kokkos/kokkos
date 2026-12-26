@@ -133,7 +133,7 @@ KOKKOS_INLINE_FUNCTION Kokkos::complex<RealType> erf(
       CmplxType term = cz;
       for (int i = 1; i <= n; i++) {
         RealType fnh = fn - 0.5;
-        term         = cz + (fnh * term) / (fn + term);
+        term         = cz + (fnh * term) / (static_cast<RealType>(fn) + term);
         fn           = fn - 1;
       }
       if (Kokkos::abs(cz) > 670.0) return CmplxType(inf, inf);
@@ -142,7 +142,7 @@ KOKKOS_INLINE_FUNCTION Kokkos::complex<RealType> erf(
       RealType ei     = cz.imag();
       cz              = exp(er) * CmplxType(cos(ei), sin(ei));
       CmplxType accum = zp * gnorm * cz;
-      cans            = 1.0 - accum / term;
+      cans            = RealType(1.0) - accum / term;
       if (z.real() < 0.0) cans = -cans;
     }       // end (xp > 1.0)
     else {  //(xp <= 1.0)
@@ -213,7 +213,7 @@ KOKKOS_INLINE_FUNCTION Kokkos::complex<RealType> erf(
       }       // end (abs(yp) < 6.0)
       else {  //(abs(YP)>=6.0)
         // Asymptotic expansion for 0<=xp<=1 and abs(yp)>=6
-        CmplxType rcz   = 0.5 / cz;
+        CmplxType rcz   = RealType(0.5) / cz;
         CmplxType accum = CmplxType(1.0, 0.0);
         CmplxType term  = accum;
         RealType ak     = 1.0;
@@ -229,7 +229,7 @@ KOKKOS_INLINE_FUNCTION Kokkos::complex<RealType> erf(
         if (fabs(er) > 670.0) return CmplxType(inf, inf);
         RealType ei = cz.imag();
         cz          = exp(er) * CmplxType(cos(ei), sin(ei));
-        cans        = 1.0 - accum * cz;
+        cans        = RealType(1.0) - accum * cz;
         if (z.real() < 0.0) cans = -cans;
       }  // end (abs(YP)>=6.0)
     }    // end (xp <= 1.0)
@@ -307,7 +307,7 @@ KOKKOS_INLINE_FUNCTION Kokkos::complex<RealType> erfcx(
     RealType ei = cz.imag();
     accum       = accum * z * fnorm;
     cz          = exp(er) * CmplxType(cos(ei), sin(ei));
-    cans        = 1.0 / cz - accum;
+    cans        = RealType(1.0) / cz - accum;
   }       // end (az <= 2.0)
   else {  //(az > 2.0)
     CmplxType zp = z;
@@ -322,7 +322,7 @@ KOKKOS_INLINE_FUNCTION Kokkos::complex<RealType> erfcx(
       CmplxType term = cz;
       for (int i = 1; i <= n; i++) {
         RealType fnh = fn - 0.5;
-        term         = cz + (fnh * term) / (fn + term);
+        term         = cz + (fnh * term) / (static_cast<RealType>(fn) + term);
         fn           = fn - 1;
       }
       cans = zp * gnorm / term;
@@ -333,7 +333,7 @@ KOKKOS_INLINE_FUNCTION Kokkos::complex<RealType> erfcx(
       RealType er = cz.real();
       RealType ei = cz.imag();
       cz          = exp(er) * CmplxType(cos(ei), sin(ei));
-      cz          = 1.0 / cz;
+      cz          = RealType(1.0) / cz;
       cans        = cz + cz - cans;
     }       // end (xp > 1.0)
     else {  //(xp <= 1.0)
@@ -401,13 +401,13 @@ KOKKOS_INLINE_FUNCTION Kokkos::complex<RealType> erfcx(
         cz            = exp(x2 - y2) * rcz;
         rcz           = exp(-y2) * rcz;
         if (z.real() >= 0.0)
-          cans = cz * (1.0 - w) - rcz * CmplxType(s1, s2) / pi;
+          cans = cz * (RealType(1.0) - w) - rcz * CmplxType(s1, s2) / pi;
         else
-          cans = cz * (1.0 + w) + rcz * CmplxType(s1, s2) / pi;
+          cans = cz * (RealType(1.0) + w) + rcz * CmplxType(s1, s2) / pi;
       }       // end (abs(yp) < 6.0)
       else {  //(abs(YP)>=6.0)
         // Asymptotic expansion for 0<=xp<=1 and abs(yp)>=6
-        CmplxType rcz   = 0.5 / cz;
+        CmplxType rcz   = RealType(0.5) / cz;
         CmplxType accum = CmplxType(1.0, 0.0);
         CmplxType term  = accum;
         RealType ak     = 1.0;
@@ -489,17 +489,20 @@ KOKKOS_INLINE_FUNCTION CmplxType cyl_bessel_j0(const CmplxType& z,
       CmplxType cf, cs0;
       for (int k = bw_start; k >= 0; k--) {  // Backward recurrence (default:
                                              // 70)
-        cf               = 2.0 * (k + 1.0) / z * cf1 - cf2;
+        cf               = RealType(2.0) * (k + RealType(1.0)) / z * cf1 - cf2;
         int tmp_exponent = k / 2;
         if (k == 0) cbj0 = cf;
         if ((k == 2 * (k / 2)) && (k != 0)) {
           if (y0 <= 1.0)
-            cbs = cbs + 2.0 * cf;
+            cbs = cbs + RealType(2.0) * cf;
           else
-            cbs = cbs + pow(-1.0, tmp_exponent) * 2.0 * cf;
-          csu = csu + pow(-1.0, tmp_exponent) * cf / k;
+            cbs = cbs + pow(RealType(-1.0), tmp_exponent) * RealType(2.0) * cf;
+          csu = csu + pow(RealType(-1.0), tmp_exponent) * cf /
+                          static_cast<RealType>(k);
         } else if (k > 1) {
-          csv = csv + pow(-1.0, tmp_exponent) * k / (k * k - 1.0) * cf;
+          csv = csv + pow(RealType(-1.0), tmp_exponent) *
+                          static_cast<RealType>(k) /
+                          static_cast<RealType>(k * k - 1) * cf;
         }
         cf2 = cf1;
         cf1 = cf;
@@ -511,14 +514,15 @@ KOKKOS_INLINE_FUNCTION CmplxType cyl_bessel_j0(const CmplxType& z,
       cbj0 = cbj0 / cs0;
     } else {  // Using asymptotic expansion (5.2.5) for |z|>joint_val
               // (default:25)
-      CmplxType ct1 = z1 - 0.25 * pi;
+      CmplxType ct1 = z1 - RealType(0.25) * pi;
       CmplxType cp0 = CmplxType(1.0, 0.0);
       for (int k = 1; k <= 12; k++) {  // Calculate (5.2.9)
-        cp0 = cp0 + a[k - 1] * Kokkos::pow(z1, -2.0 * k);
+        cp0 = cp0 + a[k - 1] * Kokkos::pow(z1, RealType(-2.0) * k);
       }
-      CmplxType cq0 = -0.125 / z1;
+      CmplxType cq0 = RealType(-0.125) / z1;
       for (int k = 1; k <= 12; k++) {  // Calculate (5.2.10)
-        cq0 = cq0 + b[k - 1] * Kokkos::pow(z1, -2.0 * k - 1);
+        cq0 = cq0 +
+              b[k - 1] * Kokkos::pow(z1, RealType(-2.0) * k - RealType(1.0));
       }
       CmplxType cu = Kokkos::sqrt(r2p / z1);
       cbj0         = cu * (cp0 * Kokkos::cos(ct1) - cq0 * Kokkos::sin(ct1));
@@ -584,17 +588,20 @@ KOKKOS_INLINE_FUNCTION CmplxType cyl_bessel_y0(const CmplxType& z,
       CmplxType cf, cs0, ce;
       for (int k = bw_start; k >= 0; k--) {  // Backward recurrence (default:
                                              // 70)
-        cf               = 2.0 * (k + 1.0) / z * cf1 - cf2;
+        cf               = RealType(2.0) * (k + RealType(1.0)) / z * cf1 - cf2;
         int tmp_exponent = k / 2;
         if (k == 0) cbj0 = cf;
         if ((k == 2 * (k / 2)) && (k != 0)) {
           if (y0 <= 1.0)
-            cbs = cbs + 2.0 * cf;
+            cbs = cbs + RealType(2.0) * cf;
           else
-            cbs = cbs + pow(-1.0, tmp_exponent) * 2.0 * cf;
-          csu = csu + pow(-1.0, tmp_exponent) * cf / k;
+            cbs = cbs + pow(RealType(-1.0), tmp_exponent) * RealType(2.0) * cf;
+          csu = csu + pow(RealType(-1.0), tmp_exponent) * cf /
+                          static_cast<RealType>(k);
         } else if (k > 1) {
-          csv = csv + pow(-1.0, tmp_exponent) * k / (k * k - 1.0) * cf;
+          csv = csv + pow(RealType(-1.0), tmp_exponent) *
+                          static_cast<RealType>(k) /
+                          static_cast<RealType>(k * k - 1) * cf;
         }
         cf2 = cf1;
         cf1 = cf;
@@ -604,26 +611,27 @@ KOKKOS_INLINE_FUNCTION CmplxType cyl_bessel_y0(const CmplxType& z,
       else
         cs0 = (cbs + cf) / Kokkos::cos(z);
       cbj0 = cbj0 / cs0;
-      ce   = Kokkos::log(z / 2.0) + el;
-      cby0 = r2p * (ce * cbj0 - 4.0 * csu / cs0);
+      ce   = Kokkos::log(z / RealType(2.0)) + el;
+      cby0 = r2p * (ce * cbj0 - RealType(4.0) * csu / cs0);
     } else {  // Using asymptotic expansion (5.2.6) for |z|>joint_val
               // (default:25)
-      CmplxType ct1 = z1 - 0.25 * pi;
+      CmplxType ct1 = z1 - RealType(0.25) * pi;
       CmplxType cp0 = CmplxType(1.0, 0.0);
       for (int k = 1; k <= 12; k++) {  // Calculate (5.2.9)
-        cp0 = cp0 + a[k - 1] * Kokkos::pow(z1, -2.0 * k);
+        cp0 = cp0 + a[k - 1] * Kokkos::pow(z1, RealType(-2.0) * k);
       }
-      CmplxType cq0 = -0.125 / z1;
+      CmplxType cq0 = RealType(-0.125) / z1;
       for (int k = 1; k <= 12; k++) {  // Calculate (5.2.10)
-        cq0 = cq0 + b[k - 1] * Kokkos::pow(z1, -2.0 * k - 1);
+        cq0 = cq0 +
+              b[k - 1] * Kokkos::pow(z1, RealType(-2.0) * k - RealType(1.0));
       }
       CmplxType cu = Kokkos::sqrt(r2p / z1);
       cbj0         = cu * (cp0 * Kokkos::cos(ct1) - cq0 * Kokkos::sin(ct1));
       cby0         = cu * (cp0 * Kokkos::sin(ct1) + cq0 * Kokkos::cos(ct1));
 
       if (z.real() < 0.0) {  // Apply (5.4.2)
-        if (z.imag() < 0.0) cby0 = cby0 - 2.0 * ci * cbj0;
-        if (z.imag() >= 0.0) cby0 = cby0 + 2.0 * ci * cbj0;
+        if (z.imag() < 0.0) cby0 = cby0 - RealType(2.0) * ci * cbj0;
+        if (z.imag() >= 0.0) cby0 = cby0 + RealType(2.0) * ci * cbj0;
       }
     }
   }
@@ -681,17 +689,20 @@ KOKKOS_INLINE_FUNCTION CmplxType cyl_bessel_j1(const CmplxType& z,
       CmplxType cf, cs0;
       for (int k = bw_start; k >= 0; k--) {  // Backward recurrence (default:
                                              // 70)
-        cf               = 2.0 * (k + 1.0) / z * cf1 - cf2;
+        cf               = RealType(2.0) * (k + RealType(1.0)) / z * cf1 - cf2;
         int tmp_exponent = k / 2;
         if (k == 1) cbj1 = cf;
         if ((k == 2 * (k / 2)) && (k != 0)) {
           if (y0 <= 1.0)
-            cbs = cbs + 2.0 * cf;
+            cbs = cbs + RealType(2.0) * cf;
           else
-            cbs = cbs + pow(-1.0, tmp_exponent) * 2.0 * cf;
-          csu = csu + pow(-1.0, tmp_exponent) * cf / k;
+            cbs = cbs + pow(RealType(-1.0), tmp_exponent) * RealType(2.0) * cf;
+          csu = csu + pow(RealType(-1.0), tmp_exponent) * cf /
+                          static_cast<RealType>(k);
         } else if (k > 1) {
-          csv = csv + pow(-1.0, tmp_exponent) * k / (k * k - 1.0) * cf;
+          csv = csv + pow(RealType(-1.0), tmp_exponent) *
+                          static_cast<RealType>(k) /
+                          static_cast<RealType>(k * k - 1) * cf;
         }
         cf2 = cf1;
         cf1 = cf;
@@ -703,14 +714,15 @@ KOKKOS_INLINE_FUNCTION CmplxType cyl_bessel_j1(const CmplxType& z,
       cbj1 = cbj1 / cs0;
     } else {  // Using asymptotic expansion (5.2.5) for |z|>joint_val
               // (default:25)
-      CmplxType ct2 = z1 - 0.75 * pi;
+      CmplxType ct2 = z1 - RealType(0.75) * pi;
       CmplxType cp1 = CmplxType(1.0, 0.0);
       for (int k = 1; k <= 12; k++) {  // Calculate (5.2.11)
-        cp1 = cp1 + a1[k - 1] * Kokkos::pow(z1, -2.0 * k);
+        cp1 = cp1 + a1[k - 1] * Kokkos::pow(z1, RealType(-2.0) * k);
       }
-      CmplxType cq1 = 0.375 / z1;
+      CmplxType cq1 = RealType(0.375) / z1;
       for (int k = 1; k <= 12; k++) {  // Calculate (5.2.12)
-        cq1 = cq1 + b1[k - 1] * Kokkos::pow(z1, -2.0 * k - 1);
+        cq1 = cq1 +
+              b1[k - 1] * Kokkos::pow(z1, RealType(-2.0) * k - RealType(1.0));
       }
       CmplxType cu = Kokkos::sqrt(r2p / z1);
       cbj1         = cu * (cp1 * Kokkos::cos(ct2) - cq1 * Kokkos::sin(ct2));
@@ -780,18 +792,21 @@ KOKKOS_INLINE_FUNCTION CmplxType cyl_bessel_y1(const CmplxType& z,
       CmplxType cf, cs0, ce;
       for (int k = bw_start; k >= 0; k--) {  // Backward recurrence (default:
                                              // 70)
-        cf               = 2.0 * (k + 1.0) / z * cf1 - cf2;
+        cf               = RealType(2.0) * (k + RealType(1.0)) / z * cf1 - cf2;
         int tmp_exponent = k / 2;
         if (k == 1) cbj1 = cf;
         if (k == 0) cbj0 = cf;
         if ((k == 2 * (k / 2)) && (k != 0)) {
           if (y0 <= 1.0)
-            cbs = cbs + 2.0 * cf;
+            cbs = cbs + RealType(2.0) * cf;
           else
-            cbs = cbs + pow(-1.0, tmp_exponent) * 2.0 * cf;
-          csu = csu + pow(-1.0, tmp_exponent) * cf / k;
+            cbs = cbs + pow(RealType(-1.0), tmp_exponent) * RealType(2.0) * cf;
+          csu = csu + pow(RealType(-1.0), tmp_exponent) * cf /
+                          static_cast<RealType>(k);
         } else if (k > 1) {
-          csv = csv + pow(-1.0, tmp_exponent) * k / (k * k - 1.0) * cf;
+          csv = csv + pow(RealType(-1.0), tmp_exponent) *
+                          static_cast<RealType>(k) /
+                          static_cast<RealType>(k * k - 1) * cf;
         }
         cf2 = cf1;
         cf1 = cf;
@@ -801,28 +816,29 @@ KOKKOS_INLINE_FUNCTION CmplxType cyl_bessel_y1(const CmplxType& z,
       else
         cs0 = (cbs + cf) / Kokkos::cos(z);
       cbj0 = cbj0 / cs0;
-      ce   = Kokkos::log(z / 2.0) + el;
-      cby0 = r2p * (ce * cbj0 - 4.0 * csu / cs0);
+      ce   = Kokkos::log(z / RealType(2.0)) + el;
+      cby0 = r2p * (ce * cbj0 - RealType(4.0) * csu / cs0);
       cbj1 = cbj1 / cs0;
-      cby1 = (cbj1 * cby0 - 2.0 / (pi * z)) / cbj0;
+      cby1 = (cbj1 * cby0 - RealType(2.0) / (pi * z)) / cbj0;
     } else {  // Using asymptotic expansion (5.2.5) for |z|>joint_val
               // (default:25)
-      CmplxType ct2 = z1 - 0.75 * pi;
+      CmplxType ct2 = z1 - RealType(0.75) * pi;
       CmplxType cp1 = CmplxType(1.0, 0.0);
       for (int k = 1; k <= 12; k++) {  // Calculate (5.2.11)
-        cp1 = cp1 + a1[k - 1] * Kokkos::pow(z1, -2.0 * k);
+        cp1 = cp1 + a1[k - 1] * Kokkos::pow(z1, RealType(-2.0) * k);
       }
-      CmplxType cq1 = 0.375 / z1;
+      CmplxType cq1 = RealType(0.375) / z1;
       for (int k = 1; k <= 12; k++) {  // Calculate (5.2.12)
-        cq1 = cq1 + b1[k - 1] * Kokkos::pow(z1, -2.0 * k - 1);
+        cq1 = cq1 +
+              b1[k - 1] * Kokkos::pow(z1, RealType(-2.0) * k - RealType(1.0));
       }
       CmplxType cu = Kokkos::sqrt(r2p / z1);
       cbj1         = cu * (cp1 * Kokkos::cos(ct2) - cq1 * Kokkos::sin(ct2));
       cby1         = cu * (cp1 * Kokkos::sin(ct2) + cq1 * Kokkos::cos(ct2));
 
       if (z.real() < 0.0) {  // Apply (5.4.2)
-        if (z.imag() < 0.0) cby1 = -(cby1 - 2.0 * ci * cbj1);
-        if (z.imag() >= 0.0) cby1 = -(cby1 + 2.0 * ci * cbj1);
+        if (z.imag() < 0.0) cby1 = -(cby1 - RealType(2.0) * ci * cbj1);
+        if (z.imag() >= 0.0) cby1 = -(cby1 + RealType(2.0) * ci * cbj1);
       }
     }
   }
@@ -875,10 +891,11 @@ KOKKOS_INLINE_FUNCTION CmplxType cyl_bessel_i0(const CmplxType& z,
                               3.0380905109224e3};
 
       for (int k = 1; k <= 12; k++) {
-        cbi0 += a[k - 1] * Kokkos::pow(z1, -k);
+        cbi0 += a[k - 1] * Kokkos::pow(z1, -static_cast<RealType>(k));
       }
-      cbi0 *= Kokkos::exp(z1) /
-              Kokkos::sqrt(2.0 * Kokkos::numbers::pi_v<RealType> * z1);
+      cbi0 *=
+          Kokkos::exp(z1) /
+          Kokkos::sqrt(RealType(2.0) * Kokkos::numbers::pi_v<RealType> * z1);
     }
   }
   return cbi0;
@@ -928,25 +945,29 @@ KOKKOS_INLINE_FUNCTION CmplxType cyl_bessel_k0(const CmplxType& z,
       CmplxType cf, cs0;
       for (int k = bw_start; k >= 0; k--) {  // Backward recurrence (default:
                                              // 30)
-        cf = 2.0 * (k + 1.0) * cf1 / z1 + cf0;
+        cf = RealType(2.0) * (k + RealType(1.0)) * cf1 / z1 + cf0;
         if (k == 0) cbi0 = cf;
         if ((k == 2 * (k / 2)) && (k != 0)) {
-          csk0 = csk0 + 4.0 * cf / static_cast<RealType>(k);
+          csk0 = csk0 + RealType(4.0) * cf / static_cast<RealType>(k);
         }
-        cbs = cbs + 2.0 * cf;
+        cbs = cbs + RealType(2.0) * cf;
         cf0 = cf1;
         cf1 = cf;
       }
       cs0  = Kokkos::exp(z1) / (cbs - cf);
       cbi0 = cbi0 * cs0;
-      cbk0 = -(Kokkos::log(0.5 * z1) + el) * cbi0 + cs0 * csk0;
+      cbk0 = -(Kokkos::log(RealType(0.5) * z1) + el) * cbi0 + cs0 * csk0;
     } else {  // Using asymptotic expansion (6.2.2) for |z|>joint_val
               // (default:9)
-      CmplxType ca0  = Kokkos::sqrt(pi / (2.0 * z1)) * Kokkos::exp(-z1);
+      CmplxType ca0 =
+          Kokkos::sqrt(pi / (RealType(2.0) * z1)) * Kokkos::exp(-z1);
       CmplxType cbkl = CmplxType(1.0, 0.0);
       CmplxType cr   = CmplxType(1.0, 0.0);
       for (int k = 1; k <= 30; k++) {
-        cr   = 0.125 * cr * (0.0 - pow(2.0 * k - 1.0, 2.0)) / (k * z1);
+        cr = RealType(0.125) * cr *
+             (RealType(0.0) -
+              pow(RealType(2.0) * k - RealType(1.0), RealType(2.0))) /
+             (static_cast<RealType>(k) * z1);
         cbkl = cbkl + cr;
       }
       cbk0 = ca0 * cbkl;
@@ -1008,12 +1029,12 @@ KOKKOS_INLINE_FUNCTION CmplxType cyl_bessel_i1(const CmplxType& z,
       CmplxType cf, cs0;
       for (int k = bw_start; k >= 0; k--) {  // Backward recurrence (default:
                                              // 70)
-        cf = 2.0 * (k + 1.0) * cf1 / z1 + cf0;
+        cf = RealType(2.0) * (k + RealType(1.0)) * cf1 / z1 + cf0;
         if (k == 1) cbi1 = cf;
         // if ((k == 2*(k/2)) && (k != 0)) {
         //  csk0 = csk0+4.0*cf/static_cast<RealType>(k);
         //}
-        cbs = cbs + 2.0 * cf;
+        cbs = cbs + RealType(2.0) * cf;
         cf0 = cf1;
         cf1 = cf;
       }
@@ -1021,11 +1042,11 @@ KOKKOS_INLINE_FUNCTION CmplxType cyl_bessel_i1(const CmplxType& z,
       cbi1 = cbi1 * cs0;
     } else {  // Using asymptotic expansion (6.2.1) for |z|>joint_val
               // (default:25)
-      CmplxType ca = Kokkos::exp(z1) / Kokkos::sqrt(2.0 * pi * z1);
+      CmplxType ca = Kokkos::exp(z1) / Kokkos::sqrt(RealType(2.0) * pi * z1);
       cbi1         = CmplxType(1.0, 0.0);
-      CmplxType zr = 1.0 / z1;
+      CmplxType zr = RealType(1.0) / z1;
       for (int k = 1; k <= 12; k++) {
-        cbi1 = cbi1 + b[k - 1] * Kokkos::pow(zr, 1.0 * k);
+        cbi1 = cbi1 + b[k - 1] * Kokkos::pow(zr, static_cast<RealType>(k));
       }
       cbi1 = ca * cbi1;
     }
@@ -1078,28 +1099,32 @@ KOKKOS_INLINE_FUNCTION CmplxType cyl_bessel_k1(const CmplxType& z,
       CmplxType cf, cs0;
       for (int k = bw_start; k >= 0; k--) {  // Backward recurrence (default:
                                              // 30)
-        cf = 2.0 * (k + 1.0) * cf1 / z1 + cf0;
+        cf = RealType(2.0) * (k + RealType(1.0)) * cf1 / z1 + cf0;
         if (k == 1) cbi1 = cf;
         if (k == 0) cbi0 = cf;
         if ((k == 2 * (k / 2)) && (k != 0)) {
-          csk0 = csk0 + 4.0 * cf / static_cast<RealType>(k);
+          csk0 = csk0 + RealType(4.0) * cf / static_cast<RealType>(k);
         }
-        cbs = cbs + 2.0 * cf;
+        cbs = cbs + RealType(2.0) * cf;
         cf0 = cf1;
         cf1 = cf;
       }
       cs0  = Kokkos::exp(z1) / (cbs - cf);
       cbi0 = cbi0 * cs0;
       cbi1 = cbi1 * cs0;
-      cbk0 = -(Kokkos::log(0.5 * z1) + el) * cbi0 + cs0 * csk0;
-      cbk1 = (1.0 / z1 - cbi1 * cbk0) / cbi0;
+      cbk0 = -(Kokkos::log(RealType(0.5) * z1) + el) * cbi0 + cs0 * csk0;
+      cbk1 = (RealType(1.0) / z1 - cbi1 * cbk0) / cbi0;
     } else {  // Using asymptotic expansion (6.2.2) for |z|>joint_val
               // (default:9)
-      CmplxType ca0  = Kokkos::sqrt(pi / (2.0 * z1)) * Kokkos::exp(-z1);
+      CmplxType ca0 =
+          Kokkos::sqrt(pi / (RealType(2.0) * z1)) * Kokkos::exp(-z1);
       CmplxType cbkl = CmplxType(1.0, 0.0);
       CmplxType cr   = CmplxType(1.0, 0.0);
       for (int k = 1; k <= 30; k++) {
-        cr   = 0.125 * cr * (4.0 - pow(2.0 * k - 1.0, 2.0)) / (k * z1);
+        cr = RealType(0.125) * cr *
+             (RealType(4.0) -
+              pow(RealType(2.0) * k - RealType(1.0), RealType(2.0))) /
+             (static_cast<RealType>(k) * z1);
         cbkl = cbkl + cr;
       }
       cbk1 = ca0 * cbkl;
@@ -1138,8 +1163,8 @@ KOKKOS_INLINE_FUNCTION CmplxType cyl_bessel_h10(const CmplxType& z) {
     cby0 = cyl_bessel_y0<CmplxType, RealType, int>(z);
     ch10 = cbj0 + ci * cby0;
   } else {  //(z.imag() > 0.0)
-    cbk0 = cyl_bessel_k0<CmplxType, RealType, int>(-ci * z, 18.0, 70);
-    ch10 = 2.0 / (pi * ci) * cbk0;
+    cbk0 = cyl_bessel_k0<CmplxType, RealType, int>(-ci * z, RealType(18.0), 70);
+    ch10 = RealType(2.0) / (pi * ci) * cbk0;
   }
 
   return ch10;
@@ -1169,8 +1194,8 @@ KOKKOS_INLINE_FUNCTION CmplxType cyl_bessel_h11(const CmplxType& z) {
     cby1 = cyl_bessel_y1<CmplxType, RealType, int>(z);
     ch11 = cbj1 + ci * cby1;
   } else {  //(z.imag() > 0.0)
-    cbk1 = cyl_bessel_k1<CmplxType, RealType, int>(-ci * z, 18.0, 70);
-    ch11 = -2.0 / pi * cbk1;
+    cbk1 = cyl_bessel_k1<CmplxType, RealType, int>(-ci * z, RealType(18.0), 70);
+    ch11 = RealType(-2.0) / pi * cbk1;
   }
 
   return ch11;
@@ -1200,8 +1225,8 @@ KOKKOS_INLINE_FUNCTION CmplxType cyl_bessel_h20(const CmplxType& z) {
     cby0 = cyl_bessel_y0<CmplxType, RealType, int>(z);
     ch20 = cbj0 - ci * cby0;
   } else {  //(z.imag() < 0.0)
-    cbk0 = cyl_bessel_k0<CmplxType, RealType, int>(ci * z, 18.0, 70);
-    ch20 = 2.0 / pi * ci * cbk0;
+    cbk0 = cyl_bessel_k0<CmplxType, RealType, int>(ci * z, RealType(18.0), 70);
+    ch20 = RealType(2.0) / pi * ci * cbk0;
   }
 
   return ch20;
@@ -1231,8 +1256,8 @@ KOKKOS_INLINE_FUNCTION CmplxType cyl_bessel_h21(const CmplxType& z) {
     cby1 = cyl_bessel_y1<CmplxType, RealType, int>(z);
     ch21 = cbj1 - ci * cby1;
   } else {  //(z.imag() < 0.0)
-    cbk1 = cyl_bessel_k1<CmplxType, RealType, int>(ci * z, 18.0, 70);
-    ch21 = -2.0 / pi * cbk1;
+    cbk1 = cyl_bessel_k1<CmplxType, RealType, int>(ci * z, RealType(18.0), 70);
+    ch21 = RealType(-2.0) / pi * cbk1;
   }
 
   return ch21;
