@@ -1,16 +1,11 @@
 module(name = "kokkos_rattle_opt")
 
+# Local checkouts of @rattle and @rattle_dsp_proofs are supplied at invocation time via:
+#   bazel build --override_module=rattle="$RATTLE_DSP/rattle" \
+#               --override_module=rattle_dsp_proofs="$RATTLE_DSP/proofs" ...
+# or via a gitignored rattle_opt/.bazelrc.local file.
 bazel_dep(name = "rattle")
-local_path_override(
-    module_name = "rattle",
-    path = "/home/offlineartisan/rattle/rattle",
-)
-
 bazel_dep(name = "rattle_dsp_proofs")
-local_path_override(
-    module_name = "rattle_dsp_proofs",
-    path = "/home/offlineartisan/rattle/proofs",
-)
 
 bazel_dep(name = "rules_cc", version = "0.2.18")
 bazel_dep(name = "rules_rust", version = "0.74.0")

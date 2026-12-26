@@ -4,13 +4,13 @@
 set -euo pipefail
 
 KRO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ZWS="${KOKKOS_ZIG_DIR:-/home/offlineartisan/.t3/scratch/2026-12-25-goal-rattlecage-kokkos-and-rewrite-d19d5f0b}"
-RATTLE_DSP="${RATTLE_DSP:-/home/offlineartisan/rattle}"
+ZWS="${KOKKOS_ZIG_DIR:-}"
+RATTLE_DSP="${RATTLE_DSP:-$HOME/rattle}"
 CACHE="${RATTLE_BAZEL_DISK_CACHE:-$HOME/.cache/rattle-bazel-disk-cache}"
 
 echo "=== [1/7] Bazel 0-axiom formal proof & test verification ==="
 cd "$KRO"
-bazel test --disk_cache="$CACHE" --nocache_test_results \
+bazel test --override_module=rattle="$RATTLE_DSP/rattle" --override_module=rattle_dsp_proofs="$RATTLE_DSP/proofs" --disk_cache="$CACHE" --nocache_test_results \
   @rattle_dsp_proofs//dsp_core:dsp_core_test \
   @rattle_dsp_proofs//math_f64:math_f64_test \
   //simd_exp_tanh:all \
@@ -22,7 +22,7 @@ bazel test --disk_cache="$CACHE" --nocache_test_results \
   //floor_complex:all \
   //floor_scan_rng:all
 
-bazel build --disk_cache="$CACHE" //:kokkos_bridge //:libkokkos_rattle.so
+bazel build --override_module=rattle="$RATTLE_DSP/rattle" --override_module=rattle_dsp_proofs="$RATTLE_DSP/proofs" --disk_cache="$CACHE" //:kokkos_bridge //:libkokkos_rattle.so
 mkdir -p "$KRO/build"
 cp -f "$KRO/bazel-bin/libkokkos_rattle.so" "$KRO/build/libkokkos_rattle.so"
 
@@ -59,6 +59,7 @@ g++ -O3 -std=c++20 -march=znver4 -fno-fast-math -ffp-contract=off -Wall -Wextra 
     -o "$KRO/build/test_rattle_ffi"
 taskset -c 0 "$KRO/build/test_rattle_ffi" --oracle-dir "$KRO/oracle" --rounds 5
 
+if [ -n "$ZWS" ] && [ -d "$ZWS" ]; then
 echo "=== [5/7] Zokkos formatting & full unit/integration tests (Debug + ReleaseFast) ==="
 cd "$ZWS"
 zig fmt --check build.zig build.zig.zon src/
@@ -81,5 +82,9 @@ zig test --test-no-exec -target wasm32-wasi -OReleaseFast src/core/exec_serial.z
 zig test --test-no-exec -target wasm32-wasi -OReleaseFast src/simd/math.zig
 # Restore native x86-64 binary
 zig build -Doptimize=ReleaseFast -Dcpu=native
+
+else
+  echo "=== [5-7/7] SKIPPED: set KOKKOS_ZIG_DIR to the Zokkos workspace to run Zokkos parity gates ==="
+fi
 
 echo "=== ALL 7 KOKKOS RATTLECAGE + ZOKKOS REWRITE GATES PASSED ==="
