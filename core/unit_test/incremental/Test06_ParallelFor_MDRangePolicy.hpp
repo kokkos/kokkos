@@ -19,7 +19,13 @@ import kokkos.core_impl;
 
 namespace Test06 {
 
+#ifdef KOKKOS_ARCH_APPLE_GPU
+using value_type =
+    std::conditional_t<std::is_same_v<TEST_EXECSPACE, Kokkos::SYCL>, float,
+                       double>;
+#else
 using value_type = double;
+#endif
 
 struct MDFunctor {
   value_type *_data;

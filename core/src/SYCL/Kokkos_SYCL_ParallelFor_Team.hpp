@@ -101,6 +101,10 @@ class Kokkos::Impl::ParallelFor<FunctorType, Kokkos::TeamPolicy<Properties...>,
           space.impl_internal_space_instance()->m_scratch_locks,
           space.impl_internal_space_instance()->m_num_scratch_locks);
 
+#if defined(__ACPP__)
+      const auto max_sg_size =
+          Impl::sycl_device_kernel_limits(q.get_device()).max_sub_group_size;
+#else
       // Ensure the same kernel bundle is used both for launching and for
       // querying TeamPolicy::team_size_max/recommended.
       const Impl::SYCLKernelBundleAndKernel bundle_and_kernel =
@@ -110,8 +114,9 @@ class Kokkos::Impl::ParallelFor<FunctorType, Kokkos::TeamPolicy<Properties...>,
           kernel
               .get_info<sycl::info::kernel_device_specific::max_sub_group_size>(
                   q.get_device());
-      auto final_vector_size = std::min<int>(m_vector_size, max_sg_size);
       cgh.use_kernel_bundle(bundle_and_kernel.bundle);
+#endif
+      auto final_vector_size = std::min<int>(m_vector_size, max_sg_size);
 
 #ifndef KOKKOS_IMPL_SYCL_USE_IN_ORDER_QUEUES
       cgh.depends_on(memcpy_event);
