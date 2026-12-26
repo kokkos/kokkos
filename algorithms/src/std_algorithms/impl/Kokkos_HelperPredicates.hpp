@@ -54,6 +54,23 @@ struct StdAlgoNegateUnaryPredicateWrapper {
       : m_pred(pred) {}
 };
 
+// Turns a binary predicate into a unary one by fixing its second argument.
+template <class ValueType, class BinaryPredicateType>
+struct StdAlgoBindSecondArgUnaryPredicate {
+  BinaryPredicateType m_pred;
+  ValueType m_value;
+
+  template <class T>
+  KOKKOS_FUNCTION constexpr bool operator()(const T& val) const {
+    return m_pred(val, m_value);
+  }
+
+  KOKKOS_FUNCTION
+  constexpr StdAlgoBindSecondArgUnaryPredicate(const BinaryPredicateType& pred,
+                                               const ValueType& value)
+      : m_pred(pred), m_value(value) {}
+};
+
 // ------------------
 // BINARY PREDICATES
 // ------------------
