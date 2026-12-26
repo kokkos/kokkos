@@ -1,0 +1,17 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "kokkos_simd_hypot_log",
+    proved = True,
+    visibility = ["//visibility:public"],
+    deps = [
+        "@rattle//library/std",
+        "@rattle_dsp_proofs//dsp_core",
+    ],
+)
+
+rattle_test(
+    name = "kokkos_simd_hypot_log_test",
+    size = "small",
+    crate = ":kokkos_simd_hypot_log",
+)

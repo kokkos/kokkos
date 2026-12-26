@@ -1,0 +1,8 @@
+-- Thin re-export of `@rattle_dsp_proofs//math_f64` binary64 specifications (zero duplication).
+
+pub from Rattle.math_f64.specs use
+    FloorExp64Fast, FloorHypot64Fast, FloorLog64Fast, U64_MOD, clane_f64, cw_reduce_fma64,
+    exp64_reduce_q, exp64_reduce_r, exp64_spec, expm1_estrin12_64, f64_one, f64_pos_inf, f64_two,
+    hypot64_spec, hypot_core_fma64, lane_f64, lane_z, log64_mantissa_hi, log64_mantissa_lo,
+    log64_reconstruct, log64_spec, pow2i64_spec, scale_pow2_split64_spec, tanh64_small_poly,
+    tanh64_spec, zero64

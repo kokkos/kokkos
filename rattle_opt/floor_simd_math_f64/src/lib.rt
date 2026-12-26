@@ -1,0 +1,29 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Thin re-export wrapper around `@rattle_dsp_proofs//math_f64` (promoted from Kokkos,
+//! `Apache-2.0 WITH LLVM-exception`) with 0 axioms, 0 raw pointers, and 0 duplicated proofs.
+
+pub use math_f64::{
+    exp_core_single_f64x4, exp_f64_batch_floor, exp_f64_batch_scalar, exp_f64_scalar,
+    hypot_core_fma_f64x4, hypot_f64_batch_floor, hypot_f64_batch_scalar, hypot_f64_scalar,
+    log_core_fast_f64x4, log_f64_batch_floor, log_f64_batch_scalar, log_f64_scalar,
+    tanh_core_branchless_f64x4, tanh_f64_batch_floor, tanh_f64_batch_scalar, tanh_f64_scalar,
+};
+
+#[test]
+fn test_math_f64_reexport_smoke()
+    panics_only_if { ⊤ }
+{
+    let xs: [f64; 4] = [0.0, 1.0, 2.0, 0.5];
+    let ys: [f64; 4] = [0.0, 0.0, 0.0, 0.0];
+    let mut out: [f64; 4] = [0.0; 4];
+    exp_f64_batch_floor(&xs, &mut out);
+    assert_eq!(out[0], 1.0);
+    tanh_f64_batch_floor(&xs, &mut out);
+    assert_eq!(out[0], 0.0);
+    hypot_f64_batch_floor(&xs, &ys, &mut out);
+    assert_eq!(out[1], 1.0);
+    log_f64_batch_floor(&xs, &mut out);
+    assert_eq!(out[1], 0.0);
+}

@@ -1,0 +1,556 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.dsp_core.specs use
+    clane_f32, clane_f64, cmac_fma32, cmac_fma64, cmul_fma32, cmul_fma64, conj_cmul_fma32,
+    lane_f32, lane_f64
+from Rattle.dsp_core.specs.Lemmas.Canon use canon
+from Rattle.dsp_core.specs.Lemmas.ComplexLanes use cmul_fma64_lane
+use Rattle.kokkos_floor_complex.crate.needs
+from RattleIeee.Float use Float, canonical_nan
+from native.List use
+    drop, elements, get_or, get_or-append, get_or-append_right, get_or-drop, get_or-take, length,
+    length-append, length-take_of_le, take
+from std.List use List, ◌++◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (with_elements, auto, canon, elements)
+
+-- ============================================================================
+-- Width-generic safe chunk load/store lemmas (shared across f32x16 & f64x8)
+-- ============================================================================
+
+floor_complex_load_lane :
+    (w : ℕ) (xs vec : List Float) (off l : ℕ)
+    → vec ≡ take w (drop off xs) → l < w
+    → lane_f32 vec l ≡ lane_f32 xs (off + l)
+floor_complex_load_lane w xs vec off l hvec hl =
+    ap (λ ys. get_or ys l canonical_nan) hvec
+    ∙ get_or-take w (drop off xs) l canonical_nan hl
+    ∙ get_or-drop off xs l canonical_nan
+
+floor_complex_store_written :
+    (w : ℕ) (s_old s_new v : List Float) (off l : ℕ)
+    → off + w ≤ length s_old → length v ≡ w
+    → s_new ≡ take off s_old ++ v ++ drop (off + w) s_old
+    → l < w
+    → lane_f32 s_new (off + l) ≡ lane_f32 v l
+floor_complex_store_written w s_old s_new v off l hbound hvlen hsnew hl =
+    let htk : length (take off s_old) ≡ off = length-take_of_le off s_old omega in
+    let hfront : length (take off s_old ++ v) ≡ off + w =
+        length-append (take off s_old) v ∙ omega only (htk, hvlen) in
+    let h0 = ap (λ ys. get_or ys (off + l) canonical_nan) hsnew in
+    let h1 = get_or-append (take off s_old ++ v) (drop (off + w) s_old) canonical_nan (off + l) (omega only (hfront, hl)) in
+    let h2 = get_or-append_right (take off s_old) v canonical_nan (off + l) (omega only htk) in
+    let hsub : (off + l) - length (take off s_old) ≡ l = omega only htk in
+    let h3 = ap (λ k. get_or v k canonical_nan) hsub in
+    h0 ∙ h1 ∙ h2 ∙ h3
+
+floor_complex_store_outside :
+    (w : ℕ) (s_old s_new v : List Float) (off k : ℕ)
+    → off + w ≤ length s_old → length v ≡ w
+    → s_new ≡ take off s_old ++ v ++ drop (off + w) s_old
+    → (k < off) ⊎ (off + w ≤ k)
+    → lane_f32 s_new k ≡ lane_f32 s_old k
+floor_complex_store_outside w s_old s_new v off k hbound hvlen hsnew hout =
+    let htk : length (take off s_old) ≡ off = length-take_of_le off s_old omega in
+    let hfront : length (take off s_old ++ v) ≡ off + w =
+        length-append (take off s_old) v ∙ omega only (htk, hvlen) in
+    let h0 = ap (λ ys. get_or ys k canonical_nan) hsnew in
+    elim hout [
+      | inl lt ↦
+          let h1 = get_or-append (take off s_old ++ v) (drop (off + w) s_old) canonical_nan k (omega only (hfront, lt)) in
+          let h2 = get_or-append (take off s_old) v canonical_nan k (omega only (htk, lt)) in
+          let h3 = get_or-take off s_old k canonical_nan lt in
+          h0 ∙ h1 ∙ h2 ∙ h3
+      | inr ge ↦
+          let h1 = get_or-append_right (take off s_old ++ v) (drop (off + w) s_old) canonical_nan k (omega only (hfront, ge)) in
+          let hsub : k - length (take off s_old ++ v) ≡ k - (off + w) = omega only hfront in
+          let h2 = ap (λ idx. get_or (drop (off + w) s_old) idx canonical_nan) hsub in
+          let h3 = get_or-drop (off + w) s_old (k - (off + w)) canonical_nan in
+          let h4 = ap (λ idx. get_or s_old idx canonical_nan) (omega only ge) in
+          h0 ∙ h1 ∙ h2 ∙ h3 ∙ h4
+    ]
+
+-- ============================================================================
+-- Safe load/store helper proofs (f32x16 and f64x8)
+-- ============================================================================
+
+pub load_f32x16-returns {𝓁} : needs.load_f32x16-returns-goal {𝓁}
+load_f32x16-returns known l lt =
+    floor_complex_load_lane 16 known.args.s.now known.from_array.result known.args.off l
+      (known.from_array.ensures.value ∙ known.copy_chunk_at.ensures.value) lt
+
+pub store_f32x16-returns-clause-written {𝓁} : needs.store_f32x16-returns-clause-written-goal {𝓁}
+store_f32x16-returns-clause-written known l lt =
+    let hchunk_len : length known.chunk_at_mut.result.new ≡ 16 =
+        ap length (known.end-value ∙ known.to_array-chunk_at_mut.ensures.value) ∙ known.ranges.v-length in
+    let hsnew : known.args.s.new ≡ take known.args.off known.args.s.old ++ known.args.v ++ drop (known.args.off + 16) known.args.s.old =
+        grind_qf (known.chunk_at_mut.ensures.after hchunk_len) in
+    floor_complex_store_written 16 known.args.s.old known.args.s.new known.args.v known.args.off l
+      known.requires known.ranges.v-length hsnew lt
+
+pub store_f32x16-returns-clause-outside {𝓁} : needs.store_f32x16-returns-clause-outside-goal {𝓁}
+store_f32x16-returns-clause-outside known k hout =
+    let hchunk_len : length known.chunk_at_mut.result.new ≡ 16 =
+        ap length (known.end-value ∙ known.to_array-chunk_at_mut.ensures.value) ∙ known.ranges.v-length in
+    let hsnew : known.args.s.new ≡ take known.args.off known.args.s.old ++ known.args.v ++ drop (known.args.off + 16) known.args.s.old =
+        grind_qf (known.chunk_at_mut.ensures.after hchunk_len) in
+    floor_complex_store_outside 16 known.args.s.old known.args.s.new known.args.v known.args.off k
+      known.requires known.ranges.v-length hsnew hout
+
+pub load_f64x8-returns {𝓁} : needs.load_f64x8-returns-goal {𝓁}
+load_f64x8-returns known l lt =
+    floor_complex_load_lane 8 known.args.s.now known.from_array.result known.args.off l
+      (known.from_array.ensures.value ∙ known.copy_chunk_at.ensures.value) lt
+
+pub store_f64x8-returns-clause-written {𝓁} : needs.store_f64x8-returns-clause-written-goal {𝓁}
+store_f64x8-returns-clause-written known l lt =
+    let hchunk_len : length known.chunk_at_mut.result.new ≡ 8 =
+        ap length (known.end-value ∙ known.to_array-chunk_at_mut.ensures.value) ∙ known.ranges.v-length in
+    let hsnew : known.args.s.new ≡ take known.args.off known.args.s.old ++ known.args.v ++ drop (known.args.off + 8) known.args.s.old =
+        grind_qf (known.chunk_at_mut.ensures.after hchunk_len) in
+    floor_complex_store_written 8 known.args.s.old known.args.s.new known.args.v known.args.off l
+      known.requires known.ranges.v-length hsnew lt
+
+pub store_f64x8-returns-clause-outside {𝓁} : needs.store_f64x8-returns-clause-outside-goal {𝓁}
+store_f64x8-returns-clause-outside known k hout =
+    let hchunk_len : length known.chunk_at_mut.result.new ≡ 8 =
+        ap length (known.end-value ∙ known.to_array-chunk_at_mut.ensures.value) ∙ known.ranges.v-length in
+    let hsnew : known.args.s.new ≡ take known.args.off known.args.s.old ++ known.args.v ++ drop (known.args.off + 8) known.args.s.old =
+        grind_qf (known.chunk_at_mut.ensures.after hchunk_len) in
+    floor_complex_store_outside 8 known.args.s.old known.args.s.new known.args.v known.args.off k
+      known.requires known.ranges.v-length hsnew hout
+
+-- ============================================================================
+-- `cmul_fma_f64x8` lane proof reusing `dsp_core.ComplexLanes.cmul_fma64_lane`
+-- ============================================================================
+
+pub cmul_fma_f64x8-returns {𝓁} : needs.cmul_fma_f64x8-returns-goal {𝓁}
+cmul_fma_f64x8-returns known l lt =
+    cmul_fma64_lane 8
+      known.args.ar known.args.ai known.args.br known.args.bi
+      known.mul.result known.neg-neg_aibi.result known.mul_add-re.result
+      known.mul-aibr.result known.mul_add-im.result
+      l lt
+      known.ranges.ar-length known.ranges.ai-length known.ranges.br-length known.ranges.bi-length
+      known.mul.range-length known.neg-neg_aibi.range-length known.mul-aibr.range-length
+      known.mul.ensures.value known.neg-neg_aibi.ensures.value known.mul_add-re.ensures.value
+      known.mul-aibr.ensures.value known.mul_add-im.ensures.value
+
+-- ============================================================================
+-- Width-generic single-chunk batch preservation lemmas (composed twice for 2x unroll)
+-- ============================================================================
+
+floor_complex_cmul_step :
+    (w : ℕ) (spec : Float → Float → Float → Float → Float × Float)
+    (ar ai br bi or_old oi_old or_new oi_new lar lai lbr lbi vr vi : List Float)
+    (i i_next n : ℕ)
+    → i ≤ n → i + w ≤ n → i_next ≡ i + w
+    → length or_old ≡ n → length oi_old ≡ n
+    → length or_new ≡ length or_old → length oi_new ≡ length oi_old
+    → ((k : ℕ) → k < i → (clane_f32 or_old k, clane_f32 oi_old k) ≡ spec (lane_f32 ar k) (lane_f32 ai k) (lane_f32 br k) (lane_f32 bi k))
+    → ((l : ℕ) → l < w → lane_f32 lar l ≡ lane_f32 ar (i + l))
+    → ((l : ℕ) → l < w → lane_f32 lai l ≡ lane_f32 ai (i + l))
+    → ((l : ℕ) → l < w → lane_f32 lbr l ≡ lane_f32 br (i + l))
+    → ((l : ℕ) → l < w → lane_f32 lbi l ≡ lane_f32 bi (i + l))
+    → ((l : ℕ) → l < w → (clane_f32 vr l, clane_f32 vi l) ≡ spec (lane_f32 lar l) (lane_f32 lai l) (lane_f32 lbr l) (lane_f32 lbi l))
+    → ((l : ℕ) → l < w → lane_f32 or_new (i + l) ≡ lane_f32 vr l)
+    → ((k : ℕ) → (k < i) ⊎ (i + w ≤ k) → lane_f32 or_new k ≡ lane_f32 or_old k)
+    → ((l : ℕ) → l < w → lane_f32 oi_new (i + l) ≡ lane_f32 vi l)
+    → ((k : ℕ) → (k < i) ⊎ (i + w ≤ k) → lane_f32 oi_new k ≡ lane_f32 oi_old k)
+    → (i_next ≤ n)
+      × (length or_new ≡ n)
+      × (length oi_new ≡ n)
+      × ((k : ℕ) → k < i_next → (clane_f32 or_new k, clane_f32 oi_new k) ≡ spec (lane_f32 ar k) (lane_f32 ai k) (lane_f32 br k) (lane_f32 bi k))
+floor_complex_cmul_step w spec ar ai br bi or_old oi_old or_new oi_new lar lai lbr lbi vr vi i i_next n
+    h_le h_rem h_next h_lor h_loi h_lor' h_loi' h_prev
+    h_ar h_ai h_br h_bi h_op h_wr_r h_out_r h_wr_i h_out_i =
+    ( omega
+    , omega
+    , omega
+    , λ k h_lt.
+        let split : (k < i) ⊎ (i ≤ k) = omega in
+        elim split [
+          | inl lt ↦
+              let hr = h_out_r k (inl lt) in
+              let hi = h_out_i k (inl lt) in
+              let hp = h_prev k lt in
+              grind_qf only (hr, hi, hp)
+          | inr ge ↦
+              let l : ℕ = k - i in
+              let l_lt : l < w = omega in
+              let eq_k : i + l ≡ k = omega in
+              let hwr = h_wr_r l l_lt in
+              let hwi = h_wr_i l l_lt in
+              let hop = h_op l l_lt in
+              let har = h_ar l l_lt in
+              let hai = h_ai l l_lt in
+              let hbr = h_br l l_lt in
+              let hbi = h_bi l l_lt in
+              grind_qf only (eq_k, hwr, hwi, hop, har, hai, hbr, hbi)
+        ]
+    )
+
+floor_complex_cmac_step :
+    (w : ℕ) (spec : Float → Float → Float → Float → Float → Float → Float × Float)
+    (ar ai br bi acc_r0 acc_i0 acc_r acc_i acc_r_new acc_i_new lacr laci lar lai lbr lbi vr vi : List Float)
+    (i i_next n : ℕ)
+    → i ≤ n → i + w ≤ n → i_next ≡ i + w
+    → length acc_r ≡ n → length acc_i ≡ n
+    → length acc_r_new ≡ length acc_r → length acc_i_new ≡ length acc_i
+    → ((k : ℕ) → k < i → (clane_f32 acc_r k, clane_f32 acc_i k) ≡ spec (lane_f32 acc_r0 k) (lane_f32 acc_i0 k) (lane_f32 ar k) (lane_f32 ai k) (lane_f32 br k) (lane_f32 bi k))
+    → ((k : ℕ) → i ≤ k → k < n → (lane_f32 acc_r k ≡ lane_f32 acc_r0 k) × (lane_f32 acc_i k ≡ lane_f32 acc_i0 k))
+    → ((l : ℕ) → l < w → lane_f32 lacr l ≡ lane_f32 acc_r (i + l))
+    → ((l : ℕ) → l < w → lane_f32 laci l ≡ lane_f32 acc_i (i + l))
+    → ((l : ℕ) → l < w → lane_f32 lar l ≡ lane_f32 ar (i + l))
+    → ((l : ℕ) → l < w → lane_f32 lai l ≡ lane_f32 ai (i + l))
+    → ((l : ℕ) → l < w → lane_f32 lbr l ≡ lane_f32 br (i + l))
+    → ((l : ℕ) → l < w → lane_f32 lbi l ≡ lane_f32 bi (i + l))
+    → ((l : ℕ) → l < w → (clane_f32 vr l, clane_f32 vi l) ≡ spec (lane_f32 lacr l) (lane_f32 laci l) (lane_f32 lar l) (lane_f32 lai l) (lane_f32 lbr l) (lane_f32 lbi l))
+    → ((l : ℕ) → l < w → lane_f32 acc_r_new (i + l) ≡ lane_f32 vr l)
+    → ((k : ℕ) → (k < i) ⊎ (i + w ≤ k) → lane_f32 acc_r_new k ≡ lane_f32 acc_r k)
+    → ((l : ℕ) → l < w → lane_f32 acc_i_new (i + l) ≡ lane_f32 vi l)
+    → ((k : ℕ) → (k < i) ⊎ (i + w ≤ k) → lane_f32 acc_i_new k ≡ lane_f32 acc_i k)
+    → (i_next ≤ n)
+      × (length acc_r_new ≡ n)
+      × (length acc_i_new ≡ n)
+      × ((k : ℕ) → k < i_next → (clane_f32 acc_r_new k, clane_f32 acc_i_new k) ≡ spec (lane_f32 acc_r0 k) (lane_f32 acc_i0 k) (lane_f32 ar k) (lane_f32 ai k) (lane_f32 br k) (lane_f32 bi k))
+      × ((k : ℕ) → i_next ≤ k → k < n → (lane_f32 acc_r_new k ≡ lane_f32 acc_r0 k) × (lane_f32 acc_i_new k ≡ lane_f32 acc_i0 k))
+floor_complex_cmac_step w spec ar ai br bi acc_r0 acc_i0 acc_r acc_i acc_r_new acc_i_new
+    lacr laci lar lai lbr lbi vr vi i i_next n
+    h_le h_rem h_next h_lr h_li h_lr' h_li' h_prev h_suf
+    h_acr h_aci h_ar h_ai h_br h_bi h_op h_wr_r h_out_r h_wr_i h_out_i =
+    ( omega
+    , omega
+    , omega
+    , λ k h_lt.
+        let split : (k < i) ⊎ (i ≤ k) = omega in
+        elim split [
+          | inl lt ↦
+              let hr = h_out_r k (inl lt) in
+              let hi = h_out_i k (inl lt) in
+              let hp = h_prev k lt in
+              grind_qf only (hr, hi, hp)
+          | inr ge ↦
+              let l : ℕ = k - i in
+              let l_lt : l < w = omega in
+              let eq_k : i + l ≡ k = omega in
+              let hsuf = h_suf k ge omega in
+              let hwr = h_wr_r l l_lt in
+              let hwi = h_wr_i l l_lt in
+              let hop = h_op l l_lt in
+              let hacr = h_acr l l_lt in
+              let haci = h_aci l l_lt in
+              let har = h_ar l l_lt in
+              let hai = h_ai l l_lt in
+              let hbr = h_br l l_lt in
+              let hbi = h_bi l l_lt in
+              grind_qf only (eq_k, hsuf, hwr, hwi, hop, hacr, haci, har, hai, hbr, hbi)
+        ]
+    , λ k h_ge h_kn.
+        let hr = h_out_r k (inr omega) in
+        let hi = h_out_i k (inr omega) in
+        let hs = h_suf k omega h_kn in
+        grind_qf only (hr, hi, hs)
+    )
+
+-- ============================================================================
+-- 2x-unrolled (`vec2`) and cleanup (`vec1`) loop preservation proofs
+-- ============================================================================
+
+pub cmul_f32_batch_floor-vec2-preserved {𝓁} : needs.cmul_f32_batch_floor-vec2-preserved-goal {𝓁}
+cmul_f32_batch_floor-vec2-preserved known =
+    let mid =
+      floor_complex_cmul_step 16 cmul_fma32
+        known.args.ar.now known.args.ai.now known.args.br.now known.args.bi.now
+        known.vec2.or known.vec2.oi
+        known.borrow-store_f32x16.new known.borrow-store_f32x16-2.new
+        known.load_f32x16.result known.load_f32x16-2.result known.load_f32x16-3.result known.load_f32x16-4.result
+        known.cmul_fma_f32x16-vr0.result.0 known.cmul_fma_f32x16-vr0.result.1
+        known.vec2.i (known.vec2.i + 16) known.len-n.result
+        known.vec2.invariant.0 omega omega
+        known.vec2.invariant.1 known.vec2.invariant.2
+        known.store_f32x16.ensures.len known.store_f32x16-2.ensures.len
+        known.vec2.invariant.3
+        known.load_f32x16.ensures.value known.load_f32x16-2.ensures.value
+        known.load_f32x16-3.ensures.value known.load_f32x16-4.ensures.value
+        known.cmul_fma_f32x16-vr0.ensures.value
+        known.store_f32x16.ensures.written known.store_f32x16.ensures.outside
+        known.store_f32x16-2.ensures.written known.store_f32x16-2.ensures.outside in
+    floor_complex_cmul_step 16 cmul_fma32
+      known.args.ar.now known.args.ai.now known.args.br.now known.args.bi.now
+      known.borrow-store_f32x16.new known.borrow-store_f32x16-2.new
+      known.borrow-store_f32x16-3.new known.borrow-store_f32x16-4.new
+      known.load_f32x16-5.result known.load_f32x16-6.result known.load_f32x16-7.result known.load_f32x16-8.result
+      known.cmul_fma_f32x16-vr1.result.0 known.cmul_fma_f32x16-vr1.result.1
+      (known.vec2.i + 16) known.i.result known.len-n.result
+      mid.0 omega omega
+      mid.1 mid.2
+      known.store_f32x16-3.ensures.len known.store_f32x16-4.ensures.len
+      mid.3
+      known.load_f32x16-5.ensures.value known.load_f32x16-6.ensures.value
+      known.load_f32x16-7.ensures.value known.load_f32x16-8.ensures.value
+      known.cmul_fma_f32x16-vr1.ensures.value
+      known.store_f32x16-3.ensures.written known.store_f32x16-3.ensures.outside
+      known.store_f32x16-4.ensures.written known.store_f32x16-4.ensures.outside
+
+pub cmul_f32_batch_floor-vec1-preserved {𝓁} : needs.cmul_f32_batch_floor-vec1-preserved-goal {𝓁}
+cmul_f32_batch_floor-vec1-preserved known =
+    floor_complex_cmul_step 16 cmul_fma32
+      known.args.ar.now known.args.ai.now known.args.br.now known.args.bi.now
+      known.vec1.or known.vec1.oi
+      known.borrow-store_f32x16-5.new known.borrow-store_f32x16-6.new
+      known.load_f32x16-9.result known.load_f32x16-10.result known.load_f32x16-11.result known.load_f32x16-12.result
+      known.cmul_fma_f32x16-vr.result.0 known.cmul_fma_f32x16-vr.result.1
+      known.vec1.i known.i.result known.len-n.result
+      known.vec1.invariant.0 omega known.i.is
+      known.vec1.invariant.1 known.vec1.invariant.2
+      known.store_f32x16-5.ensures.len known.store_f32x16-6.ensures.len
+      known.vec1.invariant.3
+      known.load_f32x16-9.ensures.value known.load_f32x16-10.ensures.value
+      known.load_f32x16-11.ensures.value known.load_f32x16-12.ensures.value
+      known.cmul_fma_f32x16-vr.ensures.value
+      known.store_f32x16-5.ensures.written known.store_f32x16-5.ensures.outside
+      known.store_f32x16-6.ensures.written known.store_f32x16-6.ensures.outside
+
+pub conj_cmul_f32_batch_floor-vec2-preserved {𝓁} : needs.conj_cmul_f32_batch_floor-vec2-preserved-goal {𝓁}
+conj_cmul_f32_batch_floor-vec2-preserved known =
+    let mid =
+      floor_complex_cmul_step 16 conj_cmul_fma32
+        known.args.ar.now known.args.ai.now known.args.br.now known.args.bi.now
+        known.vec2.or known.vec2.oi
+        known.borrow-store_f32x16.new known.borrow-store_f32x16-2.new
+        known.load_f32x16.result known.load_f32x16-2.result known.load_f32x16-3.result known.load_f32x16-4.result
+        known.conj_cmul_fma_f32x16-vr0.result.0 known.conj_cmul_fma_f32x16-vr0.result.1
+        known.vec2.i (known.vec2.i + 16) known.len-n.result
+        known.vec2.invariant.0 omega omega
+        known.vec2.invariant.1 known.vec2.invariant.2
+        known.store_f32x16.ensures.len known.store_f32x16-2.ensures.len
+        known.vec2.invariant.3
+        known.load_f32x16.ensures.value known.load_f32x16-2.ensures.value
+        known.load_f32x16-3.ensures.value known.load_f32x16-4.ensures.value
+        known.conj_cmul_fma_f32x16-vr0.ensures.value
+        known.store_f32x16.ensures.written known.store_f32x16.ensures.outside
+        known.store_f32x16-2.ensures.written known.store_f32x16-2.ensures.outside in
+    floor_complex_cmul_step 16 conj_cmul_fma32
+      known.args.ar.now known.args.ai.now known.args.br.now known.args.bi.now
+      known.borrow-store_f32x16.new known.borrow-store_f32x16-2.new
+      known.borrow-store_f32x16-3.new known.borrow-store_f32x16-4.new
+      known.load_f32x16-5.result known.load_f32x16-6.result known.load_f32x16-7.result known.load_f32x16-8.result
+      known.conj_cmul_fma_f32x16-vr1.result.0 known.conj_cmul_fma_f32x16-vr1.result.1
+      (known.vec2.i + 16) known.i.result known.len-n.result
+      mid.0 omega omega
+      mid.1 mid.2
+      known.store_f32x16-3.ensures.len known.store_f32x16-4.ensures.len
+      mid.3
+      known.load_f32x16-5.ensures.value known.load_f32x16-6.ensures.value
+      known.load_f32x16-7.ensures.value known.load_f32x16-8.ensures.value
+      known.conj_cmul_fma_f32x16-vr1.ensures.value
+      known.store_f32x16-3.ensures.written known.store_f32x16-3.ensures.outside
+      known.store_f32x16-4.ensures.written known.store_f32x16-4.ensures.outside
+
+pub conj_cmul_f32_batch_floor-vec1-preserved {𝓁} : needs.conj_cmul_f32_batch_floor-vec1-preserved-goal {𝓁}
+conj_cmul_f32_batch_floor-vec1-preserved known =
+    floor_complex_cmul_step 16 conj_cmul_fma32
+      known.args.ar.now known.args.ai.now known.args.br.now known.args.bi.now
+      known.vec1.or known.vec1.oi
+      known.borrow-store_f32x16-5.new known.borrow-store_f32x16-6.new
+      known.load_f32x16-9.result known.load_f32x16-10.result known.load_f32x16-11.result known.load_f32x16-12.result
+      known.conj_cmul_fma_f32x16-vr.result.0 known.conj_cmul_fma_f32x16-vr.result.1
+      known.vec1.i known.i.result known.len-n.result
+      known.vec1.invariant.0 omega known.i.is
+      known.vec1.invariant.1 known.vec1.invariant.2
+      known.store_f32x16-5.ensures.len known.store_f32x16-6.ensures.len
+      known.vec1.invariant.3
+      known.load_f32x16-9.ensures.value known.load_f32x16-10.ensures.value
+      known.load_f32x16-11.ensures.value known.load_f32x16-12.ensures.value
+      known.conj_cmul_fma_f32x16-vr.ensures.value
+      known.store_f32x16-5.ensures.written known.store_f32x16-5.ensures.outside
+      known.store_f32x16-6.ensures.written known.store_f32x16-6.ensures.outside
+
+pub cmac_f32_batch_floor-vec2-preserved {𝓁} : needs.cmac_f32_batch_floor-vec2-preserved-goal {𝓁}
+cmac_f32_batch_floor-vec2-preserved known =
+    let mid =
+      floor_complex_cmac_step 16 cmac_fma32
+        known.args.ar.now known.args.ai.now known.args.br.now known.args.bi.now
+        known.args.acc_r.old known.args.acc_i.old
+        known.vec2.acc_r known.vec2.acc_i
+        known.borrow-store_f32x16.new known.borrow-store_f32x16-2.new
+        known.load_f32x16.result known.load_f32x16-2.result
+        known.load_f32x16-3.result known.load_f32x16-4.result known.load_f32x16-5.result known.load_f32x16-6.result
+        known.cmac_fma_f32x16-vr0.result.0 known.cmac_fma_f32x16-vr0.result.1
+        known.vec2.i (known.vec2.i + 16) known.len-n.result
+        known.vec2.invariant.0 omega omega
+        known.vec2.invariant.1 known.vec2.invariant.2
+        known.store_f32x16.ensures.len known.store_f32x16-2.ensures.len
+        known.vec2.invariant.3 known.vec2.invariant.4
+        known.load_f32x16.ensures.value known.load_f32x16-2.ensures.value
+        known.load_f32x16-3.ensures.value known.load_f32x16-4.ensures.value
+        known.load_f32x16-5.ensures.value known.load_f32x16-6.ensures.value
+        known.cmac_fma_f32x16-vr0.ensures.value
+        known.store_f32x16.ensures.written known.store_f32x16.ensures.outside
+        known.store_f32x16-2.ensures.written known.store_f32x16-2.ensures.outside in
+    floor_complex_cmac_step 16 cmac_fma32
+      known.args.ar.now known.args.ai.now known.args.br.now known.args.bi.now
+      known.args.acc_r.old known.args.acc_i.old
+      known.borrow-store_f32x16.new known.borrow-store_f32x16-2.new
+      known.borrow-store_f32x16-3.new known.borrow-store_f32x16-4.new
+      known.load_f32x16-7.result known.load_f32x16-8.result
+      known.load_f32x16-9.result known.load_f32x16-10.result known.load_f32x16-11.result known.load_f32x16-12.result
+      known.cmac_fma_f32x16-vr1.result.0 known.cmac_fma_f32x16-vr1.result.1
+      (known.vec2.i + 16) known.i.result known.len-n.result
+      mid.0 omega omega
+      mid.1 mid.2
+      known.store_f32x16-3.ensures.len known.store_f32x16-4.ensures.len
+      mid.3 mid.4
+      known.load_f32x16-7.ensures.value known.load_f32x16-8.ensures.value
+      known.load_f32x16-9.ensures.value known.load_f32x16-10.ensures.value
+      known.load_f32x16-11.ensures.value known.load_f32x16-12.ensures.value
+      known.cmac_fma_f32x16-vr1.ensures.value
+      known.store_f32x16-3.ensures.written known.store_f32x16-3.ensures.outside
+      known.store_f32x16-4.ensures.written known.store_f32x16-4.ensures.outside
+
+pub cmac_f32_batch_floor-vec1-preserved {𝓁} : needs.cmac_f32_batch_floor-vec1-preserved-goal {𝓁}
+cmac_f32_batch_floor-vec1-preserved known =
+    floor_complex_cmac_step 16 cmac_fma32
+      known.args.ar.now known.args.ai.now known.args.br.now known.args.bi.now
+      known.args.acc_r.old known.args.acc_i.old
+      known.vec1.acc_r known.vec1.acc_i
+      known.borrow-store_f32x16-5.new known.borrow-store_f32x16-6.new
+      known.load_f32x16-13.result known.load_f32x16-14.result
+      known.load_f32x16-15.result known.load_f32x16-16.result known.load_f32x16-17.result known.load_f32x16-18.result
+      known.cmac_fma_f32x16-vr.result.0 known.cmac_fma_f32x16-vr.result.1
+      known.vec1.i known.i.result known.len-n.result
+      known.vec1.invariant.0 omega known.i.is
+      known.vec1.invariant.1 known.vec1.invariant.2
+      known.store_f32x16-5.ensures.len known.store_f32x16-6.ensures.len
+      known.vec1.invariant.3 known.vec1.invariant.4
+      known.load_f32x16-13.ensures.value known.load_f32x16-14.ensures.value
+      known.load_f32x16-15.ensures.value known.load_f32x16-16.ensures.value
+      known.load_f32x16-17.ensures.value known.load_f32x16-18.ensures.value
+      known.cmac_fma_f32x16-vr.ensures.value
+      known.store_f32x16-5.ensures.written known.store_f32x16-5.ensures.outside
+      known.store_f32x16-6.ensures.written known.store_f32x16-6.ensures.outside
+
+pub cmul_f64_batch_floor-vec2-preserved {𝓁} : needs.cmul_f64_batch_floor-vec2-preserved-goal {𝓁}
+cmul_f64_batch_floor-vec2-preserved known =
+    let mid =
+      floor_complex_cmul_step 8 cmul_fma64
+        known.args.ar.now known.args.ai.now known.args.br.now known.args.bi.now
+        known.vec2.or known.vec2.oi
+        known.borrow-store_f64x8.new known.borrow-store_f64x8-2.new
+        known.load_f64x8.result known.load_f64x8-2.result known.load_f64x8-3.result known.load_f64x8-4.result
+        known.cmul_fma_f64x8-vr0.result.0 known.cmul_fma_f64x8-vr0.result.1
+        known.vec2.i (known.vec2.i + 8) known.len-n.result
+        known.vec2.invariant.0 omega omega
+        known.vec2.invariant.1 known.vec2.invariant.2
+        known.store_f64x8.ensures.len known.store_f64x8-2.ensures.len
+        known.vec2.invariant.3
+        known.load_f64x8.ensures.value known.load_f64x8-2.ensures.value
+        known.load_f64x8-3.ensures.value known.load_f64x8-4.ensures.value
+        known.cmul_fma_f64x8-vr0.ensures.value
+        known.store_f64x8.ensures.written known.store_f64x8.ensures.outside
+        known.store_f64x8-2.ensures.written known.store_f64x8-2.ensures.outside in
+    floor_complex_cmul_step 8 cmul_fma64
+      known.args.ar.now known.args.ai.now known.args.br.now known.args.bi.now
+      known.borrow-store_f64x8.new known.borrow-store_f64x8-2.new
+      known.borrow-store_f64x8-3.new known.borrow-store_f64x8-4.new
+      known.load_f64x8-5.result known.load_f64x8-6.result known.load_f64x8-7.result known.load_f64x8-8.result
+      known.cmul_fma_f64x8-vr1.result.0 known.cmul_fma_f64x8-vr1.result.1
+      (known.vec2.i + 8) known.i.result known.len-n.result
+      mid.0 omega omega
+      mid.1 mid.2
+      known.store_f64x8-3.ensures.len known.store_f64x8-4.ensures.len
+      mid.3
+      known.load_f64x8-5.ensures.value known.load_f64x8-6.ensures.value
+      known.load_f64x8-7.ensures.value known.load_f64x8-8.ensures.value
+      known.cmul_fma_f64x8-vr1.ensures.value
+      known.store_f64x8-3.ensures.written known.store_f64x8-3.ensures.outside
+      known.store_f64x8-4.ensures.written known.store_f64x8-4.ensures.outside
+
+pub cmul_f64_batch_floor-vec1-preserved {𝓁} : needs.cmul_f64_batch_floor-vec1-preserved-goal {𝓁}
+cmul_f64_batch_floor-vec1-preserved known =
+    floor_complex_cmul_step 8 cmul_fma64
+      known.args.ar.now known.args.ai.now known.args.br.now known.args.bi.now
+      known.vec1.or known.vec1.oi
+      known.borrow-store_f64x8-5.new known.borrow-store_f64x8-6.new
+      known.load_f64x8-9.result known.load_f64x8-10.result known.load_f64x8-11.result known.load_f64x8-12.result
+      known.cmul_fma_f64x8-vr.result.0 known.cmul_fma_f64x8-vr.result.1
+      known.vec1.i known.i.result known.len-n.result
+      known.vec1.invariant.0 omega known.i.is
+      known.vec1.invariant.1 known.vec1.invariant.2
+      known.store_f64x8-5.ensures.len known.store_f64x8-6.ensures.len
+      known.vec1.invariant.3
+      known.load_f64x8-9.ensures.value known.load_f64x8-10.ensures.value
+      known.load_f64x8-11.ensures.value known.load_f64x8-12.ensures.value
+      known.cmul_fma_f64x8-vr.ensures.value
+      known.store_f64x8-5.ensures.written known.store_f64x8-5.ensures.outside
+      known.store_f64x8-6.ensures.written known.store_f64x8-6.ensures.outside
+
+pub cmac_f64_batch_floor-vec2-preserved {𝓁} : needs.cmac_f64_batch_floor-vec2-preserved-goal {𝓁}
+cmac_f64_batch_floor-vec2-preserved known =
+    let mid =
+      floor_complex_cmac_step 8 cmac_fma64
+        known.args.ar.now known.args.ai.now known.args.br.now known.args.bi.now
+        known.args.acc_r.old known.args.acc_i.old
+        known.vec2.acc_r known.vec2.acc_i
+        known.borrow-store_f64x8.new known.borrow-store_f64x8-2.new
+        known.load_f64x8.result known.load_f64x8-2.result
+        known.load_f64x8-3.result known.load_f64x8-4.result known.load_f64x8-5.result known.load_f64x8-6.result
+        known.cmac_fma_f64x8-vr0.result.0 known.cmac_fma_f64x8-vr0.result.1
+        known.vec2.i (known.vec2.i + 8) known.len-n.result
+        known.vec2.invariant.0 omega omega
+        known.vec2.invariant.1 known.vec2.invariant.2
+        known.store_f64x8.ensures.len known.store_f64x8-2.ensures.len
+        known.vec2.invariant.3 known.vec2.invariant.4
+        known.load_f64x8.ensures.value known.load_f64x8-2.ensures.value
+        known.load_f64x8-3.ensures.value known.load_f64x8-4.ensures.value
+        known.load_f64x8-5.ensures.value known.load_f64x8-6.ensures.value
+        known.cmac_fma_f64x8-vr0.ensures.value
+        known.store_f64x8.ensures.written known.store_f64x8.ensures.outside
+        known.store_f64x8-2.ensures.written known.store_f64x8-2.ensures.outside in
+    floor_complex_cmac_step 8 cmac_fma64
+      known.args.ar.now known.args.ai.now known.args.br.now known.args.bi.now
+      known.args.acc_r.old known.args.acc_i.old
+      known.borrow-store_f64x8.new known.borrow-store_f64x8-2.new
+      known.borrow-store_f64x8-3.new known.borrow-store_f64x8-4.new
+      known.load_f64x8-7.result known.load_f64x8-8.result
+      known.load_f64x8-9.result known.load_f64x8-10.result known.load_f64x8-11.result known.load_f64x8-12.result
+      known.cmac_fma_f64x8-vr1.result.0 known.cmac_fma_f64x8-vr1.result.1
+      (known.vec2.i + 8) known.i.result known.len-n.result
+      mid.0 omega omega
+      mid.1 mid.2
+      known.store_f64x8-3.ensures.len known.store_f64x8-4.ensures.len
+      mid.3 mid.4
+      known.load_f64x8-7.ensures.value known.load_f64x8-8.ensures.value
+      known.load_f64x8-9.ensures.value known.load_f64x8-10.ensures.value
+      known.load_f64x8-11.ensures.value known.load_f64x8-12.ensures.value
+      known.cmac_fma_f64x8-vr1.ensures.value
+      known.store_f64x8-3.ensures.written known.store_f64x8-3.ensures.outside
+      known.store_f64x8-4.ensures.written known.store_f64x8-4.ensures.outside
+
+pub cmac_f64_batch_floor-vec1-preserved {𝓁} : needs.cmac_f64_batch_floor-vec1-preserved-goal {𝓁}
+cmac_f64_batch_floor-vec1-preserved known =
+    floor_complex_cmac_step 8 cmac_fma64
+      known.args.ar.now known.args.ai.now known.args.br.now known.args.bi.now
+      known.args.acc_r.old known.args.acc_i.old
+      known.vec1.acc_r known.vec1.acc_i
+      known.borrow-store_f64x8-5.new known.borrow-store_f64x8-6.new
+      known.load_f64x8-13.result known.load_f64x8-14.result
+      known.load_f64x8-15.result known.load_f64x8-16.result known.load_f64x8-17.result known.load_f64x8-18.result
+      known.cmac_fma_f64x8-vr.result.0 known.cmac_fma_f64x8-vr.result.1
+      known.vec1.i known.i.result known.len-n.result
+      known.vec1.invariant.0 omega known.i.is
+      known.vec1.invariant.1 known.vec1.invariant.2
+      known.store_f64x8-5.ensures.len known.store_f64x8-6.ensures.len
+      known.vec1.invariant.3 known.vec1.invariant.4
+      known.load_f64x8-13.ensures.value known.load_f64x8-14.ensures.value
+      known.load_f64x8-15.ensures.value known.load_f64x8-16.ensures.value
+      known.load_f64x8-17.ensures.value known.load_f64x8-18.ensures.value
+      known.cmac_fma_f64x8-vr.ensures.value
+      known.store_f64x8-5.ensures.written known.store_f64x8-5.ensures.outside
+      known.store_f64x8-6.ensures.written known.store_f64x8-6.ensures.outside

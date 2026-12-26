@@ -1,0 +1,94 @@
+-- Specifications for `kokkos_floor_simd_math`.
+-- Reuses `dsp_core`, `kokkos_simd_exp_tanh`, and `kokkos_simd_hypot_log` specs with zero duplication.
+
+from Prim.Native.Nat use bit_and, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.core.specs.Numbers.F64.Plain use least
+from Rattle.core.specs.Numbers.Int use signed
+pub from Rattle.dsp_core.specs.Exp use cw_reduce_fma32, exp_estrin5_fma32, tanh_rational32
+pub from Rattle.dsp_core.specs.Hypot use hypot_core_fma32
+pub from Rattle.dsp_core.specs.Lanes use clane_f32, lane_f32, lane_z
+pub from Rattle.kokkos_simd_exp_tanh.specs use
+    exp_c0_32, exp_c1_32, exp_c2_32, exp_c3_32, exp_c4_32, exp_c5_32, exp_hi32, exp_lo32,
+    exp_reduce_q, exp_reduce_r, exp_spec, expm1_estrin5_fma32, f32_to_i32_bits, inf32, inv_ln2_32,
+    magic_f32, magic_i32, neg_ln2_hi32, neg_ln2_lo32, one32, pow2i_spec, scale_pow2_split_spec,
+    tanh_sat32, tanh_spec, zero32
+pub from Rattle.kokkos_simd_hypot_log.specs use
+    f32_min_normal, f32_neg_half, f32_neg_inf, f32_one, f32_pos_inf, f32_pow24, f32_qnan,
+    hypot_spec, log_c0, log_c1, log_c2, log_c3, log_c4, log_c5, log_c6, log_c7, log_estrin_poly32,
+    log_ln2_hi, log_ln2_lo, log_spec
+from RattleIeee.Arithmetic use add, div, mul, mul_add, sub
+from RattleIeee.Bits use of_bits, to_bits
+from RattleIeee.Compare use lt
+from RattleIeee.Float use
+    Float, binary32, canonical_nan, canonicalize, is_nan, is_sign_negative, neg, with_sign
+from RattleIntegers.Integer use ℤ
+from std.Bool use Bool, cond, false
+from std.List use List
+from std.Path use ◌≡◌
+
+-- Exact IEEE-754 binary32 constants for monotonic `tanh_floor_spec`:
+-- Split at |x| = 0.5625 (0x3f10_0000): odd degree-11 minimax polynomial below,
+-- monotonic `1 - 2 / (exp(2|x|) + 1)` above. Verified <= 1 ULP and 0 monotonicity /
+-- 0 range / 0 odd-symmetry violations across all 2^32 binary32 floats.
+abbrev pub two32 : Float
+two32 = of_bits binary32 0x40000000
+
+abbrev pub tanh_thresh32 : Float
+tanh_thresh32 = of_bits binary32 0x3f100000
+
+abbrev pub tanh_p0_32 : Float
+tanh_p0_32 = of_bits binary32 0xbeaaaaa4
+
+abbrev pub tanh_p1_32 : Float
+tanh_p1_32 = of_bits binary32 0x3e088633
+
+abbrev pub tanh_p2_32 : Float
+tanh_p2_32 = of_bits binary32 0xbd5c83bd
+
+abbrev pub tanh_p3_32 : Float
+tanh_p3_32 = of_bits binary32 0x3cac1163
+
+abbrev pub tanh_p4_32 : Float
+tanh_p4_32 = of_bits binary32 0xbbca5fbb
+
+-- Odd degree-11 minimax polynomial `ax + ax^3 * P_4(ax^2)` on `[0, 0.5625]`.
+abbrev pub tanh_small_poly32 : Float → Float
+tanh_small_poly32 ax =
+    let a2 = mul binary32 ax ax in
+    let p0 = mul_add binary32 a2 tanh_p4_32 tanh_p3_32 in
+    let p1 = mul_add binary32 a2 p0 tanh_p2_32 in
+    let p2 = mul_add binary32 a2 p1 tanh_p1_32 in
+    let p3 = mul_add binary32 a2 p2 tanh_p0_32 in
+    mul_add binary32 (mul binary32 ax a2) p3 ax
+
+-- Monotonic binary32 `tanh` specification shared by `tanh_f32_floor_scalar`,
+-- `tanh_core_branchless_f32x8`, and `tanh_f32_batch_floor`.
+abbrev pub tanh_floor_spec : Float → Float
+tanh_floor_spec x =
+    let ax = with_sign false x in
+    let small = tanh_small_poly32 ax in
+    let ac = least ax tanh_sat32 in
+    let x2 = add binary32 ac ac in
+    let r = exp_reduce_r x2 in
+    let q = exp_reduce_q x2 in
+    let y = expm1_estrin5_fma32 r exp_c0_32 exp_c1_32 exp_c2_32 exp_c3_32 exp_c4_32 exp_c5_32 in
+    let scale = pow2i_spec q in
+    let denom = mul_add binary32 y scale (add binary32 scale one32) in
+    let big = sub binary32 one32 (div binary32 two32 denom) in
+    let mag = cond (lt ax tanh_thresh32) small big in
+    let z1 = cond (is_sign_negative x) (canonicalize (neg mag)) mag in
+    cond (is_nan x) canonical_nan z1
+
+-- Fast-path predicate for single-scale `exp(x)`: `|x| <= 84.0` (bit magnitude <= `0x42a8_0000`).
+-- Excludes NaN, +-Inf, and all |x| > 84.0 so neither `exp` nor its intermediate products overflow or underflow.
+abbrev pub FloorExpFast : Float → Type 0
+FloorExpFast x = bit_and (to_bits binary32 x) 0x7fffffff ≤ 0x42a80000
+
+-- Fast-path predicate for `hypot(x, y)`: `mx = max(|x|, |y|)` has bit pattern in `(0, 0x7f80_0000)`.
+-- Guarantees `is_zero == false` and `is_inf == false` for all IEEE-754 inputs including `(+-Inf, NaN)`.
+abbrev pub FloorHypotFast : Float → Type 0
+FloorHypotFast mx = (0 < to_bits binary32 mx) × (to_bits binary32 mx < 0x7f800000)
+
+-- Fast-path predicate for `log(x)`: normal positive finite binary32 (`0x0080_0000 <= to_bits(x) < 0x7f80_0000`).
+abbrev pub FloorLogFast : Float → Type 0
+FloorLogFast x = (0x00800000 ≤ to_bits binary32 x) × (to_bits binary32 x < 0x7f800000)

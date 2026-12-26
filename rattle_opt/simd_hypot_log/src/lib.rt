@@ -1,0 +1,491 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Formally verified scalar (`base`) and 8-lane AVX2/FMA `f32x8` (`opt`) batch kernels
+//! for Kokkos SIMD `hypot(f32, f32)` and `log(f32)`.
+//!
+//! Reuses `dsp_core::{hypot_core_fma32, hypot_core_fma_f32x8, cw_reduce_fma32,
+//! cw_reduce_fma_f32x8, mul32, sub32}` with 0 axioms and Regime B lane-for-lane
+//! bit-exact equivalence (`base` ≡ `opt` ≡ `specs`).
+
+use core::simd::StdFloat;
+use core::simd::prelude::*;
+use core::slice::{chunk_at_mut, copy_chunk_at};
+use dsp_core::{
+    cw_reduce_fma32, cw_reduce_fma_f32x8, hypot_core_fma32, hypot_core_fma_f32x8, mul32, sub32,
+};
+
+ghost { from RattleIeee.Bits use of_bits, to_bits };
+ghost { from RattleIeee.Convert use of_int };
+ghost { from RattleIeee.Float use binary32, canonicalize };
+ghost { from native.List use get_or };
+
+// ============================================================================
+// Bit-cast and conversion helpers (zero-cost under LLVM -O3 AVX2)
+// ============================================================================
+
+#[inline(always)]
+fn f32x8_to_u32x8(v: f32x8) -> u32x8
+    ensures {
+        (l : ℕ) → l < 8 → get_or result l 0 ≡ to_bits binary32 (specs.lane_f32 v l)
+    }
+{
+    let a = v.to_array();
+    u32x8::from_array([
+        a[0].to_bits(), a[1].to_bits(), a[2].to_bits(), a[3].to_bits(),
+        a[4].to_bits(), a[5].to_bits(), a[6].to_bits(), a[7].to_bits(),
+    ])
+}
+
+#[inline(always)]
+fn u32x8_to_f32x8(v: u32x8) -> f32x8
+    ensures {
+        (l : ℕ) → l < 8 → specs.lane_f32 result l ≡ of_bits binary32 (get_or v l 0)
+    }
+{
+    let a = v.to_array();
+    f32x8::from_array([
+        f32::from_bits(a[0]), f32::from_bits(a[1]), f32::from_bits(a[2]), f32::from_bits(a[3]),
+        f32::from_bits(a[4]), f32::from_bits(a[5]), f32::from_bits(a[6]), f32::from_bits(a[7]),
+    ])
+}
+
+#[inline(always)]
+fn i32_to_f32(x: i32) -> f32
+    ensures { result ≡ of_int binary32 x }
+{
+    i32x1::from_array([x]).cast::<f32>().to_array()[0]
+}
+
+// ============================================================================
+// hypot(f32, f32): scalar, 8-lane SIMD, base batch, opt batch
+// ============================================================================
+
+/// Overflow/underflow-safe IEEE-754 `hypot(x, y)` in binary32.
+#[inline(always)]
+pub fn hypot_f32_scalar(x: f32, y: f32) -> f32
+    ensures { canonicalize result ≡ specs.hypot_spec x y }
+{
+    let zero = f32::from_bits(0x0000_0000);
+    let pos_inf = f32::from_bits(0x7f80_0000);
+    let ax = x.abs();
+    let ay = y.abs();
+    let swap = ax < ay;
+    let mx = if swap { ay } else { ax };
+    let mn = if swap { ax } else { ay };
+    let core = hypot_core_fma32(mn, mx);
+    let is_zero = (ax == zero) & (ay == zero);
+    let is_inf = (ax == pos_inf) | (ay == pos_inf);
+    let res0 = if is_zero { zero } else { core };
+    if is_inf { pos_inf } else { res0 }
+}
+
+/// Overflow/underflow-safe IEEE-754 `hypot(x, y)`, 8 binary32 lanes (AVX2/FMA).
+#[inline(always)]
+pub fn hypot_f32x8(x: f32x8, y: f32x8) -> f32x8
+    ensures {
+        (l : ℕ) → l < 8 →
+            specs.clane_f32 result l
+            ≡ specs.hypot_spec (specs.lane_f32 x l) (specs.lane_f32 y l)
+    }
+{
+    let v_zero = f32x8::splat(f32::from_bits(0x0000_0000));
+    let v_inf = f32x8::splat(f32::from_bits(0x7f80_0000));
+    let ax = x.abs();
+    let ay = y.abs();
+    let swap = ax.simd_lt(ay);
+    let mx = swap.select(ay, ax);
+    let mn = swap.select(ax, ay);
+    let core = hypot_core_fma_f32x8(mn, mx);
+    let is_zero = ax.simd_eq(v_zero) & ay.simd_eq(v_zero);
+    let is_inf = ax.simd_eq(v_inf) | ay.simd_eq(v_inf);
+    let res0 = is_zero.select(v_zero, core);
+    is_inf.select(v_inf, res0)
+}
+
+/// Scalar baseline batch `hypot(f32, f32)`.
+pub fn hypot_f32_batch_base(x: &[f32], y: &[f32], out: &mut [f32])
+    requires { (length x.now ≡ length y.now) × (length x.now ≡ length out.old) }
+    ensures len { length out.new ≡ length out.old }
+    ensures vals {
+        (i : ℕ) → i < length out.new →
+            specs.clane_f32 out.new i
+            ≡ specs.hypot_spec (specs.lane_f32 x.now i) (specs.lane_f32 y.now i)
+    }
+{
+    let n = out.len();
+    let mut i: usize = 0;
+    while i < n {
+        out[i] = hypot_f32_scalar(x[i], y[i]);
+        i = i + 1;
+    }
+}
+
+/// 8-lane AVX2/FMA optimized batch `hypot(f32, f32)` with scalar tail.
+pub fn hypot_f32_batch_opt(x: &[f32], y: &[f32], out: &mut [f32])
+    requires { (length x.now ≡ length y.now) × (length x.now ≡ length out.old) }
+    ensures len { length out.new ≡ length out.old }
+    ensures vals {
+        (i : ℕ) → i < length out.new →
+            specs.clane_f32 out.new i
+            ≡ specs.hypot_spec (specs.lane_f32 x.now i) (specs.lane_f32 y.now i)
+    }
+{
+    let n = out.len();
+    let mut i: usize = 0;
+    'vec: while n - i >= 8 {
+        let vx = f32x8::from_array(copy_chunk_at::<f32, 8>(x, i));
+        let vy = f32x8::from_array(copy_chunk_at::<f32, 8>(y, i));
+        let vr = hypot_f32x8(vx, vy);
+        *chunk_at_mut::<f32, 8>(out, i) = vr.to_array();
+        i = i + 8;
+    }
+    'tail: while i < n {
+        out[i] = hypot_f32_scalar(x[i], y[i]);
+        i = i + 1;
+    }
+}
+
+// ============================================================================
+// log(f32): scalar, 8-lane SIMD, base batch, opt batch
+// ============================================================================
+
+/// Natural logarithm `log(x)` in binary32 (<= 1 ULP across all 2^32 f32 inputs).
+#[inline(always)]
+pub fn log_f32_scalar(x: f32) -> f32
+    ensures { canonicalize result ≡ specs.log_spec x }
+{
+    let zero = f32::from_bits(0x0000_0000);
+    let one = f32::from_bits(0x3f80_0000);
+    let neg_half = f32::from_bits(0xbf00_0000);
+    let pos_inf = f32::from_bits(0x7f80_0000);
+    let neg_inf = f32::from_bits(0xff80_0000);
+    let qnan = f32::from_bits(0x7fc0_0000);
+    let min_normal = f32::from_bits(0x0080_0000);
+    let pow24 = f32::from_bits(0x4b80_0000);
+
+    let is_sub = x < min_normal;
+    let x_scaled = mul32(x, pow24);
+    let xs = if is_sub { x_scaled } else { x };
+
+    let u = xs.to_bits();
+    let v = u.wrapping_sub(0x3f35_04f3u32);
+    let vi = v.cast_signed();
+    let e_raw = vi.wrapping_shr(23);
+    let e_adj: i32 = if is_sub { 24 } else { 0 };
+    let e_i = e_raw.wrapping_sub(e_adj);
+    let e = i32_to_f32(e_i);
+
+    let m_bits = (v & 0x007f_ffffu32).wrapping_add(0x3f35_04f3u32);
+    let m = f32::from_bits(m_bits);
+    let f = sub32(m, one);
+    let f2 = mul32(f, f);
+    let f4 = mul32(f2, f2);
+
+    let c0 = f32::from_bits(0x3eaa_aaaa);
+    let c1 = f32::from_bits(0xbe80_0113);
+    let c2 = f32::from_bits(0x3e4c_d002);
+    let c3 = f32::from_bits(0xbe2a_392c);
+    let c4 = f32::from_bits(0x3e11_6d4d);
+    let c5 = f32::from_bits(0xbe06_c27f);
+    let c6 = f32::from_bits(0x3e02_abe5);
+    let c7 = f32::from_bits(0xbd9c_56dc);
+
+    let q0 = c1.mul_add(f, c0);
+    let q1 = c3.mul_add(f, c2);
+    let q2 = c5.mul_add(f, c4);
+    let q3 = c7.mul_add(f, c6);
+    let r0 = q1.mul_add(f2, q0);
+    let r1 = q3.mul_add(f2, q2);
+    let p7 = r1.mul_add(f4, r0);
+    let p = p7.mul_add(f, neg_half);
+    let poly = f2.mul_add(p, f);
+
+    let ln2_lo = f32::from_bits(0x35bf_be8e);
+    let ln2_hi = f32::from_bits(0x3f31_7200);
+    let res = cw_reduce_fma32(poly, e, ln2_lo, ln2_hi);
+
+    let is_zero = x == zero;
+    let is_inf = x == pos_inf;
+    let is_nonneg = zero <= x;
+    let r_z = if is_zero { neg_inf } else { res };
+    let r_i = if is_inf { pos_inf } else { r_z };
+    if is_nonneg { r_i } else { qnan }
+}
+
+/// Natural logarithm `log(x)`, 8 binary32 lanes (AVX2/FMA).
+#[inline(always)]
+pub fn log_f32x8(x: f32x8) -> f32x8
+    ensures {
+        (l : ℕ) → l < 8 →
+            specs.clane_f32 result l ≡ specs.log_spec (specs.lane_f32 x l)
+    }
+{
+    let v_zero = f32x8::splat(f32::from_bits(0x0000_0000));
+    let v_one = f32x8::splat(f32::from_bits(0x3f80_0000));
+    let v_neg_half = f32x8::splat(f32::from_bits(0xbf00_0000));
+    let v_pos_inf = f32x8::splat(f32::from_bits(0x7f80_0000));
+    let v_neg_inf = f32x8::splat(f32::from_bits(0xff80_0000));
+    let v_qnan = f32x8::splat(f32::from_bits(0x7fc0_0000));
+    let v_min_normal = f32x8::splat(f32::from_bits(0x0080_0000));
+    let v_pow24 = f32x8::splat(f32::from_bits(0x4b80_0000));
+
+    let is_sub = x.simd_lt(v_min_normal);
+    let x_scaled = x * v_pow24;
+    let xs = is_sub.select(x_scaled, x);
+
+    let u = f32x8_to_u32x8(xs);
+    let v_magic = u32x8::splat(0x3f35_04f3u32);
+    let v_mant_mask = u32x8::splat(0x007f_ffffu32);
+    let v = u - v_magic;
+    let vi = v.cast_signed();
+    let v_shift = i32x8::splat(23);
+    let e_raw = vi >> v_shift;
+    let e_adj = is_sub.select(i32x8::splat(24), i32x8::splat(0));
+    let e_i = e_raw - e_adj;
+    let e = e_i.cast::<f32>();
+
+    let m_bits = (v & v_mant_mask) + v_magic;
+    let m = u32x8_to_f32x8(m_bits);
+    let f = m - v_one;
+    let f2 = f * f;
+    let f4 = f2 * f2;
+
+    let c0 = f32x8::splat(f32::from_bits(0x3eaa_aaaa));
+    let c1 = f32x8::splat(f32::from_bits(0xbe80_0113));
+    let c2 = f32x8::splat(f32::from_bits(0x3e4c_d002));
+    let c3 = f32x8::splat(f32::from_bits(0xbe2a_392c));
+    let c4 = f32x8::splat(f32::from_bits(0x3e11_6d4d));
+    let c5 = f32x8::splat(f32::from_bits(0xbe06_c27f));
+    let c6 = f32x8::splat(f32::from_bits(0x3e02_abe5));
+    let c7 = f32x8::splat(f32::from_bits(0xbd9c_56dc));
+
+    let q0 = c1.mul_add(f, c0);
+    let q1 = c3.mul_add(f, c2);
+    let q2 = c5.mul_add(f, c4);
+    let q3 = c7.mul_add(f, c6);
+    let r0 = q1.mul_add(f2, q0);
+    let r1 = q3.mul_add(f2, q2);
+    let p7 = r1.mul_add(f4, r0);
+    let p = p7.mul_add(f, v_neg_half);
+    let poly = f2.mul_add(p, f);
+
+    let v_ln2_lo = f32x8::splat(f32::from_bits(0x35bf_be8e));
+    let v_ln2_hi = f32x8::splat(f32::from_bits(0x3f31_7200));
+    let res = cw_reduce_fma_f32x8(poly, e, v_ln2_lo, v_ln2_hi);
+
+    let is_zero = x.simd_eq(v_zero);
+    let is_inf = x.simd_eq(v_pos_inf);
+    let is_nonneg = x.simd_ge(v_zero);
+    let r_z = is_zero.select(v_neg_inf, res);
+    let r_i = is_inf.select(v_pos_inf, r_z);
+    is_nonneg.select(r_i, v_qnan)
+}
+
+/// Scalar baseline batch `log(f32)`.
+pub fn log_f32_batch_base(inp: &[f32], out: &mut [f32])
+    requires { length inp.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures vals {
+        (i : ℕ) → i < length out.new →
+            specs.clane_f32 out.new i ≡ specs.log_spec (specs.lane_f32 inp.now i)
+    }
+{
+    let n = out.len();
+    let mut i: usize = 0;
+    while i < n {
+        out[i] = log_f32_scalar(inp[i]);
+        i = i + 1;
+    }
+}
+
+/// 8-lane AVX2/FMA optimized batch `log(f32)` with scalar tail.
+pub fn log_f32_batch_opt(inp: &[f32], out: &mut [f32])
+    requires { length inp.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures vals {
+        (i : ℕ) → i < length out.new →
+            specs.clane_f32 out.new i ≡ specs.log_spec (specs.lane_f32 inp.now i)
+    }
+{
+    let n = out.len();
+    let mut i: usize = 0;
+    'vec: while n - i >= 8 {
+        let vx = f32x8::from_array(copy_chunk_at::<f32, 8>(inp, i));
+        let vr = log_f32x8(vx);
+        *chunk_at_mut::<f32, 8>(out, i) = vr.to_array();
+        i = i + 8;
+    }
+    'tail: while i < n {
+        out[i] = log_f32_scalar(inp[i]);
+        i = i + 1;
+    }
+}
+
+// ============================================================================
+// Tests: Regime B bit-exact parity + edge cases + accuracy checks
+// ============================================================================
+
+#[cfg(test)]
+fn assert_f32_same(a: f32, b: f32)
+    panics_only_if { ⊤ }
+{
+    if a.is_nan() {
+        assert!(b.is_nan());
+    } else {
+        assert_eq!(a.to_bits(), b.to_bits());
+    }
+}
+
+#[cfg(test)]
+fn check_parity_19(a: &[f32; 19], b: &[f32; 19])
+    panics_only_if { ⊤ }
+{
+    assert_f32_same(a[0], b[0]);
+    assert_f32_same(a[1], b[1]);
+    assert_f32_same(a[2], b[2]);
+    assert_f32_same(a[3], b[3]);
+    assert_f32_same(a[4], b[4]);
+    assert_f32_same(a[5], b[5]);
+    assert_f32_same(a[6], b[6]);
+    assert_f32_same(a[7], b[7]);
+    assert_f32_same(a[8], b[8]);
+    assert_f32_same(a[9], b[9]);
+    assert_f32_same(a[10], b[10]);
+    assert_f32_same(a[11], b[11]);
+    assert_f32_same(a[12], b[12]);
+    assert_f32_same(a[13], b[13]);
+    assert_f32_same(a[14], b[14]);
+    assert_f32_same(a[15], b[15]);
+    assert_f32_same(a[16], b[16]);
+    assert_f32_same(a[17], b[17]);
+    assert_f32_same(a[18], b[18]);
+}
+
+#[test]
+fn test_hypot_edge_cases_and_parity()
+    panics_only_if { ⊤ }
+{
+    let qnan = f32::from_bits(0x7fc0_0000);
+    let pinf = f32::from_bits(0x7f80_0000);
+    let ninf = f32::from_bits(0xff80_0000);
+    let xs: [f32; 19] = [
+        0.0, -0.0, 3.0, -3.0, 1.0e-38, -1.0e-38, 1.0e-42, -1.0e-42,
+        1.8e38, 3.0e38, 3.4028235e38, pinf, ninf, qnan, 0.0, qnan,
+        1.0, 1.0e-20, 1.0e20,
+    ];
+    let ys: [f32; 19] = [
+        0.0, -0.0, 4.0, 4.0, 1.0e-38, 1.0e-38, 1.0e-42, 1.0e-42,
+        2.4e38, 1.0e38, 3.4028235e38, qnan, qnan, pinf, qnan, 0.0,
+        0.0, 1.0e20, 1.0e-20,
+    ];
+    let mut out_base: [f32; 19] = [0.0; 19];
+    let mut out_opt: [f32; 19] = [0.0; 19];
+    hypot_f32_batch_base(&xs, &ys, &mut out_base);
+    hypot_f32_batch_opt(&xs, &ys, &mut out_opt);
+    check_parity_19(&out_base, &out_opt);
+
+    // Empty and exact-vector slice checks
+    let empty_x: [f32; 0] = [];
+    let empty_y: [f32; 0] = [];
+    let mut empty_out: [f32; 0] = [];
+    hypot_f32_batch_base(&empty_x, &empty_y, &mut empty_out);
+    hypot_f32_batch_opt(&empty_x, &empty_y, &mut empty_out);
+
+    let v8x: [f32; 8] = [-1000.0, -500.0, -1.5, 0.0, 3.0, 5.0, 100.0, 1000.0];
+    let v8y: [f32; 8] = [1000.0, 500.0, 2.0, 7.0, 4.0, 12.0, 240.0, -1000.0];
+    let mut v8b: [f32; 8] = [0.0; 8];
+    let mut v8o: [f32; 8] = [0.0; 8];
+    hypot_f32_batch_base(&v8x, &v8y, &mut v8b);
+    hypot_f32_batch_opt(&v8x, &v8y, &mut v8o);
+    assert_f32_same(v8b[0], v8o[0]);
+    assert_f32_same(v8b[1], v8o[1]);
+    assert_f32_same(v8b[2], v8o[2]);
+    assert_f32_same(v8b[3], v8o[3]);
+    assert_f32_same(v8b[4], v8o[4]);
+    assert_f32_same(v8b[5], v8o[5]);
+    assert_f32_same(v8b[6], v8o[6]);
+    assert_f32_same(v8b[7], v8o[7]);
+    assert_eq!(v8o[2], 2.5);
+    assert_eq!(v8o[3], 7.0);
+    assert_eq!(v8o[4], 5.0);
+    assert!(v8o[5].to_bits().abs_diff(0x4150_0000) <= 2); // hypot(5, 12) ~ 13.0 (1 ULP)
+    assert!(v8o[6].to_bits().abs_diff(0x4382_0000) <= 2); // hypot(100, 240) ~ 260.0 (1 ULP)
+    // hypot(-1000, 1000) = 1414.21356 (0x44b0c6d6), <= 2 ULP
+    assert!(v8o[0].to_bits().abs_diff(0x44b0_c6d6) <= 2);
+
+    // Specific IEEE-754 edge verdicts & <= 2 ULP accuracy vs double-precision glibc
+    assert_eq!(out_opt[0].to_bits(), 0x0000_0000); // hypot(+0, +0) = +0
+    assert_eq!(out_opt[1].to_bits(), 0x0000_0000); // hypot(-0, -0) = +0
+    assert_eq!(out_opt[2], 5.0);
+    assert_eq!(out_opt[3], 5.0);
+    assert!(out_opt[4].to_bits().abs_diff(0x0099_fe85) <= 2); // hypot(1e-38, 1e-38) no underflow
+    assert!(out_opt[6].to_bits().abs_diff(0x0000_03f2) <= 2); // subnormal hypot(1e-42, 1e-42)
+    assert!(out_opt[8].to_bits().abs_diff(0x7f61_b1e6) <= 2); // hypot(1.8e38, 2.4e38) = 3e38 no overflow
+    assert!(out_opt[9].to_bits().abs_diff(0x7f6d_e741) <= 2); // hypot(3e38, 1e38) no overflow
+    assert!(out_opt[10].is_infinite() && out_opt[10] > 0.0); // hypot(FLT_MAX, FLT_MAX) = +Inf
+    assert!(out_opt[11].is_infinite() && out_opt[11] > 0.0); // hypot(+Inf, NaN) = +Inf
+    assert!(out_opt[12].is_infinite() && out_opt[12] > 0.0); // hypot(-Inf, NaN) = +Inf
+    assert!(out_opt[13].is_infinite() && out_opt[13] > 0.0); // hypot(NaN, +Inf) = +Inf
+    assert!(out_opt[14].is_nan()); // hypot(0, NaN) = NaN
+    assert!(out_opt[15].is_nan()); // hypot(NaN, 0) = NaN
+    assert_eq!(out_opt[16], 1.0);
+    assert_eq!(out_opt[17], 1.0e20);
+    assert_eq!(out_opt[18], 1.0e20);
+}
+
+#[test]
+fn test_log_edge_cases_and_parity()
+    panics_only_if { ⊤ }
+{
+    let qnan = f32::from_bits(0x7fc0_0000);
+    let pinf = f32::from_bits(0x7f80_0000);
+    let ninf = f32::from_bits(0xff80_0000);
+    let min_sub = f32::from_bits(0x0000_0001);
+    let min_norm = f32::from_bits(0x0080_0000);
+    let flt_max = f32::from_bits(0x7f7f_ffff);
+    let inp: [f32; 19] = [
+        0.0, -0.0, -1.0, ninf, qnan, pinf, 1.0, 2.0,
+        0.5, 0.70710677, 1.4142135, 2.7182817, 1.0e-5, 1.0e5, min_sub, min_norm,
+        flt_max, 1.0e-42, 1.0e-38,
+    ];
+    let mut out_base: [f32; 19] = [0.0; 19];
+    let mut out_opt: [f32; 19] = [0.0; 19];
+    log_f32_batch_base(&inp, &mut out_base);
+    log_f32_batch_opt(&inp, &mut out_opt);
+    check_parity_19(&out_base, &out_opt);
+
+    // Empty slice check
+    let empty_in: [f32; 0] = [];
+    let mut empty_out: [f32; 0] = [];
+    log_f32_batch_base(&empty_in, &mut empty_out);
+    log_f32_batch_opt(&empty_in, &mut empty_out);
+
+    // Exact IEEE-754 special values
+    assert_eq!(out_opt[0].to_bits(), 0xff80_0000); // log(+0.0) = -Inf
+    assert_eq!(out_opt[1].to_bits(), 0xff80_0000); // log(-0.0) = -Inf
+    assert!(out_opt[2].is_nan()); // log(-1.0) = NaN
+    assert!(out_opt[3].is_nan()); // log(-Inf) = NaN
+    assert!(out_opt[4].is_nan()); // log(NaN) = NaN
+    assert_eq!(out_opt[5].to_bits(), 0x7f80_0000); // log(+Inf) = +Inf
+    assert_eq!(out_opt[6].to_bits(), 0x0000_0000); // log(1.0) = +0.0
+
+    // Reference accuracy checks (<= 1 ULP vs double-precision glibc)
+    // ln(2) = 0x3f317218, ln(0.5) = 0xbf317218, ln(0.70710677) = 0xbeb17219,
+    // ln(1.4142135) = 0x3eb17217, ln(2.7182817f) = 0x3f7fffff
+    assert!(out_opt[7].to_bits().abs_diff(0x3f31_7218) <= 1);
+    assert!(out_opt[8].to_bits().abs_diff(0xbf31_7218) <= 1);
+    assert!(out_opt[9].to_bits().abs_diff(0xbeb1_7219) <= 1);
+    assert!(out_opt[10].to_bits().abs_diff(0x3eb1_7217) <= 1);
+    assert!(out_opt[11].to_bits().abs_diff(0x3f7f_ffff) <= 1);
+    // ln(1e-5f32) = -11.512925 (0xc13834f1), ln(1e5f32) = 11.512925 (0x413834f1)
+    assert!(out_opt[12].to_bits().abs_diff(0xc138_34f1) <= 1);
+    assert!(out_opt[13].to_bits().abs_diff(0x4138_34f1) <= 1);
+    // ln(2^-149) = -103.27893 (0xc2ce8ed0), ln(2^-126) = -87.336545 (0xc2aeac50)
+    assert!(out_opt[14].to_bits().abs_diff(0xc2ce_8ed0) <= 1);
+    assert!(out_opt[15].to_bits().abs_diff(0xc2ae_ac50) <= 1);
+    // ln(FLT_MAX) = 88.72284 (0x42b17218), ln(1e-42) = 0xc2c16a85, ln(1e-38) = 0xc2aeff18
+    assert!(out_opt[16].to_bits().abs_diff(0x42b1_7218) <= 1);
+    assert!(out_opt[17].to_bits().abs_diff(0xc2c1_6a85) <= 1);
+    assert!(out_opt[18].to_bits().abs_diff(0xc2ae_ff18) <= 1);
+}

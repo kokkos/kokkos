@@ -1,0 +1,6 @@
+-- Specs for `kokkos_floor_complex`.
+-- Re-exports shared `@rattle_dsp_proofs//dsp_core` lane and complex FMA specs with zero duplication.
+
+pub from Rattle.dsp_core.specs use
+    clane_f32, clane_f64, cmac_fma32, cmac_fma64, cmul_fma32, cmul_fma64, conj_cmul_fma32,
+    lane_f32, lane_f64

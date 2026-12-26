@@ -1,0 +1,357 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Formally verified Regime A (exact 64-bit integer arithmetic, 0 LSB drift)
+//! scalar (`base`) and 4-way unrolled (`opt`) kernels for Kokkos:
+//! - `reduce_sum_u64_base` / `reduce_sum_u64_opt`
+//! - `exscan_u64_base` / `exscan_u64_opt`
+//! - `inscan_u64_base` / `inscan_u64_opt`
+//! - `xorshift64_step` / `xorshift64_batch_base` / `xorshift64_batch_opt`
+
+ghost { from native.List use get_elem? };
+
+// ============================================================================
+// 1. Modular u64 sum reduction
+// ============================================================================
+
+pub fn reduce_sum_u64_base(xs: &[u64]) -> u64
+    ensures { result ≡ specs.sum_u64 xs.now }
+{
+    let n = xs.len();
+    let mut acc: u64 = 0;
+    let mut i: usize = 0;
+    'sum_base: while i < n {
+        acc = acc.wrapping_add(xs[i]);
+        i += 1;
+    }
+    acc
+}
+
+pub fn reduce_sum_u64_opt(xs: &[u64]) -> u64
+    ensures { result ≡ specs.sum_u64 xs.now }
+{
+    let n = xs.len();
+    let limit = n - (n % 4);
+    let mut s0: u64 = 0;
+    let mut s1: u64 = 0;
+    let mut s2: u64 = 0;
+    let mut s3: u64 = 0;
+    let mut i: usize = 0;
+    'sum_opt_main: while i < limit {
+        s0 = s0.wrapping_add(xs[i]);
+        s1 = s1.wrapping_add(xs[i + 1]);
+        s2 = s2.wrapping_add(xs[i + 2]);
+        s3 = s3.wrapping_add(xs[i + 3]);
+        i += 4;
+    }
+    let mut acc = s0.wrapping_add(s1).wrapping_add(s2.wrapping_add(s3));
+    'sum_opt_tail: while i < n {
+        acc = acc.wrapping_add(xs[i]);
+        i += 1;
+    }
+    acc
+}
+
+// ============================================================================
+// 2. Exclusive prefix scan (u64 wrapping addition)
+// ============================================================================
+
+pub fn exscan_u64_base(inp: &[u64], out: &mut [u64]) -> u64
+    requires { length out.old ≡ length inp.now }
+    ensures len { length out.new ≡ length inp.now }
+    ensures total { result ≡ specs.sum_u64 inp.now }
+    ensures elems {
+        (i : ℕ) → i < length inp.now → get_elem? out.new i ≡ Some (specs.sum_u64 (take i inp.now))
+    }
+{
+    let n = inp.len();
+    let mut acc: u64 = 0;
+    let mut i: usize = 0;
+    'exscan_base: while i < n {
+        out[i] = acc;
+        acc = acc.wrapping_add(inp[i]);
+        i += 1;
+    }
+    acc
+}
+
+pub fn exscan_u64_opt(inp: &[u64], out: &mut [u64]) -> u64
+    requires { length out.old ≡ length inp.now }
+    ensures len { length out.new ≡ length inp.now }
+    ensures total { result ≡ specs.sum_u64 inp.now }
+    ensures elems {
+        (i : ℕ) → i < length inp.now → get_elem? out.new i ≡ Some (specs.sum_u64 (take i inp.now))
+    }
+{
+    let n = inp.len();
+    let limit = n - (n % 4);
+    let mut acc: u64 = 0;
+    let mut i: usize = 0;
+    'exscan_opt_main: while i < limit {
+        let x0 = inp[i];
+        let x1 = inp[i + 1];
+        let x2 = inp[i + 2];
+        let x3 = inp[i + 3];
+        let p01 = x0.wrapping_add(x1);
+        let p23 = x2.wrapping_add(x3);
+        let p012 = p01.wrapping_add(x2);
+        let block_sum = p01.wrapping_add(p23);
+        out[i] = acc;
+        out[i + 1] = acc.wrapping_add(x0);
+        out[i + 2] = acc.wrapping_add(p01);
+        out[i + 3] = acc.wrapping_add(p012);
+        acc = acc.wrapping_add(block_sum);
+        i += 4;
+    }
+    'exscan_opt_tail: while i < n {
+        out[i] = acc;
+        acc = acc.wrapping_add(inp[i]);
+        i += 1;
+    }
+    acc
+}
+
+// ============================================================================
+// 3. Inclusive prefix scan (u64 wrapping addition)
+// ============================================================================
+
+pub fn inscan_u64_base(inp: &[u64], out: &mut [u64]) -> u64
+    requires { length out.old ≡ length inp.now }
+    ensures len { length out.new ≡ length inp.now }
+    ensures total { result ≡ specs.sum_u64 inp.now }
+    ensures elems {
+        (i : ℕ) → i < length inp.now → get_elem? out.new i ≡ Some (specs.sum_u64 (take (i + 1) inp.now))
+    }
+{
+    let n = inp.len();
+    let mut acc: u64 = 0;
+    let mut i: usize = 0;
+    'inscan_base: while i < n {
+        acc = acc.wrapping_add(inp[i]);
+        out[i] = acc;
+        i += 1;
+    }
+    acc
+}
+
+pub fn inscan_u64_opt(inp: &[u64], out: &mut [u64]) -> u64
+    requires { length out.old ≡ length inp.now }
+    ensures len { length out.new ≡ length inp.now }
+    ensures total { result ≡ specs.sum_u64 inp.now }
+    ensures elems {
+        (i : ℕ) → i < length inp.now → get_elem? out.new i ≡ Some (specs.sum_u64 (take (i + 1) inp.now))
+    }
+{
+    let n = inp.len();
+    let limit = n - (n % 4);
+    let mut acc: u64 = 0;
+    let mut i: usize = 0;
+    'inscan_opt_main: while i < limit {
+        let x0 = inp[i];
+        let x1 = inp[i + 1];
+        let x2 = inp[i + 2];
+        let x3 = inp[i + 3];
+        let p01 = x0.wrapping_add(x1);
+        let p23 = x2.wrapping_add(x3);
+        let p012 = p01.wrapping_add(x2);
+        let block_sum = p01.wrapping_add(p23);
+        let next_acc = acc.wrapping_add(block_sum);
+        out[i] = acc.wrapping_add(x0);
+        out[i + 1] = acc.wrapping_add(p01);
+        out[i + 2] = acc.wrapping_add(p012);
+        out[i + 3] = next_acc;
+        acc = next_acc;
+        i += 4;
+    }
+    'inscan_opt_tail: while i < n {
+        acc = acc.wrapping_add(inp[i]);
+        out[i] = acc;
+        i += 1;
+    }
+    acc
+}
+
+// ============================================================================
+// 4. Kokkos Random_XorShift64::urand64()
+// ============================================================================
+
+#[inline(always)]
+pub fn xorshift64_step(state: u64) -> (u64, u64)
+    ensures next_state { result.0 ≡ specs.xorshift64_step_state state }
+    ensures value { result.1 ≡ specs.xorshift64_output (specs.xorshift64_step_state state) }
+{
+    dsp_core::xorshift64_step_scalar(state)
+}
+
+pub fn xorshift64_batch_base(seed: u64, out: &mut [u64]) -> u64
+    ensures state {
+        result ≡ specs.xorshift64_state_after (specs.xorshift64_init seed) (length out.old)
+    }
+    ensures len { length out.new ≡ length out.old }
+    ensures seq {
+        out.new ≡ specs.xorshift64_seq (specs.xorshift64_init seed) (length out.old)
+    }
+{
+    let n = out.len();
+    let mut s: u64 = if seed == 0 { 1318319u64 } else { seed };
+    let mut i: usize = 0;
+    'rng_base: while i < n {
+        let (ns, v) = xorshift64_step(s);
+        s = ns;
+        out[i] = v;
+        i += 1;
+    }
+    s
+}
+
+pub fn xorshift64_batch_opt(seed: u64, out: &mut [u64]) -> u64
+    ensures state {
+        result ≡ specs.xorshift64_state_after (specs.xorshift64_init seed) (length out.old)
+    }
+    ensures len { length out.new ≡ length out.old }
+    ensures seq {
+        out.new ≡ specs.xorshift64_seq (specs.xorshift64_init seed) (length out.old)
+    }
+{
+    let n = out.len();
+    let limit = n - (n % 4);
+    let mut s: u64 = if seed == 0 { 1318319u64 } else { seed };
+    let mut i: usize = 0;
+    'rng_opt_main: while i < limit {
+        let (s1, v0) = xorshift64_step(s);
+        let (s2, v1) = xorshift64_step(s1);
+        let (s3, v2) = xorshift64_step(s2);
+        let (s4, v3) = xorshift64_step(s3);
+        out[i] = v0;
+        out[i + 1] = v1;
+        out[i + 2] = v2;
+        out[i + 3] = v3;
+        s = s4;
+        i += 4;
+    }
+    'rng_opt_tail: while i < n {
+        let (ns, v) = xorshift64_step(s);
+        s = ns;
+        out[i] = v;
+        i += 1;
+    }
+    s
+}
+
+// ============================================================================
+// Unit & Oracle Tests
+// ============================================================================
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_xorshift64_oracle_and_equiv()
+        panics_only_if { ⊤ }
+    {
+        // Match frozen Kokkos C++ oracle ref_xorshift64.bin with seed = 123456789
+        let mut out_base = [0u64; 64];
+        let mut out_opt = [0u64; 64];
+        let st_base = xorshift64_batch_base(123456789u64, &mut out_base[..]);
+        let st_opt = xorshift64_batch_opt(123456789u64, &mut out_opt[..]);
+        assert_eq!(st_base, st_opt);
+        assert_eq!(out_base[0], 17131907776045769686u64);
+        assert_eq!(out_opt[0], 17131907776045769686u64);
+        assert_eq!(out_base[1], 9120621550721899594u64);
+        assert_eq!(out_base[2], 5237368999691878259u64);
+        assert_eq!(out_base[3], 2352804886863130740u64);
+        assert_eq!(out_base[4], 11490144281350267833u64);
+        for i in 0..64 {
+            assert_eq!(out_base[i], out_opt[i]);
+        }
+
+        // Check zero-seed fallback (1318319) and non-multiples of 4
+        let lens: [usize; 7] = [0, 1, 3, 4, 5, 17, 64];
+        for li in 0..7 {
+            let len = lens[li];
+            assert!(len <= 64);
+            let mut b = [0u64; 64];
+            let mut o = [0u64; 64];
+            let sb = xorshift64_batch_base(0u64, &mut b[..len]);
+            let so = xorshift64_batch_opt(0u64, &mut o[..len]);
+            assert_eq!(sb, so);
+            for j in 0..len {
+                assert_eq!(b[j], o[j]);
+            }
+        }
+    }
+
+    #[test]
+    fn test_reduce_and_scans_equiv_and_wrapping()
+        panics_only_if { ⊤ }
+    {
+        let mut inp = [0u64; 64];
+        for i in 0..64 {
+            let idx = i as u64;
+            inp[i] = idx.wrapping_mul(2654435761u64).wrapping_add(17u64) & 0xFFFFu64;
+        }
+
+        let lens: [usize; 7] = [0, 1, 3, 4, 5, 17, 64];
+        for li in 0..7 {
+            let len = lens[li];
+            assert!(len <= 64);
+            let s_base = reduce_sum_u64_base(&inp[..len]);
+            let s_opt = reduce_sum_u64_opt(&inp[..len]);
+            assert_eq!(s_base, s_opt);
+
+            let mut ex_base = [0u64; 64];
+            let mut ex_opt = [0u64; 64];
+            let ex_tb = exscan_u64_base(&inp[..len], &mut ex_base[..len]);
+            let ex_to = exscan_u64_opt(&inp[..len], &mut ex_opt[..len]);
+            assert_eq!(ex_tb, s_base);
+            assert_eq!(ex_to, s_base);
+
+            let mut in_base = [0u64; 64];
+            let mut in_opt = [0u64; 64];
+            let in_tb = inscan_u64_base(&inp[..len], &mut in_base[..len]);
+            let in_to = inscan_u64_opt(&inp[..len], &mut in_opt[..len]);
+            assert_eq!(in_tb, s_base);
+            assert_eq!(in_to, s_base);
+
+            for j in 0..len {
+                assert_eq!(ex_base[j], ex_opt[j]);
+                assert_eq!(in_base[j], in_opt[j]);
+            }
+        }
+
+        // Check first few values against frozen Kokkos oracle in_u64/ref_exscan/ref_inscan
+        let mut ex8 = [0u64; 8];
+        let mut in8 = [0u64; 8];
+        let _ = exscan_u64_opt(&inp[..8], &mut ex8[..]);
+        let _ = inscan_u64_opt(&inp[..8], &mut in8[..]);
+        assert_eq!(ex8[0], 0u64);
+        assert_eq!(ex8[1], 17u64);
+        assert_eq!(ex8[2], 31187u64);
+        assert_eq!(ex8[7], 261116u64);
+        assert_eq!(in8[0], 17u64);
+        assert_eq!(in8[7], 282596u64);
+
+        // Explicit 64-bit wrapping overflow stress test
+        let wrap_in: [u64; 5] = [
+            18446744073709551615u64,
+            18446744073709551614u64,
+            7u64,
+            18446744073709551610u64,
+            100u64,
+        ];
+        assert_eq!(reduce_sum_u64_base(&wrap_in[..]), reduce_sum_u64_opt(&wrap_in[..]));
+        let mut wex_b = [0u64; 5];
+        let mut wex_o = [0u64; 5];
+        let mut win_b = [0u64; 5];
+        let mut win_o = [0u64; 5];
+        let _ = exscan_u64_base(&wrap_in[..], &mut wex_b[..]);
+        let _ = exscan_u64_opt(&wrap_in[..], &mut wex_o[..]);
+        let _ = inscan_u64_base(&wrap_in[..], &mut win_b[..]);
+        let _ = inscan_u64_opt(&wrap_in[..], &mut win_o[..]);
+        for k in 0..5 {
+            assert_eq!(wex_b[k], wex_o[k]);
+            assert_eq!(win_b[k], win_o[k]);
+        }
+    }
+}

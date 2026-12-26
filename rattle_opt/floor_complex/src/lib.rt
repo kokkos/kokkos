@@ -1,0 +1,644 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Formally proved (`#![total]`, `proved = True`, 0 axioms, 0 `unsafe`) 2x-unrolled AVX-512
+//! (`f32x16` / `f64x8`) SoA complex floor batch kernels for Kokkos `Complex<f32>` and
+//! `Complex<f64>`: `cmul`, `conj_cmul`, and `cmac`.
+//!
+//! Every exported `*_floor` kernel satisfies the exact Regime B IEEE-754 FMA specification from
+//! `@rattle_dsp_proofs//dsp_core` at every index `k < len` (0 ULP match up to NaN payload),
+//! reusing `dsp_core` `f32x16`, `f64x8`, and scalar FMA primitives directly with zero duplication.
+
+use core::simd::StdFloat;
+use core::simd::prelude::*;
+use core::slice::{chunk_at_mut, copy_chunk_at};
+use dsp_core::{
+    cmac_fma32, cmac_fma64, cmac_fma_f32x16, cmac_fma_f64x8, cmul_fma32, cmul_fma64,
+    cmul_fma_f32x16, conj_cmul_fma32, conj_cmul_fma_f32x16,
+};
+
+// ============================================================================
+// Safe, bounds-check-free SIMD slice load/store helpers (0 `unsafe`)
+// ============================================================================
+
+#[inline(always)]
+fn load_f32x16(s: &[f32], off: usize) -> f32x16
+    requires { off + 16 ≤ length s.now }
+    ensures { (l : ℕ) → l < 16 → specs.lane_f32 result l ≡ specs.lane_f32 s.now (off + l) }
+{
+    f32x16::from_array(copy_chunk_at::<f32, 16>(s, off))
+}
+
+#[inline(always)]
+fn store_f32x16(s: &mut [f32], off: usize, v: f32x16)
+    requires { off + 16 ≤ length s.old }
+    ensures len { length s.new ≡ length s.old }
+    ensures written { (l : ℕ) → l < 16 → specs.lane_f32 s.new (off + l) ≡ specs.lane_f32 v l }
+    ensures outside {
+        (k : ℕ) → (k < off) ⊎ (off + 16 ≤ k) → specs.lane_f32 s.new k ≡ specs.lane_f32 s.old k
+    }
+{
+    *chunk_at_mut::<f32, 16>(s, off) = v.to_array();
+}
+
+#[inline(always)]
+fn load_f64x8(s: &[f64], off: usize) -> f64x8
+    requires { off + 8 ≤ length s.now }
+    ensures { (l : ℕ) → l < 8 → specs.lane_f64 result l ≡ specs.lane_f64 s.now (off + l) }
+{
+    f64x8::from_array(copy_chunk_at::<f64, 8>(s, off))
+}
+
+#[inline(always)]
+fn store_f64x8(s: &mut [f64], off: usize, v: f64x8)
+    requires { off + 8 ≤ length s.old }
+    ensures len { length s.new ≡ length s.old }
+    ensures written { (l : ℕ) → l < 8 → specs.lane_f64 s.new (off + l) ≡ specs.lane_f64 v l }
+    ensures outside {
+        (k : ℕ) → (k < off) ⊎ (off + 8 ≤ k) → specs.lane_f64 s.new k ≡ specs.lane_f64 s.old k
+    }
+{
+    *chunk_at_mut::<f64, 8>(s, off) = v.to_array();
+}
+
+/// a * b with FMA: re = fma(ar, br, -(ai*bi)), im = fma(ar, bi, ai*br), 8 binary64 lanes.
+/// Matches `dsp_core::specs::cmul_fma64` lane-for-lane (proved via `dsp_core::ComplexLanes::cmul_fma64_lane`).
+#[inline(always)]
+fn cmul_fma_f64x8(ar: f64x8, ai: f64x8, br: f64x8, bi: f64x8) -> (f64x8, f64x8)
+    ensures {
+        (l : ℕ) → l < 8 →
+            (specs.clane_f64 result.0 l, specs.clane_f64 result.1 l)
+            ≡ specs.cmul_fma64
+                (specs.lane_f64 ar l) (specs.lane_f64 ai l)
+                (specs.lane_f64 br l) (specs.lane_f64 bi l)
+    }
+{
+    let neg_aibi = -(ai * bi);
+    let re = ar.mul_add(br, neg_aibi);
+    let aibr = ai * br;
+    let im = ar.mul_add(bi, aibr);
+    (re, im)
+}
+
+// ============================================================================
+// Exported 2x-unrolled AVX-512 `f32x16` SoA Complex<f32> floor kernels
+// (32 floats/iter + 16-wide cleanup + scalar tail)
+// ============================================================================
+
+/// 2x-unrolled `f32x16` SoA `Complex<f32>` multiply: `out[k] = a[k] * b[k]`.
+/// Reuses `dsp_core::cmul_fma_f32x16` and `dsp_core::cmul_fma32`.
+#[inline(never)]
+pub fn cmul_f32_batch_floor(
+    ar: &[f32],
+    ai: &[f32],
+    br: &[f32],
+    bi: &[f32],
+    or: &mut [f32],
+    oi: &mut [f32],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length or.old ≡ length ar.now)
+        × (length oi.old ≡ length ar.now)
+    }
+    ensures len { (length or.new ≡ length ar.now) × (length oi.new ≡ length ar.now) }
+    ensures exact {
+        (k : ℕ) → k < length ar.now →
+            (specs.clane_f32 or.new k, specs.clane_f32 oi.new k)
+            ≡ specs.cmul_fma32
+                (specs.lane_f32 ar.now k) (specs.lane_f32 ai.now k)
+                (specs.lane_f32 br.now k) (specs.lane_f32 bi.now k)
+    }
+{
+    let n = ar.len();
+    let mut i: usize = 0;
+    'vec2: while n - i >= 32 {
+        let (vr0, vi0) = cmul_fma_f32x16(
+            load_f32x16(ar, i),
+            load_f32x16(ai, i),
+            load_f32x16(br, i),
+            load_f32x16(bi, i),
+        );
+        store_f32x16(or, i, vr0);
+        store_f32x16(oi, i, vi0);
+        let (vr1, vi1) = cmul_fma_f32x16(
+            load_f32x16(ar, i + 16),
+            load_f32x16(ai, i + 16),
+            load_f32x16(br, i + 16),
+            load_f32x16(bi, i + 16),
+        );
+        store_f32x16(or, i + 16, vr1);
+        store_f32x16(oi, i + 16, vi1);
+        i += 32;
+    }
+    'vec1: while n - i >= 16 {
+        let (vr, vi) = cmul_fma_f32x16(
+            load_f32x16(ar, i),
+            load_f32x16(ai, i),
+            load_f32x16(br, i),
+            load_f32x16(bi, i),
+        );
+        store_f32x16(or, i, vr);
+        store_f32x16(oi, i, vi);
+        i += 16;
+    }
+    'tail: while i < n {
+        let (re, im) = cmul_fma32(ar[i], ai[i], br[i], bi[i]);
+        or[i] = re;
+        oi[i] = im;
+        i += 1;
+    }
+}
+
+/// 2x-unrolled `f32x16` SoA `Complex<f32>` conjugate multiply: `out[k] = a[k] * conj(b[k])`.
+/// Reuses `dsp_core::conj_cmul_fma_f32x16` and `dsp_core::conj_cmul_fma32`.
+#[inline(never)]
+pub fn conj_cmul_f32_batch_floor(
+    ar: &[f32],
+    ai: &[f32],
+    br: &[f32],
+    bi: &[f32],
+    or: &mut [f32],
+    oi: &mut [f32],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length or.old ≡ length ar.now)
+        × (length oi.old ≡ length ar.now)
+    }
+    ensures len { (length or.new ≡ length ar.now) × (length oi.new ≡ length ar.now) }
+    ensures exact {
+        (k : ℕ) → k < length ar.now →
+            (specs.clane_f32 or.new k, specs.clane_f32 oi.new k)
+            ≡ specs.conj_cmul_fma32
+                (specs.lane_f32 ar.now k) (specs.lane_f32 ai.now k)
+                (specs.lane_f32 br.now k) (specs.lane_f32 bi.now k)
+    }
+{
+    let n = ar.len();
+    let mut i: usize = 0;
+    'vec2: while n - i >= 32 {
+        let (vr0, vi0) = conj_cmul_fma_f32x16(
+            load_f32x16(ar, i),
+            load_f32x16(ai, i),
+            load_f32x16(br, i),
+            load_f32x16(bi, i),
+        );
+        store_f32x16(or, i, vr0);
+        store_f32x16(oi, i, vi0);
+        let (vr1, vi1) = conj_cmul_fma_f32x16(
+            load_f32x16(ar, i + 16),
+            load_f32x16(ai, i + 16),
+            load_f32x16(br, i + 16),
+            load_f32x16(bi, i + 16),
+        );
+        store_f32x16(or, i + 16, vr1);
+        store_f32x16(oi, i + 16, vi1);
+        i += 32;
+    }
+    'vec1: while n - i >= 16 {
+        let (vr, vi) = conj_cmul_fma_f32x16(
+            load_f32x16(ar, i),
+            load_f32x16(ai, i),
+            load_f32x16(br, i),
+            load_f32x16(bi, i),
+        );
+        store_f32x16(or, i, vr);
+        store_f32x16(oi, i, vi);
+        i += 16;
+    }
+    'tail: while i < n {
+        let (re, im) = conj_cmul_fma32(ar[i], ai[i], br[i], bi[i]);
+        or[i] = re;
+        oi[i] = im;
+        i += 1;
+    }
+}
+
+/// 2x-unrolled `f32x16` SoA `Complex<f32>` multiply-accumulate: `acc[k] += a[k] * b[k]`.
+/// Reuses `dsp_core::cmac_fma_f32x16` and `dsp_core::cmac_fma32`.
+#[inline(never)]
+pub fn cmac_f32_batch_floor(
+    ar: &[f32],
+    ai: &[f32],
+    br: &[f32],
+    bi: &[f32],
+    acc_r: &mut [f32],
+    acc_i: &mut [f32],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length acc_r.old ≡ length ar.now)
+        × (length acc_i.old ≡ length ar.now)
+    }
+    ensures len { (length acc_r.new ≡ length ar.now) × (length acc_i.new ≡ length ar.now) }
+    ensures exact {
+        (k : ℕ) → k < length ar.now →
+            (specs.clane_f32 acc_r.new k, specs.clane_f32 acc_i.new k)
+            ≡ specs.cmac_fma32
+                (specs.lane_f32 acc_r.old k) (specs.lane_f32 acc_i.old k)
+                (specs.lane_f32 ar.now k) (specs.lane_f32 ai.now k)
+                (specs.lane_f32 br.now k) (specs.lane_f32 bi.now k)
+    }
+{
+    let n = ar.len();
+    let mut i: usize = 0;
+    'vec2: while n - i >= 32 {
+        let (vr0, vi0) = cmac_fma_f32x16(
+            load_f32x16(acc_r, i),
+            load_f32x16(acc_i, i),
+            load_f32x16(ar, i),
+            load_f32x16(ai, i),
+            load_f32x16(br, i),
+            load_f32x16(bi, i),
+        );
+        store_f32x16(acc_r, i, vr0);
+        store_f32x16(acc_i, i, vi0);
+        let (vr1, vi1) = cmac_fma_f32x16(
+            load_f32x16(acc_r, i + 16),
+            load_f32x16(acc_i, i + 16),
+            load_f32x16(ar, i + 16),
+            load_f32x16(ai, i + 16),
+            load_f32x16(br, i + 16),
+            load_f32x16(bi, i + 16),
+        );
+        store_f32x16(acc_r, i + 16, vr1);
+        store_f32x16(acc_i, i + 16, vi1);
+        i += 32;
+    }
+    'vec1: while n - i >= 16 {
+        let (vr, vi) = cmac_fma_f32x16(
+            load_f32x16(acc_r, i),
+            load_f32x16(acc_i, i),
+            load_f32x16(ar, i),
+            load_f32x16(ai, i),
+            load_f32x16(br, i),
+            load_f32x16(bi, i),
+        );
+        store_f32x16(acc_r, i, vr);
+        store_f32x16(acc_i, i, vi);
+        i += 16;
+    }
+    'tail: while i < n {
+        let (re, im) = cmac_fma32(acc_r[i], acc_i[i], ar[i], ai[i], br[i], bi[i]);
+        acc_r[i] = re;
+        acc_i[i] = im;
+        i += 1;
+    }
+}
+
+// ============================================================================
+// Exported 2x-unrolled AVX-512 `f64x8` SoA Complex<f64> floor kernels
+// (16 doubles/iter + 8-wide cleanup + scalar tail)
+// ============================================================================
+
+/// 2x-unrolled `f64x8` SoA `Complex<f64>` multiply: `out[k] = a[k] * b[k]`.
+/// Uses `f64x8` FMA matching `dsp_core::cmul_fma64`.
+#[inline(never)]
+pub fn cmul_f64_batch_floor(
+    ar: &[f64],
+    ai: &[f64],
+    br: &[f64],
+    bi: &[f64],
+    or: &mut [f64],
+    oi: &mut [f64],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length or.old ≡ length ar.now)
+        × (length oi.old ≡ length ar.now)
+    }
+    ensures len { (length or.new ≡ length ar.now) × (length oi.new ≡ length ar.now) }
+    ensures exact {
+        (k : ℕ) → k < length ar.now →
+            (specs.clane_f64 or.new k, specs.clane_f64 oi.new k)
+            ≡ specs.cmul_fma64
+                (specs.lane_f64 ar.now k) (specs.lane_f64 ai.now k)
+                (specs.lane_f64 br.now k) (specs.lane_f64 bi.now k)
+    }
+{
+    let n = ar.len();
+    let mut i: usize = 0;
+    'vec2: while n - i >= 16 {
+        let (vr0, vi0) = cmul_fma_f64x8(
+            load_f64x8(ar, i),
+            load_f64x8(ai, i),
+            load_f64x8(br, i),
+            load_f64x8(bi, i),
+        );
+        store_f64x8(or, i, vr0);
+        store_f64x8(oi, i, vi0);
+        let (vr1, vi1) = cmul_fma_f64x8(
+            load_f64x8(ar, i + 8),
+            load_f64x8(ai, i + 8),
+            load_f64x8(br, i + 8),
+            load_f64x8(bi, i + 8),
+        );
+        store_f64x8(or, i + 8, vr1);
+        store_f64x8(oi, i + 8, vi1);
+        i += 16;
+    }
+    'vec1: while n - i >= 8 {
+        let (vr, vi) = cmul_fma_f64x8(
+            load_f64x8(ar, i),
+            load_f64x8(ai, i),
+            load_f64x8(br, i),
+            load_f64x8(bi, i),
+        );
+        store_f64x8(or, i, vr);
+        store_f64x8(oi, i, vi);
+        i += 8;
+    }
+    'tail: while i < n {
+        let (re, im) = cmul_fma64(ar[i], ai[i], br[i], bi[i]);
+        or[i] = re;
+        oi[i] = im;
+        i += 1;
+    }
+}
+
+/// 2x-unrolled `f64x8` SoA `Complex<f64>` multiply-accumulate: `acc[k] += a[k] * b[k]`.
+/// Reuses `dsp_core::cmac_fma_f64x8` and `dsp_core::cmac_fma64`.
+#[inline(never)]
+pub fn cmac_f64_batch_floor(
+    ar: &[f64],
+    ai: &[f64],
+    br: &[f64],
+    bi: &[f64],
+    acc_r: &mut [f64],
+    acc_i: &mut [f64],
+)
+    requires {
+        (length ai.now ≡ length ar.now)
+        × (length br.now ≡ length ar.now)
+        × (length bi.now ≡ length ar.now)
+        × (length acc_r.old ≡ length ar.now)
+        × (length acc_i.old ≡ length ar.now)
+    }
+    ensures len { (length acc_r.new ≡ length ar.now) × (length acc_i.new ≡ length ar.now) }
+    ensures exact {
+        (k : ℕ) → k < length ar.now →
+            (specs.clane_f64 acc_r.new k, specs.clane_f64 acc_i.new k)
+            ≡ specs.cmac_fma64
+                (specs.lane_f64 acc_r.old k) (specs.lane_f64 acc_i.old k)
+                (specs.lane_f64 ar.now k) (specs.lane_f64 ai.now k)
+                (specs.lane_f64 br.now k) (specs.lane_f64 bi.now k)
+    }
+{
+    let n = ar.len();
+    let mut i: usize = 0;
+    'vec2: while n - i >= 16 {
+        let (vr0, vi0) = cmac_fma_f64x8(
+            load_f64x8(acc_r, i),
+            load_f64x8(acc_i, i),
+            load_f64x8(ar, i),
+            load_f64x8(ai, i),
+            load_f64x8(br, i),
+            load_f64x8(bi, i),
+        );
+        store_f64x8(acc_r, i, vr0);
+        store_f64x8(acc_i, i, vi0);
+        let (vr1, vi1) = cmac_fma_f64x8(
+            load_f64x8(acc_r, i + 8),
+            load_f64x8(acc_i, i + 8),
+            load_f64x8(ar, i + 8),
+            load_f64x8(ai, i + 8),
+            load_f64x8(br, i + 8),
+            load_f64x8(bi, i + 8),
+        );
+        store_f64x8(acc_r, i + 8, vr1);
+        store_f64x8(acc_i, i + 8, vi1);
+        i += 16;
+    }
+    'vec1: while n - i >= 8 {
+        let (vr, vi) = cmac_fma_f64x8(
+            load_f64x8(acc_r, i),
+            load_f64x8(acc_i, i),
+            load_f64x8(ar, i),
+            load_f64x8(ai, i),
+            load_f64x8(br, i),
+            load_f64x8(bi, i),
+        );
+        store_f64x8(acc_r, i, vr);
+        store_f64x8(acc_i, i, vi);
+        i += 8;
+    }
+    'tail: while i < n {
+        let (re, im) = cmac_fma64(acc_r[i], acc_i[i], ar[i], ai[i], br[i], bi[i]);
+        acc_r[i] = re;
+        acc_i[i] = im;
+        i += 1;
+    }
+}
+
+// ============================================================================
+// Runtime bit-exact parity tests against scalar `dsp_core` across all tail lengths
+// ============================================================================
+
+#[cfg(test)]
+fn check_f32_parity_len(len: usize)
+    requires { len ≤ 65 }
+    panics_only_if { ⊤ }
+{
+    let mut ar_buf = [0.0f32; 65];
+    let mut ai_buf = [0.0f32; 65];
+    let mut br_buf = [0.0f32; 65];
+    let mut bi_buf = [0.0f32; 65];
+    let mut acc_r_init = [0.0f32; 65];
+    let mut acc_i_init = [0.0f32; 65];
+
+    // Seed with non-trivial FMA-sensitive binary32 values (incl. exact sanity check at index 0
+    // and signed zero / fractional values across all 65 positions).
+    ar_buf[0] = 3.0;
+    ai_buf[0] = 4.0;
+    br_buf[0] = 1.0;
+    bi_buf[0] = -2.0;
+    acc_r_init[0] = 1.0;
+    acc_i_init[0] = 2.0;
+
+    let seed_ar: [f32; 16] = [
+        -1.5, 0.33333334, 1.1, -2.7, 0.0, -0.0, 4.25, 1.7,
+        -3.1, 0.125, 7.5, -0.6, 2.3, 5.1, -4.9, 3.1415927,
+    ];
+    let seed_ai: [f32; 16] = [
+        2.25, -0.7, 2.2, 1.3, 0.0, 1.0, -3.75, -2.9,
+        1.4, 0.25, -1.5, 0.8, -1.7, 2.4, 3.2, -2.7182817,
+    ];
+    let seed_br: [f32; 16] = [
+        0.75, 1.7, -3.3, 0.9, 5.0, -2.0, 0.5, 2.1,
+        -0.3, 4.0, 2.0, -1.2, 0.4, -3.5, 1.8, 1.4142135,
+    ];
+    let seed_bi: [f32; 16] = [
+        -1.25, 2.9, 0.4, -4.1, -3.0, 0.0, 1.5, -0.8,
+        2.6, -2.0, 3.0, 1.1, -2.8, 0.7, -1.1, 1.7320508,
+    ];
+    for idx in 1..65 {
+        let s = (idx - 1) & 15;
+        let scale = if (idx & 16) == 0 { 1.0f32 } else { -0.5f32 };
+        let bump = if (idx & 32) == 0 { 0.0f32 } else { 0.125f32 };
+        ar_buf[idx] = seed_ar[s] * scale + bump;
+        ai_buf[idx] = seed_ai[s] * scale - bump;
+        br_buf[idx] = seed_br[s] + bump;
+        bi_buf[idx] = seed_bi[s] - bump;
+        acc_r_init[idx] = seed_ar[15 - s] * 0.25f32;
+        acc_i_init[idx] = seed_bi[15 - s] * 0.25f32;
+    }
+
+    let ar = ar_buf.split_at(len).0;
+    let ai = ai_buf.split_at(len).0;
+    let br = br_buf.split_at(len).0;
+    let bi = bi_buf.split_at(len).0;
+
+    // 1. cmul_f32_batch_floor vs scalar dsp_core::cmul_fma32
+    let mut or_buf = [0.0f32; 65];
+    let mut oi_buf = [0.0f32; 65];
+    let or = or_buf.split_at_mut(len).0;
+    let oi = oi_buf.split_at_mut(len).0;
+    cmul_f32_batch_floor(ar, ai, br, bi, or, oi);
+    if len > 0 {
+        assert_eq!(or[0], 11.0);
+        assert_eq!(oi[0], -2.0);
+    }
+    for k in 0..len {
+        let (er, ei) = cmul_fma32(ar[k], ai[k], br[k], bi[k]);
+        assert_eq!(or[k].to_bits(), er.to_bits());
+        assert_eq!(oi[k].to_bits(), ei.to_bits());
+    }
+
+    // 2. conj_cmul_f32_batch_floor vs scalar dsp_core::conj_cmul_fma32
+    conj_cmul_f32_batch_floor(ar, ai, br, bi, or, oi);
+    if len > 0 {
+        assert_eq!(or[0], -5.0);
+        assert_eq!(oi[0], 10.0);
+    }
+    for k in 0..len {
+        let (er, ei) = conj_cmul_fma32(ar[k], ai[k], br[k], bi[k]);
+        assert_eq!(or[k].to_bits(), er.to_bits());
+        assert_eq!(oi[k].to_bits(), ei.to_bits());
+    }
+
+    // 3. cmac_f32_batch_floor vs scalar dsp_core::cmac_fma32
+    let mut acc_r_buf = acc_r_init;
+    let mut acc_i_buf = acc_i_init;
+    let acc_r = acc_r_buf.split_at_mut(len).0;
+    let acc_i = acc_i_buf.split_at_mut(len).0;
+    cmac_f32_batch_floor(ar, ai, br, bi, acc_r, acc_i);
+    if len > 0 {
+        assert_eq!(acc_r[0], 12.0);
+        assert_eq!(acc_i[0], 0.0);
+    }
+    for k in 0..len {
+        let (er, ei) = cmac_fma32(acc_r_init[k], acc_i_init[k], ar[k], ai[k], br[k], bi[k]);
+        assert_eq!(acc_r[k].to_bits(), er.to_bits());
+        assert_eq!(acc_i[k].to_bits(), ei.to_bits());
+    }
+}
+
+#[cfg(test)]
+fn check_f64_parity_len(len: usize)
+    requires { len ≤ 33 }
+    panics_only_if { ⊤ }
+{
+    let mut ar_buf = [0.0f64; 33];
+    let mut ai_buf = [0.0f64; 33];
+    let mut br_buf = [0.0f64; 33];
+    let mut bi_buf = [0.0f64; 33];
+    let mut acc_r_init = [0.0f64; 33];
+    let mut acc_i_init = [0.0f64; 33];
+
+    ar_buf[0] = 3.0;
+    ai_buf[0] = 4.0;
+    br_buf[0] = 1.0;
+    bi_buf[0] = -2.0;
+    acc_r_init[0] = 1.0;
+    acc_i_init[0] = 2.0;
+
+    let seed_ar: [f64; 8] = [
+        -1.5, 0.3333333333333333, 1.1, -2.7, 0.0, -0.0, 4.25, 3.141592653589793,
+    ];
+    let seed_ai: [f64; 8] = [
+        2.25, -0.7, 2.2, 1.3, 0.0, 1.0, -3.75, -2.718281828459045,
+    ];
+    let seed_br: [f64; 8] = [
+        0.75, 1.7, -3.3, 0.9, 5.0, -2.0, 0.5, 1.4142135623730951,
+    ];
+    let seed_bi: [f64; 8] = [
+        -1.25, 2.9, 0.4, -4.1, -3.0, 0.0, 1.5, 1.7320508075688772,
+    ];
+    for idx in 1..33 {
+        let s = (idx - 1) & 7;
+        let scale = if (idx & 8) == 0 { 1.0f64 } else { -0.5f64 };
+        let bump = if (idx & 16) == 0 { 0.0f64 } else { 0.125f64 };
+        ar_buf[idx] = seed_ar[s] * scale + bump;
+        ai_buf[idx] = seed_ai[s] * scale - bump;
+        br_buf[idx] = seed_br[s] + bump;
+        bi_buf[idx] = seed_bi[s] - bump;
+        acc_r_init[idx] = seed_ar[7 - s] * 0.25f64;
+        acc_i_init[idx] = seed_bi[7 - s] * 0.25f64;
+    }
+
+    let ar = ar_buf.split_at(len).0;
+    let ai = ai_buf.split_at(len).0;
+    let br = br_buf.split_at(len).0;
+    let bi = bi_buf.split_at(len).0;
+
+    // 1. cmul_f64_batch_floor vs scalar dsp_core::cmul_fma64
+    let mut or_buf = [0.0f64; 33];
+    let mut oi_buf = [0.0f64; 33];
+    let or = or_buf.split_at_mut(len).0;
+    let oi = oi_buf.split_at_mut(len).0;
+    cmul_f64_batch_floor(ar, ai, br, bi, or, oi);
+    if len > 0 {
+        assert_eq!(or[0], 11.0);
+        assert_eq!(oi[0], -2.0);
+    }
+    for k in 0..len {
+        let (er, ei) = cmul_fma64(ar[k], ai[k], br[k], bi[k]);
+        assert_eq!(or[k].to_bits(), er.to_bits());
+        assert_eq!(oi[k].to_bits(), ei.to_bits());
+    }
+
+    // 2. cmac_f64_batch_floor vs scalar dsp_core::cmac_fma64
+    let mut acc_r_buf = acc_r_init;
+    let mut acc_i_buf = acc_i_init;
+    let acc_r = acc_r_buf.split_at_mut(len).0;
+    let acc_i = acc_i_buf.split_at_mut(len).0;
+    cmac_f64_batch_floor(ar, ai, br, bi, acc_r, acc_i);
+    if len > 0 {
+        assert_eq!(acc_r[0], 12.0);
+        assert_eq!(acc_i[0], 0.0);
+    }
+    for k in 0..len {
+        let (er, ei) = cmac_fma64(acc_r_init[k], acc_i_init[k], ar[k], ai[k], br[k], bi[k]);
+        assert_eq!(acc_r[k].to_bits(), er.to_bits());
+        assert_eq!(acc_i[k].to_bits(), ei.to_bits());
+    }
+}
+
+#[test]
+fn test_f32_floor_tail_lengths_parity()
+    panics_only_if { ⊤ }
+{
+    let lengths: [usize; 12] = [0, 1, 7, 15, 16, 17, 31, 32, 33, 48, 49, 65];
+    for idx in 0..12 {
+        check_f32_parity_len(lengths[idx]);
+    }
+}
+
+#[test]
+fn test_f64_floor_tail_lengths_parity()
+    panics_only_if { ⊤ }
+{
+    let lengths: [usize; 10] = [0, 1, 7, 8, 9, 16, 17, 24, 25, 33];
+    for idx in 0..10 {
+        check_f64_parity_len(lengths[idx]);
+    }
+}

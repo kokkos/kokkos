@@ -1,0 +1,16 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "kokkos_simd_exp_tanh",
+    deps = [
+        "@rattle//library/std",
+        "@rattle_dsp_proofs//dsp_core",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+rattle_test(
+    name = "kokkos_simd_exp_tanh_test",
+    size = "small",
+    crate = ":kokkos_simd_exp_tanh",
+)

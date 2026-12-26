@@ -1,0 +1,113 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.kokkos_floor_simd_math.crate.given use
+    exp_f32_batch_floor-given, exp_slow_at-given, hypot_f32_batch_floor-given, hypot_slow_at-given,
+    log_f32_batch_floor-given, log_slow_at-given, tanh_f32_batch_floor-given,
+    tanh_f32_floor_batch_scalar-given
+from Rattle.kokkos_floor_simd_math.specs use
+    clane_f32, exp_spec, hypot_spec, lane_f32, log_spec, tanh_floor_spec
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub exp_slow_at {𝓁} : exp_slow_at-given {𝓁, _}
+exp_slow_at = record {
+  slow = λ now.
+      (now.j ≤ now.args.count)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.args.start → lane_f32 now.out.old k ≡ lane_f32 now.args.out.old k)
+      × ((l : ℕ) → l < now.j →
+          clane_f32 now.out.old (now.args.start + l) ≡ exp_spec (lane_f32 now.inp.now (now.args.start + l)));
+  slow-measure = λ now. now.args.count - now.j;
+}
+
+abbrev pub exp_f32_batch_floor {𝓁} : exp_f32_batch_floor-given {𝓁, _}
+exp_f32_batch_floor = record {
+  vec32 = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i → clane_f32 now.out.old k ≡ exp_spec (lane_f32 now.inp.now k));
+  vec32-measure = λ now. now.n - now.i;
+  tail = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i → clane_f32 now.out.old k ≡ exp_spec (lane_f32 now.inp.now k));
+  tail-measure = λ now. now.n - now.i;
+}
+
+abbrev pub tanh_f32_floor_batch_scalar {𝓁} : tanh_f32_floor_batch_scalar-given {𝓁, _}
+tanh_f32_floor_batch_scalar = record {
+  scal = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i → clane_f32 now.out.old k ≡ tanh_floor_spec (lane_f32 now.inp.now k));
+  scal-measure = λ now. now.n - now.i;
+}
+
+abbrev pub tanh_f32_batch_floor {𝓁} : tanh_f32_batch_floor-given {𝓁, _}
+tanh_f32_batch_floor = record {
+  vec32 = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i → clane_f32 now.out.old k ≡ tanh_floor_spec (lane_f32 now.inp.now k));
+  vec32-measure = λ now. now.n - now.i;
+  tail = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i → clane_f32 now.out.old k ≡ tanh_floor_spec (lane_f32 now.inp.now k));
+  tail-measure = λ now. now.n - now.i;
+}
+
+abbrev pub hypot_slow_at {𝓁} : hypot_slow_at-given {𝓁, _}
+hypot_slow_at = record {
+  slow = λ now.
+      (now.j ≤ now.args.count)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.args.start → lane_f32 now.out.old k ≡ lane_f32 now.args.out.old k)
+      × ((l : ℕ) → l < now.j →
+          clane_f32 now.out.old (now.args.start + l)
+          ≡ hypot_spec (lane_f32 now.x.now (now.args.start + l)) (lane_f32 now.y.now (now.args.start + l)));
+  slow-measure = λ now. now.args.count - now.j;
+}
+
+abbrev pub hypot_f32_batch_floor {𝓁} : hypot_f32_batch_floor-given {𝓁, _}
+hypot_f32_batch_floor = record {
+  vec32 = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i →
+          clane_f32 now.out.old k ≡ hypot_spec (lane_f32 now.x.now k) (lane_f32 now.y.now k));
+  vec32-measure = λ now. now.n - now.i;
+  tail = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i →
+          clane_f32 now.out.old k ≡ hypot_spec (lane_f32 now.x.now k) (lane_f32 now.y.now k));
+  tail-measure = λ now. now.n - now.i;
+}
+
+abbrev pub log_slow_at {𝓁} : log_slow_at-given {𝓁, _}
+log_slow_at = record {
+  slow = λ now.
+      (now.j ≤ now.args.count)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.args.start → lane_f32 now.out.old k ≡ lane_f32 now.args.out.old k)
+      × ((l : ℕ) → l < now.j →
+          clane_f32 now.out.old (now.args.start + l) ≡ log_spec (lane_f32 now.inp.now (now.args.start + l)));
+  slow-measure = λ now. now.args.count - now.j;
+}
+
+abbrev pub log_f32_batch_floor {𝓁} : log_f32_batch_floor-given {𝓁, _}
+log_f32_batch_floor = record {
+  vec32 = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i → clane_f32 now.out.old k ≡ log_spec (lane_f32 now.inp.now k));
+  vec32-measure = λ now. now.n - now.i;
+  tail = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i → clane_f32 now.out.old k ≡ log_spec (lane_f32 now.inp.now k));
+  tail-measure = λ now. now.n - now.i;
+}

@@ -1,0 +1,436 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.dsp_core.specs.Lemmas.Canon use canon
+from Rattle.dsp_core.specs.Lemmas.ComplexAlgebra use
+    cmac_comm_im_q, cmac_comm_re_q, cmac_distrib_im_q, cmac_distrib_re_q, cmac_im_eq_add_cmul_q,
+    cmac_re_eq_add_cmul_q, cmac_zero_acc_im_q, cmac_zero_acc_re_q, cmul_assoc_im_q,
+    cmul_assoc_re_q, cmul_comm_im_q, cmul_comm_re_q, cmul_norm_multiplicative_q,
+    hermitian_dot_antisym_im_q, hermitian_dot_sym_re_q, hermitian_self_im_q, hermitian_self_re_q
+use Rattle.kokkos_complex_simd.crate.needs
+from Rattle.kokkos_complex_simd.specs use
+    clane_f32, clane_f64, cmac_fma32, cmac_fma64, cmac_q_im, cmac_q_re, cmul_fma32, cmul_fma64,
+    cmul_q_im, cmul_q_re, conj_cmul_fma32, conj_cmul_fma64, kokkos_batch_cmac_q,
+    kokkos_batch_cmul_q, kokkos_batch_conj_cmul_q, kokkos_batch_magsq_q, kokkos_q_at, lane_f32,
+    lane_f64, mag_fma32, magsq_q
+from RattleIeee.Float use Float
+from native.List use elements, length
+from reals.Rational.Rat use ℚ, 𝟘, ◌+◌ as ◌+ℚ◌, ◌-◌ as ◌-ℚ◌, ◌*◌ as ◌*ℚ◌
+from std.List use List, []
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (with_elements, auto, canon, elements)
+
+-- ============================================================================
+-- Width-generic SIMD batch loop preservation helpers (shared across f32x8 & f64x4)
+-- ============================================================================
+
+kokkos_simd_cmul_step :
+    (w : ℕ) (spec : Float → Float → Float → Float → Float × Float)
+    (ar ai br bi or_old oi_old or_new oi_new lar lai lbr lbi vr vi : List Float)
+    (i i_next n : ℕ)
+    → i ≤ n → w ≤ n - i → i_next ≡ i + w
+    → length or_old ≡ n → length oi_old ≡ n
+    → length or_new ≡ length or_old → length oi_new ≡ length oi_old
+    → ((k : ℕ) → k < i → (clane_f32 or_old k, clane_f32 oi_old k) ≡ spec (lane_f32 ar k) (lane_f32 ai k) (lane_f32 br k) (lane_f32 bi k))
+    → ((l : ℕ) → l < w → lane_f32 lar l ≡ lane_f32 ar (i + l))
+    → ((l : ℕ) → l < w → lane_f32 lai l ≡ lane_f32 ai (i + l))
+    → ((l : ℕ) → l < w → lane_f32 lbr l ≡ lane_f32 br (i + l))
+    → ((l : ℕ) → l < w → lane_f32 lbi l ≡ lane_f32 bi (i + l))
+    → ((l : ℕ) → l < w → (clane_f32 vr l, clane_f32 vi l) ≡ spec (lane_f32 lar l) (lane_f32 lai l) (lane_f32 lbr l) (lane_f32 lbi l))
+    → ((l : ℕ) → l < w → lane_f32 or_new (i + l) ≡ lane_f32 vr l)
+    → ((k : ℕ) → k < i → lane_f32 or_new k ≡ lane_f32 or_old k)
+    → ((l : ℕ) → l < w → lane_f32 oi_new (i + l) ≡ lane_f32 vi l)
+    → ((k : ℕ) → k < i → lane_f32 oi_new k ≡ lane_f32 oi_old k)
+    → (i_next ≤ n)
+      × (length or_new ≡ n)
+      × (length oi_new ≡ n)
+      × ((k : ℕ) → k < i_next → (clane_f32 or_new k, clane_f32 oi_new k) ≡ spec (lane_f32 ar k) (lane_f32 ai k) (lane_f32 br k) (lane_f32 bi k))
+kokkos_simd_cmul_step w spec ar ai br bi or_old oi_old or_new oi_new lar lai lbr lbi vr vi i i_next n
+    h_le h_rem h_next h_lor h_loi h_lor' h_loi' h_prev
+    h_ar h_ai h_br h_bi h_op h_wr_r h_bef_r h_wr_i h_bef_i =
+    ( omega
+    , omega
+    , omega
+    , λ k h_lt.
+        let split : (k < i) ⊎ (i ≤ k) = omega in
+        elim split [
+          | inl lt ↦
+              let hr = h_bef_r k lt in
+              let hi = h_bef_i k lt in
+              let hp = h_prev k lt in
+              grind_qf only (hr, hi, hp)
+          | inr ge ↦
+              let l : ℕ = k - i in
+              let l_lt : l < w = omega in
+              let eq_k : i + l ≡ k = omega in
+              let hwr = h_wr_r l l_lt in
+              let hwi = h_wr_i l l_lt in
+              let hop = h_op l l_lt in
+              let har = h_ar l l_lt in
+              let hai = h_ai l l_lt in
+              let hbr = h_br l l_lt in
+              let hbi = h_bi l l_lt in
+              grind_qf only (eq_k, hwr, hwi, hop, har, hai, hbr, hbi)
+        ]
+    )
+
+kokkos_simd_cmac_step :
+    (w : ℕ) (spec : Float → Float → Float → Float → Float → Float → Float × Float)
+    (ar ai br bi acc_r0 acc_i0 acc_r acc_i acc_r_new acc_i_new lacr laci lar lai lbr lbi vr vi : List Float)
+    (i i_next n : ℕ)
+    → i ≤ n → w ≤ n - i → i_next ≡ i + w
+    → length acc_r ≡ n → length acc_i ≡ n
+    → length acc_r_new ≡ length acc_r → length acc_i_new ≡ length acc_i
+    → ((k : ℕ) → k < i → (clane_f32 acc_r k, clane_f32 acc_i k) ≡ spec (lane_f32 acc_r0 k) (lane_f32 acc_i0 k) (lane_f32 ar k) (lane_f32 ai k) (lane_f32 br k) (lane_f32 bi k))
+    → ((k : ℕ) → i ≤ k → k < n → (lane_f32 acc_r k ≡ lane_f32 acc_r0 k) × (lane_f32 acc_i k ≡ lane_f32 acc_i0 k))
+    → ((l : ℕ) → l < w → lane_f32 lacr l ≡ lane_f32 acc_r (i + l))
+    → ((l : ℕ) → l < w → lane_f32 laci l ≡ lane_f32 acc_i (i + l))
+    → ((l : ℕ) → l < w → lane_f32 lar l ≡ lane_f32 ar (i + l))
+    → ((l : ℕ) → l < w → lane_f32 lai l ≡ lane_f32 ai (i + l))
+    → ((l : ℕ) → l < w → lane_f32 lbr l ≡ lane_f32 br (i + l))
+    → ((l : ℕ) → l < w → lane_f32 lbi l ≡ lane_f32 bi (i + l))
+    → ((l : ℕ) → l < w → (clane_f32 vr l, clane_f32 vi l) ≡ spec (lane_f32 lacr l) (lane_f32 laci l) (lane_f32 lar l) (lane_f32 lai l) (lane_f32 lbr l) (lane_f32 lbi l))
+    → ((l : ℕ) → l < w → lane_f32 acc_r_new (i + l) ≡ lane_f32 vr l)
+    → ((k : ℕ) → k < i → lane_f32 acc_r_new k ≡ lane_f32 acc_r k)
+    → ((k : ℕ) → i + w ≤ k → lane_f32 acc_r_new k ≡ lane_f32 acc_r k)
+    → ((l : ℕ) → l < w → lane_f32 acc_i_new (i + l) ≡ lane_f32 vi l)
+    → ((k : ℕ) → k < i → lane_f32 acc_i_new k ≡ lane_f32 acc_i k)
+    → ((k : ℕ) → i + w ≤ k → lane_f32 acc_i_new k ≡ lane_f32 acc_i k)
+    → (i_next ≤ n)
+      × (length acc_r_new ≡ n)
+      × (length acc_i_new ≡ n)
+      × ((k : ℕ) → k < i_next → (clane_f32 acc_r_new k, clane_f32 acc_i_new k) ≡ spec (lane_f32 acc_r0 k) (lane_f32 acc_i0 k) (lane_f32 ar k) (lane_f32 ai k) (lane_f32 br k) (lane_f32 bi k))
+      × ((k : ℕ) → i_next ≤ k → k < n → (lane_f32 acc_r_new k ≡ lane_f32 acc_r0 k) × (lane_f32 acc_i_new k ≡ lane_f32 acc_i0 k))
+kokkos_simd_cmac_step w spec ar ai br bi acc_r0 acc_i0 acc_r acc_i acc_r_new acc_i_new
+    lacr laci lar lai lbr lbi vr vi i i_next n
+    h_le h_rem h_next h_lr h_li h_lr' h_li' h_prev h_suf
+    h_acr h_aci h_ar h_ai h_br h_bi h_op h_wr_r h_bef_r h_aft_r h_wr_i h_bef_i h_aft_i =
+    ( omega
+    , omega
+    , omega
+    , λ k h_lt.
+        let split : (k < i) ⊎ (i ≤ k) = omega in
+        elim split [
+          | inl lt ↦
+              let hr = h_bef_r k lt in
+              let hi = h_bef_i k lt in
+              let hp = h_prev k lt in
+              grind_qf only (hr, hi, hp)
+          | inr ge ↦
+              let l : ℕ = k - i in
+              let l_lt : l < w = omega in
+              let eq_k : i + l ≡ k = omega in
+              let hsuf = h_suf k ge omega in
+              let hwr = h_wr_r l l_lt in
+              let hwi = h_wr_i l l_lt in
+              let hop = h_op l l_lt in
+              let hacr = h_acr l l_lt in
+              let haci = h_aci l l_lt in
+              let har = h_ar l l_lt in
+              let hai = h_ai l l_lt in
+              let hbr = h_br l l_lt in
+              let hbi = h_bi l l_lt in
+              grind_qf only (eq_k, hsuf, hwr, hwi, hop, hacr, haci, har, hai, hbr, hbi)
+        ]
+    , λ k h_ge h_kn.
+        let hr = h_aft_r k omega in
+        let hi = h_aft_i k omega in
+        let hs = h_suf k omega h_kn in
+        grind_qf only (hr, hi, hs)
+    )
+
+kokkos_simd_mag_step :
+    (w : ℕ) (re im out_old out_new lre lim vm : List Float) (i i_next n : ℕ)
+    → i ≤ n → w ≤ n - i → i_next ≡ i + w
+    → length out_old ≡ n → length out_new ≡ length out_old
+    → ((k : ℕ) → k < i → clane_f32 out_old k ≡ mag_fma32 (lane_f32 re k) (lane_f32 im k))
+    → ((l : ℕ) → l < w → lane_f32 lre l ≡ lane_f32 re (i + l))
+    → ((l : ℕ) → l < w → lane_f32 lim l ≡ lane_f32 im (i + l))
+    → ((l : ℕ) → l < w → clane_f32 vm l ≡ mag_fma32 (lane_f32 lre l) (lane_f32 lim l))
+    → ((l : ℕ) → l < w → lane_f32 out_new (i + l) ≡ lane_f32 vm l)
+    → ((k : ℕ) → k < i → lane_f32 out_new k ≡ lane_f32 out_old k)
+    → (i_next ≤ n)
+      × (length out_new ≡ n)
+      × ((k : ℕ) → k < i_next → clane_f32 out_new k ≡ mag_fma32 (lane_f32 re k) (lane_f32 im k))
+kokkos_simd_mag_step w re im out_old out_new lre lim vm i i_next n
+    h_le h_rem h_next h_lo h_lo' h_prev h_re h_im h_op h_wr h_bef =
+    ( omega
+    , omega
+    , λ k h_lt.
+        let split : (k < i) ⊎ (i ≤ k) = omega in
+        elim split [
+          | inl lt ↦
+              let ho = h_bef k lt in
+              let hp = h_prev k lt in
+              grind_qf only (ho, hp)
+          | inr ge ↦
+              let l : ℕ = k - i in
+              let l_lt : l < w = omega in
+              let eq_k : i + l ≡ k = omega in
+              let hwr = h_wr l l_lt in
+              let hop = h_op l l_lt in
+              let hre = h_re l l_lt in
+              let him = h_im l l_lt in
+              grind_qf only (eq_k, hwr, hop, hre, him)
+        ]
+    )
+
+-- ============================================================================
+-- SIMD loop preservation proofs for all 7 `*_opt` batch kernels
+-- ============================================================================
+
+pub cmul_f32_batch_opt-loop-n-preserved {𝓁} : needs.cmul_f32_batch_opt-loop-n-preserved-goal {𝓁}
+cmul_f32_batch_opt-loop-n-preserved known =
+    kokkos_simd_cmul_step 8 cmul_fma32
+      known.args.ar.now known.args.ai.now known.args.br.now known.args.bi.now
+      known.loop-n.or known.loop-n.oi
+      known.borrow-store_f32x8.new known.borrow-store_f32x8-2.new
+      known.load_f32x8.result known.load_f32x8-2.result known.load_f32x8-3.result known.load_f32x8-4.result
+      known.cmul_fma_f32x8-vr.result.0 known.cmul_fma_f32x8-vr.result.1
+      known.loop-n.i known.i.result known.len-n.result
+      known.loop-n.invariant.0 known.loop-n-test.is known.i.is
+      known.loop-n.invariant.1 known.loop-n.invariant.2
+      known.store_f32x8.ensures.len known.store_f32x8-2.ensures.len
+      known.loop-n.invariant.3
+      known.load_f32x8.ensures.value known.load_f32x8-2.ensures.value
+      known.load_f32x8-3.ensures.value known.load_f32x8-4.ensures.value
+      known.cmul_fma_f32x8-vr.ensures.value
+      known.store_f32x8.ensures.inside known.store_f32x8.ensures.before
+      known.store_f32x8-2.ensures.inside known.store_f32x8-2.ensures.before
+
+pub conj_cmul_f32_batch_opt-loop-n-preserved {𝓁} : needs.conj_cmul_f32_batch_opt-loop-n-preserved-goal {𝓁}
+conj_cmul_f32_batch_opt-loop-n-preserved known =
+    kokkos_simd_cmul_step 8 conj_cmul_fma32
+      known.args.ar.now known.args.ai.now known.args.br.now known.args.bi.now
+      known.loop-n.or known.loop-n.oi
+      known.borrow-store_f32x8.new known.borrow-store_f32x8-2.new
+      known.load_f32x8.result known.load_f32x8-2.result known.load_f32x8-3.result known.load_f32x8-4.result
+      known.conj_cmul_fma_f32x8-vr.result.0 known.conj_cmul_fma_f32x8-vr.result.1
+      known.loop-n.i known.i.result known.len-n.result
+      known.loop-n.invariant.0 known.loop-n-test.is known.i.is
+      known.loop-n.invariant.1 known.loop-n.invariant.2
+      known.store_f32x8.ensures.len known.store_f32x8-2.ensures.len
+      known.loop-n.invariant.3
+      known.load_f32x8.ensures.value known.load_f32x8-2.ensures.value
+      known.load_f32x8-3.ensures.value known.load_f32x8-4.ensures.value
+      known.conj_cmul_fma_f32x8-vr.ensures.value
+      known.store_f32x8.ensures.inside known.store_f32x8.ensures.before
+      known.store_f32x8-2.ensures.inside known.store_f32x8-2.ensures.before
+
+pub cmac_f32_batch_opt-loop-n-preserved {𝓁} : needs.cmac_f32_batch_opt-loop-n-preserved-goal {𝓁}
+cmac_f32_batch_opt-loop-n-preserved known =
+    kokkos_simd_cmac_step 8 cmac_fma32
+      known.args.ar.now known.args.ai.now known.args.br.now known.args.bi.now
+      known.args.acc_r.old known.args.acc_i.old
+      known.loop-n.acc_r known.loop-n.acc_i
+      known.borrow-store_f32x8.new known.borrow-store_f32x8-2.new
+      known.load_f32x8.result known.load_f32x8-2.result
+      known.load_f32x8-3.result known.load_f32x8-4.result known.load_f32x8-5.result known.load_f32x8-6.result
+      known.cmac_fma_f32x8-vr.result.0 known.cmac_fma_f32x8-vr.result.1
+      known.loop-n.i known.i.result known.len-n.result
+      known.loop-n.invariant.0 known.loop-n-test.is known.i.is
+      known.loop-n.invariant.1 known.loop-n.invariant.2
+      known.store_f32x8.ensures.len known.store_f32x8-2.ensures.len
+      known.loop-n.invariant.3 known.loop-n.invariant.4
+      known.load_f32x8.ensures.value known.load_f32x8-2.ensures.value
+      known.load_f32x8-3.ensures.value known.load_f32x8-4.ensures.value
+      known.load_f32x8-5.ensures.value known.load_f32x8-6.ensures.value
+      known.cmac_fma_f32x8-vr.ensures.value
+      known.store_f32x8.ensures.inside known.store_f32x8.ensures.before known.store_f32x8.ensures.after
+      known.store_f32x8-2.ensures.inside known.store_f32x8-2.ensures.before known.store_f32x8-2.ensures.after
+
+pub mag_f32_batch_opt-loop-n-preserved {𝓁} : needs.mag_f32_batch_opt-loop-n-preserved-goal {𝓁}
+mag_f32_batch_opt-loop-n-preserved known =
+    kokkos_simd_mag_step 8
+      known.args.re.now known.args.im.now
+      known.loop-n.out known.borrow-store_f32x8.new
+      known.load_f32x8.result known.load_f32x8-2.result known.mag_fma_f32x8-vm.result
+      known.loop-n.i known.i.result known.len-n.result
+      known.loop-n.invariant.0 known.loop-n-test.is known.i.is
+      known.loop-n.invariant.1 known.store_f32x8.ensures.len
+      known.loop-n.invariant.2
+      known.load_f32x8.ensures.value known.load_f32x8-2.ensures.value
+      known.mag_fma_f32x8-vm.ensures.value
+      known.store_f32x8.ensures.inside known.store_f32x8.ensures.before
+
+pub cmul_f64_batch_opt-loop-n-preserved {𝓁} : needs.cmul_f64_batch_opt-loop-n-preserved-goal {𝓁}
+cmul_f64_batch_opt-loop-n-preserved known =
+    kokkos_simd_cmul_step 4 cmul_fma64
+      known.args.ar.now known.args.ai.now known.args.br.now known.args.bi.now
+      known.loop-n.or known.loop-n.oi
+      known.borrow-store_f64x4.new known.borrow-store_f64x4-2.new
+      known.load_f64x4.result known.load_f64x4-2.result known.load_f64x4-3.result known.load_f64x4-4.result
+      known.cmul_fma_f64x4-vr.result.0 known.cmul_fma_f64x4-vr.result.1
+      known.loop-n.i known.i.result known.len-n.result
+      known.loop-n.invariant.0 known.loop-n-test.is known.i.is
+      known.loop-n.invariant.1 known.loop-n.invariant.2
+      known.store_f64x4.ensures.len known.store_f64x4-2.ensures.len
+      known.loop-n.invariant.3
+      known.load_f64x4.ensures.value known.load_f64x4-2.ensures.value
+      known.load_f64x4-3.ensures.value known.load_f64x4-4.ensures.value
+      known.cmul_fma_f64x4-vr.ensures.value
+      known.store_f64x4.ensures.inside known.store_f64x4.ensures.before
+      known.store_f64x4-2.ensures.inside known.store_f64x4-2.ensures.before
+
+pub conj_cmul_f64_batch_opt-loop-n-preserved {𝓁} : needs.conj_cmul_f64_batch_opt-loop-n-preserved-goal {𝓁}
+conj_cmul_f64_batch_opt-loop-n-preserved known =
+    kokkos_simd_cmul_step 4 conj_cmul_fma64
+      known.args.ar.now known.args.ai.now known.args.br.now known.args.bi.now
+      known.loop-n.or known.loop-n.oi
+      known.borrow-store_f64x4.new known.borrow-store_f64x4-2.new
+      known.load_f64x4.result known.load_f64x4-2.result known.load_f64x4-3.result known.load_f64x4-4.result
+      known.conj_cmul_fma_f64x4-vr.result.0 known.conj_cmul_fma_f64x4-vr.result.1
+      known.loop-n.i known.i.result known.len-n.result
+      known.loop-n.invariant.0 known.loop-n-test.is known.i.is
+      known.loop-n.invariant.1 known.loop-n.invariant.2
+      known.store_f64x4.ensures.len known.store_f64x4-2.ensures.len
+      known.loop-n.invariant.3
+      known.load_f64x4.ensures.value known.load_f64x4-2.ensures.value
+      known.load_f64x4-3.ensures.value known.load_f64x4-4.ensures.value
+      known.conj_cmul_fma_f64x4-vr.ensures.value
+      known.store_f64x4.ensures.inside known.store_f64x4.ensures.before
+      known.store_f64x4-2.ensures.inside known.store_f64x4-2.ensures.before
+
+pub cmac_f64_batch_opt-loop-n-preserved {𝓁} : needs.cmac_f64_batch_opt-loop-n-preserved-goal {𝓁}
+cmac_f64_batch_opt-loop-n-preserved known =
+    kokkos_simd_cmac_step 4 cmac_fma64
+      known.args.ar.now known.args.ai.now known.args.br.now known.args.bi.now
+      known.args.acc_r.old known.args.acc_i.old
+      known.loop-n.acc_r known.loop-n.acc_i
+      known.borrow-store_f64x4.new known.borrow-store_f64x4-2.new
+      known.load_f64x4.result known.load_f64x4-2.result
+      known.load_f64x4-3.result known.load_f64x4-4.result known.load_f64x4-5.result known.load_f64x4-6.result
+      known.cmac_fma_f64x4-vr.result.0 known.cmac_fma_f64x4-vr.result.1
+      known.loop-n.i known.i.result known.len-n.result
+      known.loop-n.invariant.0 known.loop-n-test.is known.i.is
+      known.loop-n.invariant.1 known.loop-n.invariant.2
+      known.store_f64x4.ensures.len known.store_f64x4-2.ensures.len
+      known.loop-n.invariant.3 known.loop-n.invariant.4
+      known.load_f64x4.ensures.value known.load_f64x4-2.ensures.value
+      known.load_f64x4-3.ensures.value known.load_f64x4-4.ensures.value
+      known.load_f64x4-5.ensures.value known.load_f64x4-6.ensures.value
+      known.cmac_fma_f64x4-vr.ensures.value
+      known.store_f64x4.ensures.inside known.store_f64x4.ensures.before known.store_f64x4.ensures.after
+      known.store_f64x4-2.ensures.inside known.store_f64x4-2.ensures.before known.store_f64x4-2.ensures.after
+
+-- ============================================================================
+-- Reusable batch-level ℚ algebraic theorems via `dsp_core.ComplexAlgebra`
+-- ============================================================================
+
+pub kokkos_cmul_batch_norm_multiplicative_q :
+    (ar ai br bi : List ℚ) (k : ℕ)
+    → magsq_q (kokkos_batch_cmul_q ar ai br bi k).0 (kokkos_batch_cmul_q ar ai br bi k).1
+      ≡ kokkos_batch_magsq_q ar ai k *ℚ kokkos_batch_magsq_q br bi k
+kokkos_cmul_batch_norm_multiplicative_q ar ai br bi k =
+    cmul_norm_multiplicative_q (kokkos_q_at ar k) (kokkos_q_at ai k) (kokkos_q_at br k) (kokkos_q_at bi k)
+
+pub kokkos_cmul_batch_comm_q :
+    (ar ai br bi : List ℚ) (k : ℕ)
+    → kokkos_batch_cmul_q ar ai br bi k ≡ kokkos_batch_cmul_q br bi ar ai k
+kokkos_cmul_batch_comm_q ar ai br bi k =
+    λ j. ( cmul_comm_re_q (kokkos_q_at ar k) (kokkos_q_at ai k) (kokkos_q_at br k) (kokkos_q_at bi k) j
+         , cmul_comm_im_q (kokkos_q_at ar k) (kokkos_q_at ai k) (kokkos_q_at br k) (kokkos_q_at bi k) j )
+
+pub kokkos_cmul_batch_assoc_q :
+    (ar ai br bi cr ci : List ℚ) (k : ℕ)
+    → ◌≡◌ {A = ℚ × ℚ}
+        ( cmul_q_re (kokkos_batch_cmul_q ar ai br bi k).0 (kokkos_batch_cmul_q ar ai br bi k).1 (kokkos_q_at cr k) (kokkos_q_at ci k)
+        , cmul_q_im (kokkos_batch_cmul_q ar ai br bi k).0 (kokkos_batch_cmul_q ar ai br bi k).1 (kokkos_q_at cr k) (kokkos_q_at ci k) )
+        ( cmul_q_re (kokkos_q_at ar k) (kokkos_q_at ai k) (kokkos_batch_cmul_q br bi cr ci k).0 (kokkos_batch_cmul_q br bi cr ci k).1
+        , cmul_q_im (kokkos_q_at ar k) (kokkos_q_at ai k) (kokkos_batch_cmul_q br bi cr ci k).0 (kokkos_batch_cmul_q br bi cr ci k).1 )
+kokkos_cmul_batch_assoc_q ar ai br bi cr ci k =
+    λ j. ( cmul_assoc_re_q (kokkos_q_at ar k) (kokkos_q_at ai k) (kokkos_q_at br k) (kokkos_q_at bi k) (kokkos_q_at cr k) (kokkos_q_at ci k) j
+         , cmul_assoc_im_q (kokkos_q_at ar k) (kokkos_q_at ai k) (kokkos_q_at br k) (kokkos_q_at bi k) (kokkos_q_at cr k) (kokkos_q_at ci k) j )
+
+pub kokkos_conj_cmul_batch_self_q :
+    (ar ai : List ℚ) (k : ℕ)
+    → kokkos_batch_conj_cmul_q ar ai ar ai k ≡ (kokkos_batch_magsq_q ar ai k, 𝟘)
+kokkos_conj_cmul_batch_self_q ar ai k =
+    λ j. ( hermitian_self_re_q (kokkos_q_at ar k) (kokkos_q_at ai k) j
+         , hermitian_self_im_q (kokkos_q_at ar k) (kokkos_q_at ai k) j )
+
+pub kokkos_conj_cmul_batch_hermitian_q :
+    (ar ai br bi : List ℚ) (k : ℕ)
+    → ((kokkos_batch_conj_cmul_q ar ai br bi k).0 ≡ (kokkos_batch_conj_cmul_q br bi ar ai k).0)
+      × ((kokkos_batch_conj_cmul_q ar ai br bi k).1 ≡ 𝟘 -ℚ (kokkos_batch_conj_cmul_q br bi ar ai k).1)
+kokkos_conj_cmul_batch_hermitian_q ar ai br bi k =
+    ( hermitian_dot_sym_re_q (kokkos_q_at ar k) (kokkos_q_at ai k) (kokkos_q_at br k) (kokkos_q_at bi k)
+    , hermitian_dot_antisym_im_q (kokkos_q_at ar k) (kokkos_q_at ai k) (kokkos_q_at br k) (kokkos_q_at bi k) )
+
+pub kokkos_cmac_batch_add_cmul_q :
+    (acc_r acc_i ar ai br bi : List ℚ) (k : ℕ)
+    → kokkos_batch_cmac_q acc_r acc_i ar ai br bi k
+      ≡ ( kokkos_q_at acc_r k +ℚ (kokkos_batch_cmul_q ar ai br bi k).0
+        , kokkos_q_at acc_i k +ℚ (kokkos_batch_cmul_q ar ai br bi k).1 )
+kokkos_cmac_batch_add_cmul_q acc_r acc_i ar ai br bi k =
+    λ j. ( cmac_re_eq_add_cmul_q
+             (kokkos_q_at acc_r k)
+             (kokkos_q_at ar k) (kokkos_q_at ai k) (kokkos_q_at br k) (kokkos_q_at bi k) j
+         , cmac_im_eq_add_cmul_q
+             (kokkos_q_at acc_i k)
+             (kokkos_q_at ar k) (kokkos_q_at ai k) (kokkos_q_at br k) (kokkos_q_at bi k) j )
+
+pub kokkos_cmac_batch_comm_q :
+    (acc_r acc_i ar ai br bi : List ℚ) (k : ℕ)
+    → kokkos_batch_cmac_q acc_r acc_i ar ai br bi k
+      ≡ kokkos_batch_cmac_q acc_r acc_i br bi ar ai k
+kokkos_cmac_batch_comm_q acc_r acc_i ar ai br bi k =
+    λ j. ( cmac_comm_re_q
+             (kokkos_q_at acc_r k)
+             (kokkos_q_at ar k) (kokkos_q_at ai k) (kokkos_q_at br k) (kokkos_q_at bi k) j
+         , cmac_comm_im_q
+             (kokkos_q_at acc_i k)
+             (kokkos_q_at ar k) (kokkos_q_at ai k) (kokkos_q_at br k) (kokkos_q_at bi k) j )
+
+pub kokkos_cmac_batch_zero_acc_q :
+    (ar ai br bi : List ℚ) (k : ℕ)
+    → kokkos_batch_cmac_q [] [] ar ai br bi k ≡ kokkos_batch_cmul_q ar ai br bi k
+kokkos_cmac_batch_zero_acc_q ar ai br bi k =
+    λ j. ( cmac_zero_acc_re_q (kokkos_q_at ar k) (kokkos_q_at ai k) (kokkos_q_at br k) (kokkos_q_at bi k) j
+         , cmac_zero_acc_im_q (kokkos_q_at ar k) (kokkos_q_at ai k) (kokkos_q_at br k) (kokkos_q_at bi k) j )
+
+pub kokkos_cmac_batch_distrib_q :
+    (acc_r acc_i ar ai br bi cr ci : List ℚ) (k : ℕ)
+    → ◌≡◌ {A = ℚ × ℚ}
+        ( cmac_q_re (kokkos_q_at acc_r k) (kokkos_q_at ar k +ℚ kokkos_q_at br k) (kokkos_q_at ai k +ℚ kokkos_q_at bi k) (kokkos_q_at cr k) (kokkos_q_at ci k)
+        , cmac_q_im (kokkos_q_at acc_i k) (kokkos_q_at ar k +ℚ kokkos_q_at br k) (kokkos_q_at ai k +ℚ kokkos_q_at bi k) (kokkos_q_at cr k) (kokkos_q_at ci k) )
+        ( cmac_q_re (kokkos_batch_cmac_q acc_r acc_i ar ai cr ci k).0 (kokkos_q_at br k) (kokkos_q_at bi k) (kokkos_q_at cr k) (kokkos_q_at ci k)
+        , cmac_q_im (kokkos_batch_cmac_q acc_r acc_i ar ai cr ci k).1 (kokkos_q_at br k) (kokkos_q_at bi k) (kokkos_q_at cr k) (kokkos_q_at ci k) )
+kokkos_cmac_batch_distrib_q acc_r acc_i ar ai br bi cr ci k =
+    λ j. ( cmac_distrib_re_q (kokkos_q_at acc_r k) (kokkos_q_at ar k) (kokkos_q_at ai k) (kokkos_q_at br k) (kokkos_q_at bi k) (kokkos_q_at cr k) (kokkos_q_at ci k) j
+         , cmac_distrib_im_q (kokkos_q_at acc_i k) (kokkos_q_at ar k) (kokkos_q_at ai k) (kokkos_q_at br k) (kokkos_q_at bi k) (kokkos_q_at cr k) (kokkos_q_at ci k) j )
+
+-- ============================================================================
+-- Regime B base <-> opt bit-exact (0 ULP) equivalence theorems
+-- ============================================================================
+
+pub kokkos_pair_base_opt_equiv :
+    (spec : Float → Float → Float → Float → Float × Float)
+    (ar ai br bi or_b oi_b or_o oi_o : List Float)
+    (n : ℕ)
+    → ((k : ℕ) → k < n → (clane_f32 or_b k, clane_f32 oi_b k) ≡ spec (lane_f32 ar k) (lane_f32 ai k) (lane_f32 br k) (lane_f32 bi k))
+    → ((k : ℕ) → k < n → (clane_f32 or_o k, clane_f32 oi_o k) ≡ spec (lane_f32 ar k) (lane_f32 ai k) (lane_f32 br k) (lane_f32 bi k))
+    → (k : ℕ) → k < n
+    → ◌≡◌ {A = Float × Float} (clane_f32 or_o k, clane_f32 oi_o k) (clane_f32 or_b k, clane_f32 oi_b k)
+kokkos_pair_base_opt_equiv _ _ _ _ _ _ _ _ _ _ hb ho k lt = ho k lt ∙ sym (hb k lt)
+
+pub kokkos_cmac_base_opt_equiv :
+    (spec : Float → Float → Float → Float → Float → Float → Float × Float)
+    (acc_r0 acc_i0 ar ai br bi acc_rb acc_ib acc_ro acc_io : List Float)
+    (n : ℕ)
+    → ((k : ℕ) → k < n → (clane_f32 acc_rb k, clane_f32 acc_ib k) ≡ spec (lane_f32 acc_r0 k) (lane_f32 acc_i0 k) (lane_f32 ar k) (lane_f32 ai k) (lane_f32 br k) (lane_f32 bi k))
+    → ((k : ℕ) → k < n → (clane_f32 acc_ro k, clane_f32 acc_io k) ≡ spec (lane_f32 acc_r0 k) (lane_f32 acc_i0 k) (lane_f32 ar k) (lane_f32 ai k) (lane_f32 br k) (lane_f32 bi k))
+    → (k : ℕ) → k < n
+    → ◌≡◌ {A = Float × Float} (clane_f32 acc_ro k, clane_f32 acc_io k) (clane_f32 acc_rb k, clane_f32 acc_ib k)
+kokkos_cmac_base_opt_equiv _ _ _ _ _ _ _ _ _ _ _ _ hb ho k lt = ho k lt ∙ sym (hb k lt)
+
+pub kokkos_mag_base_opt_equiv :
+    (re im out_b out_o : List Float) (n : ℕ)
+    → ((k : ℕ) → k < n → clane_f32 out_b k ≡ mag_fma32 (lane_f32 re k) (lane_f32 im k))
+    → ((k : ℕ) → k < n → clane_f32 out_o k ≡ mag_fma32 (lane_f32 re k) (lane_f32 im k))
+    → (k : ℕ) → k < n → clane_f32 out_o k ≡ clane_f32 out_b k
+kokkos_mag_base_opt_equiv _ _ _ _ _ hb ho k lt = ho k lt ∙ sym (hb k lt)

@@ -1,0 +1,1239 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_set_other, at_set_same, take_next, written_next
+use Rattle.kokkos_floor_scan_rng.crate.needs as needs
+from Rattle.kokkos_floor_scan_rng.specs use
+    U64_MOD, floor_lane16, floor_lane_u64, floor_sub1_u64, floor_xorshift64_elem, sum_nat, sum_u64,
+    xorshift64_init, xorshift64_mul, xorshift64_output, xorshift64_seq, xorshift64_state_after,
+    xorshift64_step_state
+from RattleGenerated.Prelude use
+    List, Some, [], drop, inl, inr, length, refl, take, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌,
+    ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use
+    ext_get_or, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, get_or-append,
+    get_or-append_right, get_or-drop, get_or-take, length-append, length-drop, length-set,
+    length-take, replicate, set, take-add, take-length
+from native.Nat use add-mod-mod, add-mul, mod-add-mod, mod-eq_of_lt, mod-lt, mul-le-mul_right, one-mul
+from std.List use append-nil, append_assoc, foldl, map, zip_with
+from std.Option use some_inj
+from std.Path use ap, sym, ◌∙◌
+
+-- ============================================================================
+-- 0. Default tactic & shared list / modular / SIMD helpers
+-- ============================================================================
+
+floor_sum_nat_append : (xs ys : List ℕ) → sum_nat (xs ++ ys) ≡ sum_nat xs + sum_nat ys
+floor_sum_nat_append [] ys = omega
+floor_sum_nat_append (_ ∷ xs) ys = omega (floor_sum_nat_append xs ys)
+
+pub floor_sum_u64_take_len : (xs : List ℕ) (n : ℕ) → n ≡ length xs → sum_u64 (take n xs) ≡ sum_u64 xs
+floor_sum_u64_take_len xs n h = ap (λ k. sum_u64 (take k xs)) h ∙ ap sum_u64 (take-length xs)
+
+pub floor_sum_u64_take_next : (xs : List ℕ) (i x : ℕ)
+    → get_elem? xs i ≡ Some x
+    → sum_u64 (take (i + 1) xs) ≡ (sum_u64 (take i xs) + x) % U64_MOD
+floor_sum_u64_take_next xs i x h =
+    ap sum_u64 (take_next xs i h)
+    ∙ ap (λ z. z % U64_MOD) (floor_sum_nat_append (take i xs) [ x ] ∙ omega)
+    ∙ sym (mod-add-mod (sum_nat (take i xs)) U64_MOD x)
+
+floor_mod_add_pair : (a b c d : ℕ)
+    → ((a + b) % U64_MOD + (c + d) % U64_MOD) % U64_MOD ≡ (a + b + c + d) % U64_MOD
+floor_mod_add_pair a b c d =
+    mod-add-mod (a + b) U64_MOD ((c + d) % U64_MOD)
+    ∙ add-mod-mod (a + b) (c + d) U64_MOD
+    ∙ ap (λ z. z % U64_MOD) omega
+
+floor_mod_add4_step : (s0 s1 s2 s3 x0 x1 x2 x3 : ℕ)
+    → ((s0 + x0) % U64_MOD + (s1 + x1) % U64_MOD + (s2 + x2) % U64_MOD + (s3 + x3) % U64_MOD) % U64_MOD
+      ≡ ((s0 + s1 + s2 + s3) % U64_MOD + x0 + x1 + x2 + x3) % U64_MOD
+floor_mod_add4_step s0 s1 s2 s3 x0 x1 x2 x3 =
+    let a = s0 + x0 in let b = s1 + x1 in let c = s2 + x2 in let d = s3 + x3 in
+    let p01 : (a % U64_MOD + b % U64_MOD) % U64_MOD ≡ (a + b) % U64_MOD =
+        mod-add-mod a U64_MOD (b % U64_MOD) ∙ add-mod-mod a b U64_MOD in
+    let p23 : (c % U64_MOD + d % U64_MOD) % U64_MOD ≡ (c + d) % U64_MOD =
+        mod-add-mod c U64_MOD (d % U64_MOD) ∙ add-mod-mod c d U64_MOD in
+    sym (floor_mod_add_pair (a % U64_MOD) (b % U64_MOD) (c % U64_MOD) (d % U64_MOD))
+    ∙ (λ j. (p01 j + p23 j) % U64_MOD)
+    ∙ floor_mod_add_pair a b c d
+    ∙ ap (λ z. z % U64_MOD) (let e : a + b + c + d ≡ (s0 + s1 + s2 + s3) + (x0 + x1 + x2 + x3) = omega in e)
+    ∙ sym (mod-add-mod (s0 + s1 + s2 + s3) U64_MOD (x0 + x1 + x2 + x3))
+    ∙ ap (λ z. z % U64_MOD) omega
+
+floor_state_after_suc_right : (s n : ℕ)
+    → xorshift64_state_after s (suc n) ≡ xorshift64_step_state (xorshift64_state_after s n)
+floor_state_after_suc_right _ zero = refl
+floor_state_after_suc_right s (suc n) = floor_state_after_suc_right (xorshift64_step_state s) n
+
+pub floor_state_after_add1 : (s n : ℕ)
+    → xorshift64_state_after s (n + 1) ≡ xorshift64_step_state (xorshift64_state_after s n)
+floor_state_after_add1 s n =
+    let h : n + 1 ≡ suc n = omega in
+    ap (xorshift64_state_after s) h ∙ floor_state_after_suc_right s n
+
+pub ruleset default_tactic = (
+    auto,
+    append-nil,
+    append_assoc,
+    length-set,
+    take-length,
+    at_set_same,
+    at_set_other,
+    take_next,
+    written_next,
+    mod-add-mod,
+    add-mod-mod,
+    floor_sum_u64_take_len,
+    floor_sum_u64_take_next,
+    floor_state_after_add1
+)
+
+floor_splice_written : (n : ℕ) (xs new v : List ℕ) (off l : ℕ)
+    → off + n ≤ length xs
+    → length v ≡ n
+    → new ≡ take off xs ++ v ++ drop (off + n) xs
+    → l < n
+    → get_elem? new (off + l) ≡ get_elem? v l
+floor_splice_written n xs new v off l hbound hvlen hnew hl =
+    let ltake : length (take off xs) ≡ off = length-take off xs ∙ omega in
+    let lleft : length (take off xs ++ v) ≡ off + n =
+        length-append (take off xs) v ∙ omega (ltake, hvlen) in
+    let lnew : length new ≡ length xs =
+        ap length hnew
+        ∙ length-append (take off xs ++ v) (drop (off + n) xs)
+        ∙ omega (lleft, length-drop (off + n) xs, hbound) in
+    let e_new : get_elem? new (off + l) ≡ Some (get_or new (off + l) 0) =
+        get_elem?-eq-get_or new 0 (omega (lnew, hbound, hl)) in
+    let e_v : get_elem? v l ≡ Some (get_or v l 0) =
+        get_elem?-eq-get_or v 0 (omega (hvlen, hl)) in
+    let step1 : get_or new (off + l) 0 ≡ get_or (take off xs ++ v) (off + l) 0 =
+        ap (λ xs'. get_or xs' (off + l) 0) hnew
+        ∙ get_or-append (take off xs ++ v) (drop (off + n) xs) 0 (off + l) (omega (lleft, hl)) in
+    let step2 : get_or (take off xs ++ v) (off + l) 0 ≡ get_or v l 0 =
+        get_or-append_right (take off xs) v 0 (off + l) (omega ltake)
+        ∙ ap (λ k. get_or v k 0) (omega ltake) in
+    e_new ∙ ap Some (step1 ∙ step2) ∙ sym e_v
+
+floor_splice_outside : (n : ℕ) (xs new v : List ℕ) (off k : ℕ)
+    → off + n ≤ length xs
+    → length v ≡ n
+    → new ≡ take off xs ++ v ++ drop (off + n) xs
+    → (k < off) ⊎ (off + n ≤ k)
+    → get_elem? new k ≡ get_elem? xs k
+floor_splice_outside n xs new v off k hbound hvlen hnew hout =
+    let ltake : length (take off xs) ≡ off = length-take off xs ∙ omega in
+    let lleft : length (take off xs ++ v) ≡ off + n =
+        length-append (take off xs) v ∙ omega (ltake, hvlen) in
+    let lnew : length new ≡ length xs =
+        ap length hnew
+        ∙ length-append (take off xs ++ v) (drop (off + n) xs)
+        ∙ omega (lleft, length-drop (off + n) xs, hbound) in
+    let cmp : (k < length xs) ⊎ (length xs ≤ k) = omega in
+    elim cmp [
+      inl hlt ↦
+        let en = get_elem?-eq-get_or new 0 (omega (lnew, hlt)) in
+        let ex = get_elem?-eq-get_or xs 0 hlt in
+        let val : get_or new k 0 ≡ get_or xs k 0 =
+            elim hout [
+              inl hklt ↦
+                ap (λ xs'. get_or xs' k 0) hnew
+                ∙ get_or-append (take off xs ++ v) (drop (off + n) xs) 0 k (omega (lleft, hklt))
+                ∙ get_or-append (take off xs) v 0 k (omega (ltake, hklt))
+                ∙ get_or-take off xs k 0 hklt
+            | inr hkge ↦
+                ap (λ xs'. get_or xs' k 0) hnew
+                ∙ get_or-append_right (take off xs ++ v) (drop (off + n) xs) 0 k (omega (lleft, hkge))
+                ∙ get_or-drop (off + n) xs (k - length (take off xs ++ v)) 0
+                ∙ ap (λ idx. get_or xs idx 0) (omega (lleft, hkge))
+            ] in
+        en ∙ ap Some val ∙ sym ex
+    | inr hge ↦
+        get_elem?-eq-none new (omega (lnew, hge)) ∙ sym (get_elem?-eq-none xs hge)
+    ]
+
+list_eq2 : (xs : List ℕ) → length xs ≡ 2 → xs ≡ [ get_or xs 0 0, get_or xs 1 0 ]
+list_eq2 [] h = absurd omega
+list_eq2 (_ ∷ []) h = absurd omega
+list_eq2 (_ ∷ _ ∷ []) _ = refl
+list_eq2 (_ ∷ _ ∷ _ ∷ _) h = absurd omega
+
+list_eq4 : (xs : List ℕ) → length xs ≡ 4
+    → xs ≡ [ get_or xs 0 0, get_or xs 1 0, get_or xs 2 0, get_or xs 3 0 ]
+list_eq4 [] h = absurd omega
+list_eq4 (_ ∷ []) h = absurd omega
+list_eq4 (_ ∷ _ ∷ []) h = absurd omega
+list_eq4 (_ ∷ _ ∷ _ ∷ []) h = absurd omega
+list_eq4 (_ ∷ _ ∷ _ ∷ _ ∷ []) _ = refl
+list_eq4 (_ ∷ _ ∷ _ ∷ _ ∷ _ ∷ _) h = absurd omega
+
+get_or_of_get_elem? : (xs : List ℕ) (i v : ℕ) → get_elem? xs i ≡ Some v → get_or xs i 0 ≡ v
+get_or_of_get_elem? [] _ _ h = absurd (grind_qf h)
+get_or_of_get_elem? (_ ∷ _) zero _ h = some_inj.0 h
+get_or_of_get_elem? (_ ∷ xs) (suc i) v h = get_or_of_get_elem? xs i v h
+
+take_take_le : (k m : ℕ) (xs : List ℕ) → k ≤ m → take k (take m xs) ≡ take k xs
+take_take_le zero _ _ _ = refl
+take_take_le (suc _) zero _ h = absurd omega
+take_take_le (suc k) (suc m) [] _ = refl
+take_take_le (suc k) (suc m) (x ∷ xs) h = ap (λ r. x ∷ r) (take_take_le k m xs omega)
+
+sum_nat_zip_add_u64 : (a b : List ℕ) → length a ≡ length b
+    → sum_nat (zip_with (λ x y. (x + y) % U64_MOD) a b) % U64_MOD
+      ≡ (sum_nat a + sum_nat b) % U64_MOD
+unfolding zip_with
+sum_nat_zip_add_u64 [] [] _ = refl
+sum_nat_zip_add_u64 [] (_ ∷ _) h = absurd omega
+sum_nat_zip_add_u64 (_ ∷ _) [] h = absurd omega
+sum_nat_zip_add_u64 (x ∷ xs) (y ∷ ys) h =
+    let ih = sum_nat_zip_add_u64 xs ys omega in
+    let rest = sum_nat (zip_with (λ u v. (u + v) % U64_MOD) xs ys) in
+    let s1 : ((x + y) % U64_MOD + rest) % U64_MOD ≡ ((x + y) + rest) % U64_MOD =
+        mod-add-mod (x + y) U64_MOD rest in
+    let s2 : ((x + y) + rest) % U64_MOD ≡ ((x + y) + rest % U64_MOD) % U64_MOD =
+        sym (add-mod-mod (x + y) rest U64_MOD) in
+    let s3 : ((x + y) + (sum_nat xs + sum_nat ys) % U64_MOD) % U64_MOD
+           ≡ ((x + y) + (sum_nat xs + sum_nat ys)) % U64_MOD =
+        add-mod-mod (x + y) (sum_nat xs + sum_nat ys) U64_MOD in
+    s1 ∙ s2 ∙ ap (λ r. ((x + y) + r) % U64_MOD) ih ∙ s3 ∙ ap (λ r. r % U64_MOD) omega
+
+foldl_add_u64 : (acc : ℕ) (xs : List ℕ) → acc < U64_MOD
+    → foldl (λ x y. (x + y) % U64_MOD) acc xs ≡ (acc + sum_nat xs) % U64_MOD
+foldl_add_u64 acc [] h =
+    let h0 : acc ≡ acc + 0 = omega in
+    sym (mod-eq_of_lt h) ∙ ap (λ z. z % U64_MOD) h0
+foldl_add_u64 acc (x ∷ xs) h =
+    let next = (acc + x) % U64_MOD in
+    let hnext : next < U64_MOD = mod-lt (acc + x) omega in
+    let ih = foldl_add_u64 next xs hnext in
+    let s1 : (next + sum_nat xs) % U64_MOD ≡ ((acc + x) + sum_nat xs) % U64_MOD =
+        mod-add-mod (acc + x) U64_MOD (sum_nat xs) in
+    ih ∙ s1 ∙ ap (λ r. r % U64_MOD) omega
+
+sum_nat_take_add : (xs : List ℕ) (i m : ℕ)
+    → sum_nat (take (i + m) xs) ≡ sum_nat (take i xs) + sum_nat (take m (drop i xs))
+sum_nat_take_add xs i m =
+    ap sum_nat (take-add i m xs) ∙ floor_sum_nat_append (take i xs) (take m (drop i xs))
+
+-- ============================================================================
+-- 1. `store_u64x2` (4-lane `store_u64x4` is reused directly from `dsp_core`)
+-- ============================================================================
+
+pub store_u64x2-returns-clause-written {𝓁} : needs.store_u64x2-returns-clause-written-goal {𝓁}
+store_u64x2-returns-clause-written known l hl =
+    let hlen : length known.chunk_at_mut.result.new ≡ 2 =
+        ap length (known.end-value ∙ known.to_array-chunk_at_mut.ensures.value) ∙ known.ranges.v-length in
+    let hnew : known.args.out.new
+             ≡ take known.args.off known.args.out.old ++ known.args.v ++ drop (known.args.off + 2) known.args.out.old =
+        grind_qf (known.chunk_at_mut.ensures.after hlen) in
+    floor_splice_written 2 known.args.out.old known.args.out.new known.args.v known.args.off l
+      known.requires known.ranges.v-length hnew hl
+
+pub store_u64x2-returns-clause-outside {𝓁} : needs.store_u64x2-returns-clause-outside-goal {𝓁}
+store_u64x2-returns-clause-outside known k hout =
+    let hlen : length known.chunk_at_mut.result.new ≡ 2 =
+        ap length (known.end-value ∙ known.to_array-chunk_at_mut.ensures.value) ∙ known.ranges.v-length in
+    let hnew : known.args.out.new
+             ≡ take known.args.off known.args.out.old ++ known.args.v ++ drop (known.args.off + 2) known.args.out.old =
+        grind_qf (known.chunk_at_mut.ensures.after hlen) in
+    floor_splice_outside 2 known.args.out.old known.args.out.new known.args.v known.args.off k
+      known.requires known.ranges.v-length hnew hout
+
+u64_elem_eq_of_get_or : (a b : List ℕ) (i j : ℕ)
+    → i < length a → j < length b → get_or a i 0 ≡ get_or b j 0 → get_elem? a i ≡ get_elem? b j
+u64_elem_eq_of_get_or a b i j hi hj h =
+    get_elem?-eq-get_or a 0 hi ∙ ap Some h ∙ sym (get_elem?-eq-get_or b 0 hj)
+
+-- ============================================================================
+-- 2. `reduce_sum_u64_floor` (4x `u64x8` SIMD reduction)
+-- ============================================================================
+
+pub reduce_sum_u64_floor-sum_floor_main-init {𝓁} : needs.reduce_sum_u64_floor-sum_floor_main-init-goal {𝓁}
+unfolding replicate
+reduce_sum_u64_floor-sum_floor_main-init known =
+    let s0 : sum_nat known.splat-v0.result ≡ 0 = ap sum_nat known.splat-v0.ensures.value in
+    let s1 : sum_nat known.splat-v1.result ≡ 0 = ap sum_nat known.splat-v1.ensures.value in
+    let s2 : sum_nat known.splat-v2.result ≡ 0 = ap sum_nat known.splat-v2.ensures.value in
+    let s3 : sum_nat known.splat-v3.result ≡ 0 = ap sum_nat known.splat-v3.ensures.value in
+    let hsum : (sum_nat known.splat-v0.result + sum_nat known.splat-v1.result
+                + sum_nat known.splat-v2.result + sum_nat known.splat-v3.result) % U64_MOD
+               ≡ sum_u64 (take 0 known.args.xs.now) =
+        (λ j. (s0 j + s1 j + s2 j + s3 j) % U64_MOD) in
+    (omega, omega, known.splat-v0.range-length, known.splat-v1.range-length,
+     known.splat-v2.range-length, known.splat-v3.range-length, hsum)
+
+pub reduce_sum_u64_floor-sum_floor_main-preserved {𝓁} : needs.reduce_sum_u64_floor-sum_floor_main-preserved-goal {𝓁}
+reduce_sum_u64_floor-sum_floor_main-preserved known =
+    let inv = known.sum_floor_main.invariant in
+    let xs = known.args.xs.now in
+    let i0 = known.sum_floor_main.i in
+    let v0 = known.sum_floor_main.v0 in
+    let v1 = known.sum_floor_main.v1 in
+    let v2 = known.sum_floor_main.v2 in
+    let v3 = known.sum_floor_main.v3 in
+    let c0 = known.load_u64x8.result in
+    let c1 = known.load_u64x8-2.result in
+    let c2 = known.load_u64x8-3.result in
+    let c3 = known.load_u64x8-4.result in
+    let n0 = known.add-v0.result in
+    let n1 = known.add-v1.result in
+    let n2 = known.add-v2.result in
+    let n3 = known.add-v3.result in
+    let e0 : sum_nat n0 % U64_MOD ≡ (sum_nat v0 + sum_nat c0) % U64_MOD =
+        ap (λ v. sum_nat v % U64_MOD) known.add-v0.ensures.value
+        ∙ sum_nat_zip_add_u64 v0 c0 (inv.2 ∙ sym known.load_u64x8.range-length) in
+    let e1 : sum_nat n1 % U64_MOD ≡ (sum_nat v1 + sum_nat c1) % U64_MOD =
+        ap (λ v. sum_nat v % U64_MOD) known.add-v1.ensures.value
+        ∙ sum_nat_zip_add_u64 v1 c1 (inv.3 ∙ sym known.load_u64x8-2.range-length) in
+    let e2 : sum_nat n2 % U64_MOD ≡ (sum_nat v2 + sum_nat c2) % U64_MOD =
+        ap (λ v. sum_nat v % U64_MOD) known.add-v2.ensures.value
+        ∙ sum_nat_zip_add_u64 v2 c2 (inv.4 ∙ sym known.load_u64x8-3.range-length) in
+    let e3 : sum_nat n3 % U64_MOD ≡ (sum_nat v3 + sum_nat c3) % U64_MOD =
+        ap (λ v. sum_nat v % U64_MOD) known.add-v3.ensures.value
+        ∙ sum_nat_zip_add_u64 v3 c3 (inv.5 ∙ sym known.load_u64x8-4.range-length) in
+    let m_lhs : (sum_nat n0 + sum_nat n1 + sum_nat n2 + sum_nat n3) % U64_MOD
+              ≡ (sum_nat n0 % U64_MOD + sum_nat n1 % U64_MOD + sum_nat n2 % U64_MOD + sum_nat n3 % U64_MOD) % U64_MOD =
+        let p01 : (sum_nat n0 + sum_nat n1) % U64_MOD ≡ (sum_nat n0 % U64_MOD + sum_nat n1 % U64_MOD) % U64_MOD =
+            sym (mod-add-mod (sum_nat n0) U64_MOD (sum_nat n1 % U64_MOD) ∙ add-mod-mod (sum_nat n0) (sum_nat n1) U64_MOD) in
+        let p23 : (sum_nat n2 + sum_nat n3) % U64_MOD ≡ (sum_nat n2 % U64_MOD + sum_nat n3 % U64_MOD) % U64_MOD =
+            sym (mod-add-mod (sum_nat n2) U64_MOD (sum_nat n3 % U64_MOD) ∙ add-mod-mod (sum_nat n2) (sum_nat n3) U64_MOD) in
+        sym (floor_mod_add_pair (sum_nat n0) (sum_nat n1) (sum_nat n2) (sum_nat n3))
+        ∙ (λ j. (p01 j + p23 j) % U64_MOD)
+        ∙ floor_mod_add_pair (sum_nat n0 % U64_MOD) (sum_nat n1 % U64_MOD) (sum_nat n2 % U64_MOD) (sum_nat n3 % U64_MOD) in
+    let step_mod :
+        (sum_nat n0 + sum_nat n1 + sum_nat n2 + sum_nat n3) % U64_MOD
+        ≡ ((sum_nat v0 + sum_nat v1 + sum_nat v2 + sum_nat v3) % U64_MOD
+           + sum_nat c0 + sum_nat c1 + sum_nat c2 + sum_nat c3) % U64_MOD =
+        m_lhs
+        ∙ (λ j. (e0 j + e1 j + e2 j + e3 j) % U64_MOD)
+        ∙ floor_mod_add4_step (sum_nat v0) (sum_nat v1) (sum_nat v2) (sum_nat v3)
+            (sum_nat c0) (sum_nat c1) (sum_nat c2) (sum_nat c3) in
+    let sc0 : sum_nat c0 ≡ sum_nat (take 8 (drop i0 xs)) = ap sum_nat known.load_u64x8.ensures.value in
+    let sc1 : sum_nat c1 ≡ sum_nat (take 8 (drop (i0 + 8) xs)) = ap sum_nat known.load_u64x8-2.ensures.value in
+    let sc2 : sum_nat c2 ≡ sum_nat (take 8 (drop (i0 + 16) xs)) = ap sum_nat known.load_u64x8-3.ensures.value in
+    let sc3 : sum_nat c3 ≡ sum_nat (take 8 (drop (i0 + 24) xs)) = ap sum_nat known.load_u64x8-4.ensures.value in
+    let t1 = sum_nat_take_add xs i0 8 in
+    let t2 : sum_nat (take (i0 + 16) xs) ≡ sum_nat (take (i0 + 8) xs) + sum_nat (take 8 (drop (i0 + 8) xs)) =
+        ap (λ k. sum_nat (take k xs)) omega ∙ sum_nat_take_add xs (i0 + 8) 8 in
+    let t3 : sum_nat (take (i0 + 24) xs) ≡ sum_nat (take (i0 + 16) xs) + sum_nat (take 8 (drop (i0 + 16) xs)) =
+        ap (λ k. sum_nat (take k xs)) omega ∙ sum_nat_take_add xs (i0 + 16) 8 in
+    let t4 : sum_nat (take (i0 + 32) xs) ≡ sum_nat (take (i0 + 24) xs) + sum_nat (take 8 (drop (i0 + 24) xs)) =
+        ap (λ k. sum_nat (take k xs)) omega ∙ sum_nat_take_add xs (i0 + 24) 8 in
+    let t_all : sum_nat (take (i0 + 32) xs)
+              ≡ sum_nat (take i0 xs) + sum_nat c0 + sum_nat c1 + sum_nat c2 + sum_nat c3 =
+        omega (t1, t2, t3, t4, sc0, sc1, sc2, sc3) in
+    let final_sum : (sum_nat n0 + sum_nat n1 + sum_nat n2 + sum_nat n3) % U64_MOD
+                  ≡ sum_u64 (take known.i.result xs) =
+        step_mod
+        ∙ ap (λ z. (z + sum_nat c0 + sum_nat c1 + sum_nat c2 + sum_nat c3) % U64_MOD) inv.6
+        ∙ ap (λ z. z % U64_MOD) (let a : sum_nat (take i0 xs) % U64_MOD + sum_nat c0 + sum_nat c1 + sum_nat c2 + sum_nat c3 ≡ sum_nat (take i0 xs) % U64_MOD + (sum_nat c0 + sum_nat c1 + sum_nat c2 + sum_nat c3) = omega in a)
+        ∙ mod-add-mod (sum_nat (take i0 xs)) U64_MOD (sum_nat c0 + sum_nat c1 + sum_nat c2 + sum_nat c3)
+        ∙ ap (λ z. z % U64_MOD) (omega t_all)
+        ∙ ap (λ k. sum_u64 (take k xs)) (sym known.i.is) in
+    (omega, omega, known.add-v0.range-length, known.add-v1.range-length,
+     known.add-v2.range-length, known.add-v3.range-length, final_sum)
+
+pub reduce_sum_u64_floor-sum_floor_tail-init {𝓁} : needs.reduce_sum_u64_floor-sum_floor_tail-init-goal {𝓁}
+reduce_sum_u64_floor-sum_floor_tail-init known =
+    let inv = known.sum_floor_main.invariant in
+    let v0 = known.sum_floor_main.v0 in
+    let v1 = known.sum_floor_main.v1 in
+    let v2 = known.sum_floor_main.v2 in
+    let v3 = known.sum_floor_main.v3 in
+    let v01 = known.add.result in
+    let v23 = known.add-2.result in
+    let v = known.add-3.result in
+    let e01 : sum_nat v01 % U64_MOD ≡ (sum_nat v0 + sum_nat v1) % U64_MOD =
+        ap (λ l. sum_nat l % U64_MOD) known.add.ensures.value
+        ∙ sum_nat_zip_add_u64 v0 v1 (inv.2 ∙ sym inv.3) in
+    let e23 : sum_nat v23 % U64_MOD ≡ (sum_nat v2 + sum_nat v3) % U64_MOD =
+        ap (λ l. sum_nat l % U64_MOD) known.add-2.ensures.value
+        ∙ sum_nat_zip_add_u64 v2 v3 (inv.4 ∙ sym inv.5) in
+    let ev : sum_nat v % U64_MOD ≡ (sum_nat v0 + sum_nat v1 + sum_nat v2 + sum_nat v3) % U64_MOD =
+        ap (λ l. sum_nat l % U64_MOD) known.add-3.ensures.value
+        ∙ sum_nat_zip_add_u64 v01 v23 (known.add.range-length ∙ sym known.add-2.range-length)
+        ∙ sym (mod-add-mod (sum_nat v01) U64_MOD (sum_nat v23 % U64_MOD) ∙ add-mod-mod (sum_nat v01) (sum_nat v23) U64_MOD)
+        ∙ (λ j. (e01 j + e23 j) % U64_MOD)
+        ∙ floor_mod_add_pair (sum_nat v0) (sum_nat v1) (sum_nat v2) (sum_nat v3) in
+    let hacc : known.reduce_sum-acc.result ≡ sum_u64 (take known.sum_floor_main.i known.args.xs.now) =
+        known.reduce_sum-acc.ensures.value
+        ∙ foldl_add_u64 0 v omega
+        ∙ ap (λ z. z % U64_MOD) omega
+        ∙ ev
+        ∙ inv.6 in
+    (omega, hacc)
+
+-- ============================================================================
+-- 3. `inscan_u64_simd` and `exscan_u64_floor`
+-- ============================================================================
+
+pub inscan_u64_simd-inscan_floor_main-init {𝓁} : needs.inscan_u64_simd-inscan_floor_main-init-goal {𝓁}
+unfolding replicate
+inscan_u64_simd-inscan_floor_main-init known =
+    (omega, omega, known.requires, known.splat-zero.ensures.value, λ _ hk. absurd omega)
+
+pub inscan_u64_simd-inscan_floor_main-preserved {𝓁} : needs.inscan_u64_simd-inscan_floor_main-preserved-goal {𝓁}
+unfolding zip_with replicate
+inscan_u64_simd-inscan_floor_main-preserved known =
+    let inv = known.inscan_floor_main.invariant in
+    let inp = known.args.inp.now in
+    let i0 = known.inscan_floor_main.i in
+    let acc = sum_u64 (take i0 inp) in
+    let hlen_inp : i0 + 4 ≤ length inp =
+        omega (inv.0, inv.1, known.len-n.ensures.value, known.limit.is, known.inscan_floor_main-test.is) in
+    let x0 = get_or inp i0 0 in
+    let x1 = get_or inp (i0 + 1) 0 in
+    let x2 = get_or inp (i0 + 2) 0 in
+    let x3 = get_or inp (i0 + 3) 0 in
+    let at0 : get_elem? inp i0 ≡ Some x0 = get_elem?-eq-get_or inp 0 omega in
+    let at1 : get_elem? inp (i0 + 1) ≡ Some x1 = get_elem?-eq-get_or inp 0 omega in
+    let at2 : get_elem? inp (i0 + 2) ≡ Some x2 = get_elem?-eq-get_or inp 0 omega in
+    let at3 : get_elem? inp (i0 + 3) ≡ Some x3 = get_elem?-eq-get_or inp 0 omega in
+    let hx0_eq : known.load_u64x2-x0.result ≡ [ x0, x1 ] =
+        let e0 : get_or (take 2 (drop i0 inp)) 0 0 ≡ x0 =
+            get_or-take 2 (drop i0 inp) 0 0 omega ∙ get_or-drop i0 inp 0 0 ∙ ap (λ k. get_or inp k 0) omega in
+        let e1 : get_or (take 2 (drop i0 inp)) 1 0 ≡ x1 =
+            get_or-take 2 (drop i0 inp) 1 0 omega ∙ get_or-drop i0 inp 1 0 in
+        list_eq2 known.load_u64x2-x0.result known.load_u64x2-x0.range-length
+        ∙ (λ j. [ (ap (λ l. get_or l 0 0) known.load_u64x2-x0.ensures.value ∙ e0) j,
+                  (ap (λ l. get_or l 1 0) known.load_u64x2-x0.ensures.value ∙ e1) j ]) in
+    let hx1_eq : known.load_u64x2-x1.result ≡ [ x2, x3 ] =
+        let e2 : get_or (take 2 (drop (i0 + 2) inp)) 0 0 ≡ x2 =
+            get_or-take 2 (drop (i0 + 2) inp) 0 0 omega ∙ get_or-drop (i0 + 2) inp 0 0 ∙ ap (λ k. get_or inp k 0) omega in
+        let e3 : get_or (take 2 (drop (i0 + 2) inp)) 1 0 ≡ x3 =
+            get_or-take 2 (drop (i0 + 2) inp) 1 0 omega ∙ get_or-drop (i0 + 2) inp 1 0 ∙ ap (λ k. get_or inp k 0) omega in
+        list_eq2 known.load_u64x2-x1.result known.load_u64x2-x1.range-length
+        ∙ (λ j. [ (ap (λ l. get_or l 0 0) known.load_u64x2-x1.ensures.value ∙ e2) j,
+                  (ap (λ l. get_or l 1 0) known.load_u64x2-x1.ensures.value ∙ e3) j ]) in
+    let p00 = (x0 + 0) % U64_MOD in
+    let p01 = (x1 + x0) % U64_MOD in
+    let p10 = (x2 + 0) % U64_MOD in
+    let p11 = (x3 + x2) % U64_MOD in
+    let hp0 : known.add-p0.result ≡ [ p00, p01 ] =
+        grind_qf (known.add-p0.ensures.value, known.splat-zero.ensures.value, hx0_eq) in
+    let hp1 : known.add-p1.result ≡ [ p10, p11 ] =
+        grind_qf (known.add-p1.ensures.value, known.splat-zero.ensures.value, hx1_eq) in
+    let hs0 : known.s0.result ≡ [ p01, p01 ] =
+        grind_qf (known.s0.is, hp0) in
+    let q10 = (p10 + p01) % U64_MOD in
+    let q11 = (p11 + p01) % U64_MOD in
+    let hq1 : known.add-q1.result ≡ [ q10, q11 ] =
+        grind_qf (known.add-q1.ensures.value, hp1, hs0) in
+    let hblk : known.blk.result ≡ [ q11, q11 ] =
+        grind_qf (known.blk.is, hq1) in
+    let y0 = (p00 + acc) % U64_MOD in
+    let y1 = (p01 + acc) % U64_MOD in
+    let y2 = (q10 + acc) % U64_MOD in
+    let y3 = (q11 + acc) % U64_MOD in
+    let acc_next = (acc + q11) % U64_MOD in
+    let hout0 : known.add.result ≡ [ y0, y1 ] =
+        grind_qf (known.add.ensures.value, hp0, inv.3) in
+    let hout1 : known.add-2.result ≡ [ y2, y3 ] =
+        grind_qf (known.add-2.ensures.value, hq1, inv.3) in
+    let hvacc : known.add-v_acc.result ≡ [ acc_next, acc_next ] =
+        grind_qf (known.add-v_acc.ensures.value, inv.3, hblk) in
+    let t1 : sum_u64 (take (i0 + 1) inp) ≡ (acc + x0) % U64_MOD =
+        floor_sum_u64_take_next inp i0 x0 at0 in
+    let t2 : sum_u64 (take (i0 + 2) inp) ≡ (acc + x0 + x1) % U64_MOD =
+        ap (λ k. sum_u64 (take k inp)) omega
+        ∙ floor_sum_u64_take_next inp (i0 + 1) x1 at1
+        ∙ ap (λ z. (z + x1) % U64_MOD) t1
+        ∙ mod-add-mod (acc + x0) U64_MOD x1 in
+    let t3 : sum_u64 (take (i0 + 3) inp) ≡ (acc + x0 + x1 + x2) % U64_MOD =
+        ap (λ k. sum_u64 (take k inp)) omega
+        ∙ floor_sum_u64_take_next inp (i0 + 2) x2 at2
+        ∙ ap (λ z. (z + x2) % U64_MOD) t2
+        ∙ mod-add-mod (acc + x0 + x1) U64_MOD x2 in
+    let t4 : sum_u64 (take (i0 + 4) inp) ≡ (acc + x0 + x1 + x2 + x3) % U64_MOD =
+        ap (λ k. sum_u64 (take k inp)) omega
+        ∙ floor_sum_u64_take_next inp (i0 + 3) x3 at3
+        ∙ ap (λ z. (z + x3) % U64_MOD) t3
+        ∙ mod-add-mod (acc + x0 + x1 + x2) U64_MOD x3 in
+    let hy0 : y0 ≡ sum_u64 (take (i0 + 1) inp) =
+        mod-add-mod (x0 + 0) U64_MOD acc ∙ ap (λ z. z % U64_MOD) omega ∙ sym t1 in
+    let hy1 : y1 ≡ sum_u64 (take (i0 + 2) inp) =
+        mod-add-mod (x1 + x0) U64_MOD acc ∙ ap (λ z. z % U64_MOD) omega ∙ sym t2 in
+    let hq10_mod : q10 ≡ (x0 + x1 + x2) % U64_MOD =
+        floor_mod_add_pair x2 0 x1 x0 ∙ ap (λ z. z % U64_MOD) omega in
+    let hq11_mod : q11 ≡ (x0 + x1 + x2 + x3) % U64_MOD =
+        floor_mod_add_pair x3 x2 x1 x0 ∙ ap (λ z. z % U64_MOD) omega in
+    let hy2 : y2 ≡ sum_u64 (take (i0 + 3) inp) =
+        ap (λ z. (z + acc) % U64_MOD) hq10_mod
+        ∙ mod-add-mod (x0 + x1 + x2) U64_MOD acc
+        ∙ ap (λ z. z % U64_MOD) omega
+        ∙ sym t3 in
+    let hy3 : y3 ≡ sum_u64 (take (i0 + 4) inp) =
+        ap (λ z. (z + acc) % U64_MOD) hq11_mod
+        ∙ mod-add-mod (x0 + x1 + x2 + x3) U64_MOD acc
+        ∙ ap (λ z. z % U64_MOD) omega
+        ∙ sym t4 in
+    let hacc_n : acc_next ≡ sum_u64 (take known.i.result inp) =
+        ap (λ z. z % U64_MOD) omega ∙ hy3 ∙ ap (λ k. sum_u64 (take k inp)) (sym known.i.is) in
+    let hvacc_goal : known.add-v_acc.result ≡ [ sum_u64 (take known.i.result inp), sum_u64 (take known.i.result inp) ] =
+        hvacc ∙ (λ j. [ hacc_n j, hacc_n j ]) in
+    let hlen_out : length known.borrow-store_u64x2-2.new ≡ length inp =
+        known.store_u64x2-2.ensures.len ∙ known.store_u64x2.ensures.len ∙ inv.2 in
+    let helems : (k : ℕ) → k < known.i.result → get_elem? known.borrow-store_u64x2-2.new k ≡ Some (sum_u64 (take (k + 1) inp)) =
+        λ k hk.
+          let c : (k < i0) ⊎ (k ≡ i0) ⊎ (k ≡ i0 + 1) ⊎ (k ≡ i0 + 2) ⊎ (k ≡ i0 + 3) = omega in
+          elim c [
+            inl hlt ↦
+              known.store_u64x2-2.ensures.outside k (inl omega)
+              ∙ known.store_u64x2.ensures.outside k (inl hlt)
+              ∙ inv.4 k hlt
+          | inr r1 ↦ elim r1 [
+              inl heq0 ↦
+                known.store_u64x2-2.ensures.outside k (inl omega)
+                ∙ ap (get_elem? known.borrow-store_u64x2.new) (omega heq0)
+                ∙ known.store_u64x2.ensures.written 0 omega
+                ∙ ap (λ v. get_elem? v 0) hout0
+                ∙ ap Some (hy0 ∙ ap (λ idx. sum_u64 (take idx inp)) (omega heq0))
+            | inr r2 ↦ elim r2 [
+                inl heq1 ↦
+                  known.store_u64x2-2.ensures.outside k (inl omega)
+                  ∙ ap (get_elem? known.borrow-store_u64x2.new) (omega heq1)
+                  ∙ known.store_u64x2.ensures.written 1 omega
+                  ∙ ap (λ v. get_elem? v 1) hout0
+                  ∙ ap Some (hy1 ∙ ap (λ idx. sum_u64 (take idx inp)) (omega heq1))
+              | inr r3 ↦ elim r3 [
+                  inl heq2 ↦
+                    ap (get_elem? known.borrow-store_u64x2-2.new) (omega heq2)
+                    ∙ known.store_u64x2-2.ensures.written 0 omega
+                    ∙ ap (λ v. get_elem? v 0) hout1
+                    ∙ ap Some (hy2 ∙ ap (λ idx. sum_u64 (take idx inp)) (omega heq2))
+                | inr heq3 ↦
+                    ap (get_elem? known.borrow-store_u64x2-2.new) (omega heq3)
+                    ∙ known.store_u64x2-2.ensures.written 1 omega
+                    ∙ ap (λ v. get_elem? v 1) hout1
+                    ∙ ap Some (hy3 ∙ ap (λ idx. sum_u64 (take idx inp)) (omega heq3))
+                ]
+              ]
+            ]
+          ] in
+    (omega, omega, hlen_out, hvacc_goal, helems)
+
+pub exscan_u64_floor-returns-clause-total {𝓁} : needs.exscan_u64_floor-returns-clause-total-goal {𝓁}
+exscan_u64_floor-returns-clause-total known =
+    let inp = known.args.inp.now in
+    let n = known.len-n.result in
+    let m = known.m.result in
+    let hprev : known.inscan_u64_simd-prev.result ≡ sum_u64 (take m inp) =
+        known.inscan_u64_simd-prev.ensures.total ∙ ap sum_u64 known.index.ensures.value in
+    let hstep : sum_u64 (take (m + 1) inp) ≡ (sum_u64 (take m inp) + known.element-inp.value) % U64_MOD =
+        floor_sum_u64_take_next inp m known.element-inp.value known.element-inp.is in
+    known.wrapping_add.ensures.value
+    ∙ ap (λ z. (z + known.element-inp.value) % U64_MOD) hprev
+    ∙ sym hstep
+    ∙ floor_sum_u64_take_len inp (m + 1) (omega (known.m.is, known.len-n.ensures.value, known.if-n-eq0.is))
+
+pub exscan_u64_floor-returns-clause-elems {𝓁} : needs.exscan_u64_floor-returns-clause-elems-goal {𝓁}
+exscan_u64_floor-returns-clause-elems known i hi =
+    let inp = known.args.inp.now in
+    let out0 = set known.args.out.old 0 0 in
+    let n = known.len-n.result in
+    let m = known.m.result in
+    let len0 : length out0 ≡ length inp = length-set known.args.out.old 0 0 ∙ known.requires in
+    let hsub_len : length known.borrow.new ≡ m =
+        known.inscan_u64_simd-prev.ensures.len
+        ∙ ap length known.index.ensures.value
+        ∙ length-take m inp
+        ∙ omega (known.m.is, known.len-n.ensures.value) in
+    let htake1 : take 1 (take n out0) ≡ take 1 out0 =
+        take_take_le 1 n out0 (omega known.if-n-eq0.is) in
+    let hout_new : known.args.out.new ≡ take 1 out0 ++ known.borrow.new ++ drop n out0 =
+        let lend = known.index-2.ensures.value in
+        known.end-out
+        ∙ lend.1
+        ∙ (λ j. htake1 j ++ known.end-value j ++ drop n out0) in
+    let cmp : (i ≡ 0) ⊎ (1 ≤ i) = omega in
+    elim cmp [
+      inl hz ↦
+        ap (get_elem? known.args.out.new) hz
+        ∙ floor_splice_outside m out0 known.args.out.new known.borrow.new 1 0
+            (omega (len0, known.m.is, known.len-n.ensures.value, known.if-n-eq0.is))
+            hsub_len
+            (hout_new ∙ ap (λ k. take 1 out0 ++ known.borrow.new ++ drop k out0) (omega (known.m.is, known.len-n.ensures.value, known.if-n-eq0.is)))
+            (inl omega)
+        ∙ at_set_same known.args.out.old 0 0 (omega (known.requires, known.len-n.ensures.value, known.if-n-eq0.is))
+        ∙ ap (λ k. Some (sum_u64 (take k inp))) (sym hz)
+    | inr hpos ↦
+        let idx = i - 1 in
+        let h_in : get_elem? known.args.out.new i ≡ get_elem? known.borrow.new idx =
+            ap (get_elem? known.args.out.new) (omega hpos)
+            ∙ floor_splice_written m out0 known.args.out.new known.borrow.new 1 idx
+                (omega (len0, known.m.is, known.len-n.ensures.value, known.if-n-eq0.is))
+                hsub_len
+                (hout_new ∙ ap (λ k. take 1 out0 ++ known.borrow.new ++ drop k out0) (omega (known.m.is, known.len-n.ensures.value, known.if-n-eq0.is)))
+                (omega (hi, known.m.is, known.len-n.ensures.value, hpos)) in
+        let h_val : get_elem? known.borrow.new idx ≡ Some (sum_u64 (take (idx + 1) known.index.result.now)) =
+            known.inscan_u64_simd-prev.ensures.elems idx
+              (omega (ap length known.index.ensures.value, length-take m inp, hi, known.m.is, known.len-n.ensures.value, hpos)) in
+        let h_take : take (idx + 1) known.index.result.now ≡ take i inp =
+            ap (take (idx + 1)) known.index.ensures.value
+            ∙ take_take_le (idx + 1) m inp (omega (hi, known.m.is, known.len-n.ensures.value, hpos))
+            ∙ ap (λ k. take k inp) (omega hpos) in
+        h_in ∙ h_val ∙ ap (λ l. Some (sum_u64 l)) h_take
+    ]
+
+-- ============================================================================
+-- 4. `xorshift64_fill_16x64_mul`, `xorshift64_transpose_sub1_16x64`, and `xorshift64_batch_floor`
+--    (`xorshift64_jump256`, `xorshift64_step_scalar`, `xorshift64_step_u64x4_mul`, `store_u64x4`
+--     are proved in `@rattle_dsp_proofs//dsp_core`.)
+-- ============================================================================
+
+floor_xorshift64_state_after_add : (s m n : ℕ)
+    → xorshift64_state_after (xorshift64_state_after s m) n ≡ xorshift64_state_after s (m + n)
+floor_xorshift64_state_after_add s zero n =
+    let h : n ≡ 0 + n = omega in
+    ap (xorshift64_state_after s) h
+floor_xorshift64_state_after_add s (suc m) n =
+    let h : suc (m + n) ≡ suc m + n = omega in
+    floor_xorshift64_state_after_add (xorshift64_step_state s) m n ∙ ap (xorshift64_state_after s) h
+
+-- Helper: `get_elem? (map f xs) l ≡ Some (f y)` when `get_elem? xs l ≡ Some y`
+get_elem?_map : (f : ℕ → ℕ) (xs : List ℕ) (l y : ℕ)
+    → get_elem? xs l ≡ Some y → get_elem? (map f xs) l ≡ Some (f y)
+get_elem?_map _ [] _ _ h = absurd (grind_qf h)
+get_elem?_map f (_ ∷ _) zero _ h = ap (λ z. Some (f z)) (some_inj.0 h)
+get_elem?_map f (_ ∷ xs) (suc l) y h = get_elem?_map f xs l y h
+
+-- Helper: `floor_lane16` picks lane `k % 4` from `s0`, `s1`, `s2`, or `s3`
+lane16_assoc : (s0 s1 s2 s3 : List ℕ)
+    → ((s0 ++ s1) ++ s2) ++ s3 ≡ s0 ++ (s1 ++ (s2 ++ s3))
+lane16_assoc s0 s1 s2 s3 = append_assoc (s0 ++ s1) s2 s3 ∙ append_assoc s0 s1 (s2 ++ s3)
+
+lane16_s0 : (s0 s1 s2 s3 : List ℕ) (l : ℕ) → length s0 ≡ 4 → l < 4
+    → floor_lane16 s0 s1 s2 s3 l ≡ floor_lane_u64 s0 l
+lane16_s0 s0 s1 s2 s3 l h0 hl =
+    ap (λ xs. get_or xs l 0) (lane16_assoc s0 s1 s2 s3)
+    ∙ get_or-append s0 (s1 ++ (s2 ++ s3)) 0 l (omega (h0, hl))
+
+lane16_s1 : (s0 s1 s2 s3 : List ℕ) (l : ℕ) → length s0 ≡ 4 → length s1 ≡ 4 → l < 4
+    → floor_lane16 s0 s1 s2 s3 (4 + l) ≡ floor_lane_u64 s1 l
+lane16_s1 s0 s1 s2 s3 l h0 h1 hl =
+    ap (λ xs. get_or xs (4 + l) 0) (lane16_assoc s0 s1 s2 s3)
+    ∙ get_or-append_right s0 (s1 ++ (s2 ++ s3)) 0 (4 + l) (omega h0)
+    ∙ ap (λ i. get_or (s1 ++ (s2 ++ s3)) i 0) (omega h0)
+    ∙ get_or-append s1 (s2 ++ s3) 0 l (omega (h1, hl))
+
+lane16_s2 : (s0 s1 s2 s3 : List ℕ) (l : ℕ) → length s0 ≡ 4 → length s1 ≡ 4 → length s2 ≡ 4 → l < 4
+    → floor_lane16 s0 s1 s2 s3 (8 + l) ≡ floor_lane_u64 s2 l
+lane16_s2 s0 s1 s2 s3 l h0 h1 h2 hl =
+    ap (λ xs. get_or xs (8 + l) 0) (lane16_assoc s0 s1 s2 s3)
+    ∙ get_or-append_right s0 (s1 ++ (s2 ++ s3)) 0 (8 + l) (omega h0)
+    ∙ ap (λ i. get_or (s1 ++ (s2 ++ s3)) i 0) (omega h0)
+    ∙ get_or-append_right s1 (s2 ++ s3) 0 (4 + l) (omega h1)
+    ∙ ap (λ i. get_or (s2 ++ s3) i 0) (omega h1)
+    ∙ get_or-append s2 s3 0 l (omega (h2, hl))
+
+lane16_s3 : (s0 s1 s2 s3 : List ℕ) (l : ℕ) → length s0 ≡ 4 → length s1 ≡ 4 → length s2 ≡ 4 → l < 4
+    → floor_lane16 s0 s1 s2 s3 (12 + l) ≡ floor_lane_u64 s3 l
+lane16_s3 s0 s1 s2 s3 l h0 h1 h2 hl =
+    ap (λ xs. get_or xs (12 + l) 0) (lane16_assoc s0 s1 s2 s3)
+    ∙ get_or-append_right s0 (s1 ++ (s2 ++ s3)) 0 (12 + l) (omega h0)
+    ∙ ap (λ i. get_or (s1 ++ (s2 ++ s3)) i 0) (omega h0)
+    ∙ get_or-append_right s1 (s2 ++ s3) 0 (8 + l) (omega h1)
+    ∙ ap (λ i. get_or (s2 ++ s3) i 0) (omega h1)
+    ∙ get_or-append_right s2 s3 0 (4 + l) (omega h2)
+    ∙ ap (λ i. get_or s3 i 0) (omega h2)
+
+pub xorshift64_fill_16x64_mul-rng_fill_tile-preserved {𝓁} : needs.xorshift64_fill_16x64_mul-rng_fill_tile-preserved-goal {𝓁}
+xorshift64_fill_16x64_mul-rng_fill_tile-preserved known =
+    let inv = known.rng_fill_tile.invariant in
+    let j0 = known.rng_fill_tile.j in
+    let s0 = known.args.s0 in
+    let s1 = known.args.s1 in
+    let s2 = known.args.s2 in
+    let s3 = known.args.s3 in
+    let hlen0 : length known.borrow-store_u64x4.new ≡ 1024 = known.store_u64x4.ensures.len ∙ inv.1 in
+    let hlen1 : length known.borrow-store_u64x4-2.new ≡ 1024 = known.store_u64x4-2.ensures.len ∙ hlen0 in
+    let hlen2 : length known.borrow-store_u64x4-3.new ≡ 1024 = known.store_u64x4-3.ensures.len ∙ hlen1 in
+    let hlen : length known.borrow-store_u64x4-4.new ≡ 1024 = known.store_u64x4-4.ensures.len ∙ hlen2 in
+    let hst0 : (l : ℕ) → l < 4 → get_elem? known.xorshift64_step_u64x4_mul-n0.result.0 l
+                                  ≡ Some (xorshift64_state_after (floor_lane_u64 s0 l) known.j.result) =
+        λ l hl.
+          ap (λ v. get_elem? v l) known.xorshift64_step_u64x4_mul-n0.ensures.next_state
+          ∙ get_elem?_map xorshift64_step_state known.rng_fill_tile.v0 l _ (inv.2 l hl)
+          ∙ ap Some (sym (floor_state_after_add1 (floor_lane_u64 s0 l) j0) ∙ ap (xorshift64_state_after (floor_lane_u64 s0 l)) (sym known.j.is)) in
+    let hst1 : (l : ℕ) → l < 4 → get_elem? known.xorshift64_step_u64x4_mul-n1.result.0 l
+                                  ≡ Some (xorshift64_state_after (floor_lane_u64 s1 l) known.j.result) =
+        λ l hl.
+          ap (λ v. get_elem? v l) known.xorshift64_step_u64x4_mul-n1.ensures.next_state
+          ∙ get_elem?_map xorshift64_step_state known.rng_fill_tile.v1 l _ (inv.3 l hl)
+          ∙ ap Some (sym (floor_state_after_add1 (floor_lane_u64 s1 l) j0) ∙ ap (xorshift64_state_after (floor_lane_u64 s1 l)) (sym known.j.is)) in
+    let hst2 : (l : ℕ) → l < 4 → get_elem? known.xorshift64_step_u64x4_mul-n2.result.0 l
+                                  ≡ Some (xorshift64_state_after (floor_lane_u64 s2 l) known.j.result) =
+        λ l hl.
+          ap (λ v. get_elem? v l) known.xorshift64_step_u64x4_mul-n2.ensures.next_state
+          ∙ get_elem?_map xorshift64_step_state known.rng_fill_tile.v2 l _ (inv.4 l hl)
+          ∙ ap Some (sym (floor_state_after_add1 (floor_lane_u64 s2 l) j0) ∙ ap (xorshift64_state_after (floor_lane_u64 s2 l)) (sym known.j.is)) in
+    let hst3 : (l : ℕ) → l < 4 → get_elem? known.xorshift64_step_u64x4_mul-n3.result.0 l
+                                  ≡ Some (xorshift64_state_after (floor_lane_u64 s3 l) known.j.result) =
+        λ l hl.
+          ap (λ v. get_elem? v l) known.xorshift64_step_u64x4_mul-n3.ensures.next_state
+          ∙ get_elem?_map xorshift64_step_state known.rng_fill_tile.v3 l _ (inv.5 l hl)
+          ∙ ap Some (sym (floor_state_after_add1 (floor_lane_u64 s3 l) j0) ∙ ap (xorshift64_state_after (floor_lane_u64 s3 l)) (sym known.j.is)) in
+    let hbuf : (t : ℕ) → t < known.j.result → (k : ℕ) → k < 16
+             → get_elem? known.borrow-store_u64x4-4.new (t * 16 + k)
+               ≡ Some (xorshift64_mul (xorshift64_step_state (xorshift64_state_after (floor_lane16 s0 s1 s2 s3 k) t))) =
+        λ t ht k hk.
+          let idx = t * 16 + k in
+          let hidx_lt : idx < 1024 = omega (ht, hk, known.j.is, known.rng_fill_tile-test.is) in
+          let cmp : (t < j0) ⊎ (t ≡ j0) = omega (ht, known.j.is) in
+          elim cmp [
+            inl hlt ↦
+              u64_elem_eq_of_get_or _ _ idx idx (omega (hlen, hidx_lt)) (omega (hlen2, hidx_lt))
+                (known.store_u64x4-4.ensures.before idx (omega (hlt, hk, known.off.is)))
+              ∙ u64_elem_eq_of_get_or _ _ idx idx (omega (hlen2, hidx_lt)) (omega (hlen1, hidx_lt))
+                  (known.store_u64x4-3.ensures.before idx (omega (hlt, hk, known.off.is)))
+              ∙ u64_elem_eq_of_get_or _ _ idx idx (omega (hlen1, hidx_lt)) (omega (hlen0, hidx_lt))
+                  (known.store_u64x4-2.ensures.before idx (omega (hlt, hk, known.off.is)))
+              ∙ u64_elem_eq_of_get_or _ _ idx idx (omega (hlen0, hidx_lt)) (omega (inv.1, hidx_lt))
+                  (known.store_u64x4.ensures.before idx (omega (hlt, hk, known.off.is)))
+              ∙ inv.6 t hlt k hk
+          | inr heq ↦
+              let seg : (k < 4) ⊎ ((4 ≤ k) × (k < 8)) ⊎ ((8 ≤ k) × (k < 12)) ⊎ ((12 ≤ k) × (k < 16)) = omega hk in
+              elim seg [
+                inl c0 ↦
+                  u64_elem_eq_of_get_or _ _ idx idx (omega (hlen, hidx_lt)) (omega (hlen2, hidx_lt))
+                    (known.store_u64x4-4.ensures.before idx (omega (heq, c0, known.off.is)))
+                  ∙ u64_elem_eq_of_get_or _ _ idx idx (omega (hlen2, hidx_lt)) (omega (hlen1, hidx_lt))
+                      (known.store_u64x4-3.ensures.before idx (omega (heq, c0, known.off.is)))
+                  ∙ u64_elem_eq_of_get_or _ _ idx idx (omega (hlen1, hidx_lt)) (omega (hlen0, hidx_lt))
+                      (known.store_u64x4-2.ensures.before idx (omega (heq, c0, known.off.is)))
+                  ∙ ap (get_elem? known.borrow-store_u64x4.new) (omega (heq, known.off.is))
+                  ∙ u64_elem_eq_of_get_or _ _ (known.off.result + k) k
+                      (omega (hlen0, hidx_lt, heq, known.off.is))
+                      (omega (known.xorshift64_step_u64x4_mul-n0.range-field-1-length, c0))
+                      (known.store_u64x4.ensures.inside k c0)
+                  ∙ ap (λ v. get_elem? v k) known.xorshift64_step_u64x4_mul-n0.ensures.value
+                  ∙ get_elem?_map (λ x. xorshift64_mul (xorshift64_step_state x)) known.rng_fill_tile.v0 k _ (inv.2 k c0)
+                  ∙ ap (λ z. Some (xorshift64_mul (xorshift64_step_state z)))
+                      ((λ j. xorshift64_state_after (sym (lane16_s0 s0 s1 s2 s3 k known.ranges.s0-length c0) j) (sym heq j)))
+              | inr r1 ↦ elim r1 [
+                  inl c1 ↦
+                    let l = k - 4 in
+                    let hk1 : 4 + l ≡ k = omega c1 in
+                    u64_elem_eq_of_get_or _ _ idx idx (omega (hlen, hidx_lt)) (omega (hlen2, hidx_lt))
+                      (known.store_u64x4-4.ensures.before idx (omega (heq, c1, known.off.is)))
+                    ∙ u64_elem_eq_of_get_or _ _ idx idx (omega (hlen2, hidx_lt)) (omega (hlen1, hidx_lt))
+                        (known.store_u64x4-3.ensures.before idx (omega (heq, c1, known.off.is)))
+                    ∙ ap (get_elem? known.borrow-store_u64x4-2.new) (omega (heq, c1, known.off.is))
+                    ∙ u64_elem_eq_of_get_or _ _ (known.off.result + 4 + l) l
+                        (omega (hlen1, hidx_lt, heq, c1, known.off.is))
+                        (omega (known.xorshift64_step_u64x4_mul-n1.range-field-1-length, c1))
+                        (known.store_u64x4-2.ensures.inside l omega)
+                    ∙ ap (λ v. get_elem? v l) known.xorshift64_step_u64x4_mul-n1.ensures.value
+                    ∙ get_elem?_map (λ x. xorshift64_mul (xorshift64_step_state x)) known.rng_fill_tile.v1 l _ (inv.3 l omega)
+                    ∙ ap (λ z. Some (xorshift64_mul (xorshift64_step_state z)))
+                        ((λ j. xorshift64_state_after
+                          ((sym (lane16_s1 s0 s1 s2 s3 l known.ranges.s0-length known.ranges.s1-length omega)
+                            ∙ ap (floor_lane16 s0 s1 s2 s3) hk1) j)
+                          (sym heq j)))
+                | inr r2 ↦ elim r2 [
+                    inl c2 ↦
+                      let l = k - 8 in
+                      let hk2 : 8 + l ≡ k = omega c2 in
+                      u64_elem_eq_of_get_or _ _ idx idx (omega (hlen, hidx_lt)) (omega (hlen2, hidx_lt))
+                        (known.store_u64x4-4.ensures.before idx (omega (heq, c2, known.off.is)))
+                      ∙ ap (get_elem? known.borrow-store_u64x4-3.new) (omega (heq, c2, known.off.is))
+                      ∙ u64_elem_eq_of_get_or _ _ (known.off.result + 8 + l) l
+                          (omega (hlen2, hidx_lt, heq, c2, known.off.is))
+                          (omega (known.xorshift64_step_u64x4_mul-n2.range-field-1-length, c2))
+                          (known.store_u64x4-3.ensures.inside l omega)
+                      ∙ ap (λ v. get_elem? v l) known.xorshift64_step_u64x4_mul-n2.ensures.value
+                      ∙ get_elem?_map (λ x. xorshift64_mul (xorshift64_step_state x)) known.rng_fill_tile.v2 l _ (inv.4 l omega)
+                      ∙ ap (λ z. Some (xorshift64_mul (xorshift64_step_state z)))
+                          ((λ j. xorshift64_state_after
+                            ((sym (lane16_s2 s0 s1 s2 s3 l known.ranges.s0-length known.ranges.s1-length known.ranges.s2-length omega)
+                              ∙ ap (floor_lane16 s0 s1 s2 s3) hk2) j)
+                            (sym heq j)))
+                  | inr c3 ↦
+                      let l = k - 12 in
+                      let hk3 : 12 + l ≡ k = omega c3 in
+                      ap (get_elem? known.borrow-store_u64x4-4.new) (omega (heq, c3, known.off.is))
+                      ∙ u64_elem_eq_of_get_or _ _ (known.off.result + 12 + l) l
+                          (omega (hlen, hidx_lt, heq, c3, known.off.is))
+                          (omega (known.xorshift64_step_u64x4_mul-n3.range-field-1-length, c3))
+                          (known.store_u64x4-4.ensures.inside l omega)
+                      ∙ ap (λ v. get_elem? v l) known.xorshift64_step_u64x4_mul-n3.ensures.value
+                      ∙ get_elem?_map (λ x. xorshift64_mul (xorshift64_step_state x)) known.rng_fill_tile.v3 l _ (inv.5 l omega)
+                      ∙ ap (λ z. Some (xorshift64_mul (xorshift64_step_state z)))
+                          ((λ j. xorshift64_state_after
+                            ((sym (lane16_s3 s0 s1 s2 s3 l known.ranges.s0-length known.ranges.s1-length known.ranges.s2-length omega)
+                              ∙ ap (floor_lane16 s0 s1 s2 s3) hk3) j)
+                            (sym heq j)))
+                  ]
+                ]
+              ]
+          ] in
+    (omega, hlen, hst0, hst1, hst2, hst3, hbuf)
+
+pub xorshift64_transpose_sub1_16x64-rng_transp_j-preserved {𝓁} : needs.xorshift64_transpose_sub1_16x64-rng_transp_j-preserved-goal {𝓁}
+unfolding zip_with replicate
+xorshift64_transpose_sub1_16x64-rng_transp_j-preserved known =
+    let inv = known.rng_transp_j.invariant in
+    let buf = known.args.buf.now in
+    let base = known.args.base in
+    let stride = known.args.stride in
+    let s0 = known.rng_transp_s.s in
+    let j0 = known.rng_transp_j.j in
+    let hstride : 64 ≤ stride = known.requires.1 in
+    let hs0 : s0 < 16 = known.rng_transp_s-test.is in
+    let hj0 : j0 < 64 = known.rng_transp_j-test.is in
+    let b00 = floor_lane_u64 buf (j0 * 16 + s0) in
+    let b01 = floor_lane_u64 buf (j0 * 16 + (s0 + 1)) in
+    let b10 = floor_lane_u64 buf ((j0 + 1) * 16 + s0) in
+    let b11 = floor_lane_u64 buf ((j0 + 1) * 16 + (s0 + 1)) in
+    let hr0 : known.load_u64x2-r0.result ≡ [ b00, b01 ] =
+        let e0 : get_or (take 2 (drop (j0 * 16 + s0) buf)) 0 0 ≡ b00 =
+            get_or-take 2 (drop (j0 * 16 + s0) buf) 0 0 omega
+            ∙ get_or-drop (j0 * 16 + s0) buf 0 0
+            ∙ ap (λ k. get_or buf k 0) omega in
+        let e1 : get_or (take 2 (drop (j0 * 16 + s0) buf)) 1 0 ≡ b01 =
+            get_or-take 2 (drop (j0 * 16 + s0) buf) 1 0 omega
+            ∙ get_or-drop (j0 * 16 + s0) buf 1 0
+            ∙ ap (λ k. get_or buf k 0) omega in
+        list_eq2 known.load_u64x2-r0.result known.load_u64x2-r0.range-length
+        ∙ (λ k. [ (ap (λ l. get_or l 0 0) known.load_u64x2-r0.ensures.value ∙ e0) k,
+                  (ap (λ l. get_or l 1 0) known.load_u64x2-r0.ensures.value ∙ e1) k ]) in
+    let hr1 : known.load_u64x2-r1.result ≡ [ b10, b11 ] =
+        let e0 : get_or (take 2 (drop ((j0 + 1) * 16 + s0) buf)) 0 0 ≡ b10 =
+            get_or-take 2 (drop ((j0 + 1) * 16 + s0) buf) 0 0 omega
+            ∙ get_or-drop ((j0 + 1) * 16 + s0) buf 0 0
+            ∙ ap (λ k. get_or buf k 0) omega in
+        let e1 : get_or (take 2 (drop ((j0 + 1) * 16 + s0) buf)) 1 0 ≡ b11 =
+            get_or-take 2 (drop ((j0 + 1) * 16 + s0) buf) 1 0 omega
+            ∙ get_or-drop ((j0 + 1) * 16 + s0) buf 1 0
+            ∙ ap (λ k. get_or buf k 0) omega in
+        list_eq2 known.load_u64x2-r1.result known.load_u64x2-r1.range-length
+        ∙ (λ k. [ (ap (λ l. get_or l 0 0) known.load_u64x2-r1.ensures.value ∙ e0) k,
+                  (ap (λ l. get_or l 1 0) known.load_u64x2-r1.ensures.value ∙ e1) k ]) in
+    let hc0 : known.interleave-c0.result.0 ≡ [ b00, b10 ] =
+        let l0 : get_elem? known.interleave-c0.result.0 0 ≡ Some b00 =
+            known.interleave-c0.ensures.low 0 omega
+            ∙ ap (λ l. get_elem? l 0) (λ k. hr0 k ++ hr1 k) in
+        let l1 : get_elem? known.interleave-c0.result.0 1 ≡ Some b10 =
+            known.interleave-c0.ensures.low 1 omega
+            ∙ ap (λ l. get_elem? l 2) (λ k. hr0 k ++ hr1 k) in
+        list_eq2 known.interleave-c0.result.0 known.interleave-c0.range-field-0-length
+        ∙ (λ k. [ get_or_of_get_elem? _ 0 b00 l0 k, get_or_of_get_elem? _ 1 b10 l1 k ]) in
+    let hc1 : known.interleave-c0.result.1 ≡ [ b01, b11 ] =
+        let l0 : get_elem? known.interleave-c0.result.1 0 ≡ Some b01 =
+            known.interleave-c0.ensures.high 0 omega
+            ∙ ap (λ l. get_elem? l 1) (λ k. hr0 k ++ hr1 k) in
+        let l1 : get_elem? known.interleave-c0.result.1 1 ≡ Some b11 =
+            known.interleave-c0.ensures.high 1 omega
+            ∙ ap (λ l. get_elem? l 3) (λ k. hr0 k ++ hr1 k) in
+        list_eq2 known.interleave-c0.result.1 known.interleave-c0.range-field-1-length
+        ∙ (λ k. [ get_or_of_get_elem? _ 0 b01 l0 k, get_or_of_get_elem? _ 1 b11 l1 k ]) in
+    let hsub0 : known.sub.result ≡ [ floor_sub1_u64 b00, floor_sub1_u64 b10 ] =
+        grind_qf (known.sub.ensures.value, hc0, known.splat-one.ensures.value) in
+    let hsub1 : known.sub-2.result ≡ [ floor_sub1_u64 b01, floor_sub1_u64 b11 ] =
+        grind_qf (known.sub-2.ensures.value, hc1, known.splat-one.ensures.value) in
+    let hlen : length known.borrow-store_u64x2-2.new ≡ length known.args.out.old =
+        known.store_u64x2-2.ensures.len ∙ known.store_u64x2.ensures.len ∙ inv.2 in
+    let hprev_p : (p : ℕ) → p < s0 → (r : ℕ) → r < 64
+                → get_elem? known.borrow-store_u64x2-2.new (base + p * stride + r)
+                  ≡ Some (floor_sub1_u64 (floor_lane_u64 buf (r * 16 + p))) =
+        λ p hp r hr.
+          let hmul : (p + 1) * stride ≤ s0 * stride = mul-le-mul_right stride (omega hp) in
+          let hlt0 : base + p * stride + r < known.dst0.result + j0 =
+              omega (hmul, add-mul p 1 stride, one-mul stride, hr, hstride, known.dst0.is) in
+          let hlt1 : base + p * stride + r < known.dst1.result + j0 =
+              omega (hmul, add-mul p 1 stride, add-mul s0 1 stride, one-mul stride, hr, hstride, known.dst1.is) in
+          known.store_u64x2-2.ensures.outside _ (inl hlt1)
+          ∙ known.store_u64x2.ensures.outside _ (inl hlt0)
+          ∙ inv.3 p hp r hr in
+    let hcur0 : (r : ℕ) → r < known.j.result
+              → get_elem? known.borrow-store_u64x2-2.new (base + s0 * stride + r)
+                ≡ Some (floor_sub1_u64 (floor_lane_u64 buf (r * 16 + s0))) =
+        λ r hr.
+          let hlt1 : base + s0 * stride + r < known.dst1.result + j0 =
+              omega (hr, known.j.is, hj0, inv.1, hstride, add-mul s0 1 stride, one-mul stride, known.dst1.is) in
+          let c : (r < j0) ⊎ (r ≡ j0) ⊎ (r ≡ j0 + 1) = omega (hr, known.j.is) in
+          known.store_u64x2-2.ensures.outside _ (inl hlt1)
+          ∙ elim c [
+              inl hlt ↦
+                known.store_u64x2.ensures.outside _ (inl (omega (hlt, known.dst0.is)))
+                ∙ inv.4 r hlt
+            | inr r1 ↦ elim r1 [
+                inl heq0 ↦
+                  ap (get_elem? known.borrow-store_u64x2.new) (omega (heq0, known.dst0.is))
+                  ∙ known.store_u64x2.ensures.written 0 omega
+                  ∙ ap (λ v. get_elem? v 0) hsub0
+                  ∙ ap (λ q. Some (floor_sub1_u64 (floor_lane_u64 buf (q * 16 + s0)))) (sym heq0)
+              | inr heq1 ↦
+                  ap (get_elem? known.borrow-store_u64x2.new) (omega (heq1, known.dst0.is))
+                  ∙ known.store_u64x2.ensures.written 1 omega
+                  ∙ ap (λ v. get_elem? v 1) hsub0
+                  ∙ ap (λ q. Some (floor_sub1_u64 (floor_lane_u64 buf (q * 16 + s0)))) (sym heq1)
+              ]
+            ] in
+    let hcur1 : (r : ℕ) → r < known.j.result
+              → get_elem? known.borrow-store_u64x2-2.new (base + (s0 + 1) * stride + r)
+                ≡ Some (floor_sub1_u64 (floor_lane_u64 buf (r * 16 + (s0 + 1)))) =
+        λ r hr.
+          let c : (r < j0) ⊎ (r ≡ j0) ⊎ (r ≡ j0 + 1) = omega (hr, known.j.is) in
+          elim c [
+            inl hlt ↦
+              known.store_u64x2-2.ensures.outside _ (inl (omega (hlt, known.dst1.is)))
+              ∙ known.store_u64x2.ensures.outside _ (inr (omega (hj0, inv.1, hstride, add-mul s0 1 stride, one-mul stride, known.dst0.is)))
+              ∙ inv.5 r hlt
+          | inr r1 ↦ elim r1 [
+              inl heq0 ↦
+                ap (get_elem? known.borrow-store_u64x2-2.new) (omega (heq0, known.dst1.is))
+                ∙ known.store_u64x2-2.ensures.written 0 omega
+                ∙ ap (λ v. get_elem? v 0) hsub1
+                ∙ ap (λ q. Some (floor_sub1_u64 (floor_lane_u64 buf (q * 16 + (s0 + 1))))) (sym heq0)
+            | inr heq1 ↦
+                ap (get_elem? known.borrow-store_u64x2-2.new) (omega (heq1, known.dst1.is))
+                ∙ known.store_u64x2-2.ensures.written 1 omega
+                ∙ ap (λ v. get_elem? v 1) hsub1
+                ∙ ap (λ q. Some (floor_sub1_u64 (floor_lane_u64 buf (q * 16 + (s0 + 1))))) (sym heq1)
+            ]
+          ] in
+    let hout : (idx : ℕ)
+             → ((p : ℕ) → p < s0 → (r : ℕ) → r < 64 → idx ≢ base + p * stride + r)
+             → ((r : ℕ) → r < known.j.result → idx ≢ base + s0 * stride + r)
+             → ((r : ℕ) → r < known.j.result → idx ≢ base + (s0 + 1) * stride + r)
+             → get_elem? known.borrow-store_u64x2-2.new idx ≡ get_elem? known.args.out.old idx =
+        λ idx hp hc0_ne hc1_ne.
+          let out1 : (idx < known.dst1.result + j0) ⊎ (known.dst1.result + j0 + 2 ≤ idx) =
+              let h0 : idx ≢ known.dst1.result + j0 =
+                  λ e. hc1_ne j0 (omega known.j.is) (e ∙ omega known.dst1.is) in
+              let h1 : idx ≢ known.dst1.result + j0 + 1 =
+                  λ e. hc1_ne (j0 + 1) (omega known.j.is) (e ∙ omega known.dst1.is) in
+              omega (h0, h1) in
+          let out0 : (idx < known.dst0.result + j0) ⊎ (known.dst0.result + j0 + 2 ≤ idx) =
+              let h0 : idx ≢ known.dst0.result + j0 =
+                  λ e. hc0_ne j0 (omega known.j.is) (e ∙ omega known.dst0.is) in
+              let h1 : idx ≢ known.dst0.result + j0 + 1 =
+                  λ e. hc0_ne (j0 + 1) (omega known.j.is) (e ∙ omega known.dst0.is) in
+              omega (h0, h1) in
+          known.store_u64x2-2.ensures.outside idx out1
+          ∙ known.store_u64x2.ensures.outside idx out0
+          ∙ inv.6 idx hp (λ r hr. hc0_ne r (omega (hr, known.j.is))) (λ r hr. hc1_ne r (omega (hr, known.j.is))) in
+    (omega, omega, hlen, hprev_p, hcur0, hcur1, hout)
+
+pub xorshift64_transpose_sub1_16x64-rng_transp_s-preserved {𝓁} : needs.xorshift64_transpose_sub1_16x64-rng_transp_s-preserved-goal {𝓁}
+xorshift64_transpose_sub1_16x64-rng_transp_s-preserved known =
+    let inv = known.rng_transp_j.invariant in
+    let s0 = known.rng_transp_s.s in
+    let hj64 : known.rng_transp_j.j ≡ 64 = omega (inv.0, known.rng_transp_j-test.is) in
+    let hwrit : (p : ℕ) → p < known.s.result → (r : ℕ) → r < 64
+              → get_elem? known.rng_transp_j.out (known.args.base + p * known.args.stride + r)
+                ≡ Some (floor_sub1_u64 (floor_lane_u64 known.args.buf.now (r * 16 + p))) =
+        λ p hp r hr.
+          let c : (p < s0) ⊎ (p ≡ s0) ⊎ (p ≡ s0 + 1) = omega (hp, known.s.is) in
+          elim c [
+            inl hlt ↦ inv.3 p hlt r hr
+          | inr r1 ↦ elim r1 [
+              inl heq0 ↦
+                ap (λ q. get_elem? known.rng_transp_j.out (known.args.base + q * known.args.stride + r)) heq0
+                ∙ inv.4 r (omega (hr, hj64))
+                ∙ ap (λ q. Some (floor_sub1_u64 (floor_lane_u64 known.args.buf.now (r * 16 + q)))) (sym heq0)
+            | inr heq1 ↦
+                ap (λ q. get_elem? known.rng_transp_j.out (known.args.base + q * known.args.stride + r)) heq1
+                ∙ inv.5 r (omega (hr, hj64))
+                ∙ ap (λ q. Some (floor_sub1_u64 (floor_lane_u64 known.args.buf.now (r * 16 + q)))) (sym heq1)
+            ]
+          ] in
+    let hout : (idx : ℕ)
+             → ((p : ℕ) → p < known.s.result → (r : ℕ) → r < 64 → idx ≢ known.args.base + p * known.args.stride + r)
+             → get_elem? known.rng_transp_j.out idx ≡ get_elem? known.args.out.old idx =
+        λ idx hne.
+          inv.6 idx
+            (λ p hp r hr. hne p (omega (hp, known.s.is)) r hr)
+            (λ r hr. hne s0 (omega known.s.is) r (omega (hr, hj64)))
+            (λ r hr. hne (s0 + 1) (omega known.s.is) r (omega (hr, hj64))) in
+    (omega, omega, inv.2, hwrit, hout)
+
+-- Helper: `xorshift64_seq` length & elementwise characterization
+xorshift64_seq_len : (s n : ℕ) → length (xorshift64_seq s n) ≡ n
+xorshift64_seq_len _ zero = refl
+xorshift64_seq_len s (suc n) = ap suc (xorshift64_seq_len (xorshift64_step_state s) n)
+
+xorshift64_seq_get_or : (s n k : ℕ) → k < n
+    → get_or (xorshift64_seq s n) k 0 ≡ floor_xorshift64_elem s k
+xorshift64_seq_get_or _ zero _ hk = absurd omega
+xorshift64_seq_get_or _ (suc _) zero _ = refl
+xorshift64_seq_get_or s (suc n) (suc k) hk = xorshift64_seq_get_or (xorshift64_step_state s) n k omega
+
+-- Helper: compose k-step jump with `xorshift64_state_after_add`
+jump_chain : (init a b c : ℕ) (x y : ℕ)
+    → a + b ≡ c
+    → x ≡ xorshift64_state_after init a
+    → y ≡ xorshift64_state_after x b
+    → y ≡ xorshift64_state_after init c
+jump_chain init a b _ _ _ hab hx hy =
+    hy ∙ ap (λ z. xorshift64_state_after z b) hx ∙ floor_xorshift64_state_after_add init a b ∙ ap (xorshift64_state_after init) hab
+
+-- Helper: pointwise check on 4-element literal `[a, b, c, d]`
+elem4_cases : (a b c d : ℕ) (P : ℕ → ℕ)
+    → a ≡ P 0 → b ≡ P 1 → c ≡ P 2 → d ≡ P 3
+    → (l : ℕ) → l < 4 → get_elem? [ a, b, c, d ] l ≡ Some (P l)
+elem4_cases _ _ _ _ _ h0 _ _ _ zero _ = ap Some h0
+elem4_cases _ _ _ _ _ _ h1 _ _ (suc zero) _ = ap Some h1
+elem4_cases _ _ _ _ _ _ _ h2 _ (suc (suc zero)) _ = ap Some h2
+elem4_cases _ _ _ _ _ _ _ _ h3 (suc (suc (suc zero))) _ = ap Some h3
+elem4_cases _ _ _ _ _ _ _ _ _ (suc (suc (suc (suc _)))) hl = absurd omega
+
+pub xorshift64_batch_floor-rng_floor_tile-init {𝓁} : needs.xorshift64_batch_floor-rng_floor_tile-init-goal {𝓁}
+xorshift64_batch_floor-rng_floor_tile-init known =
+    let inv = known.rng_floor_block.invariant in
+    let init = xorshift64_init known.args.seed in
+    let base = known.rng_floor_block.base in
+    let h0 : known.rng_floor_block.s ≡ xorshift64_state_after init base = inv.3 in
+    let h1 = jump_chain init base 256 (base + 256) _ _ omega h0 known.xorshift64_jump256-s1.ensures.value in
+    let h2 = jump_chain init (base + 256) 256 (base + 512) _ _ omega h1 known.xorshift64_jump256-s2.ensures.value in
+    let h3 = jump_chain init (base + 512) 256 (base + 768) _ _ omega h2 known.xorshift64_jump256-s3.ensures.value in
+    let h4 = jump_chain init (base + 768) 256 (base + 1024) _ _ omega h3 known.xorshift64_jump256-s4.ensures.value in
+    let h5 = jump_chain init (base + 1024) 256 (base + 1280) _ _ omega h4 known.xorshift64_jump256-s5.ensures.value in
+    let h6 = jump_chain init (base + 1280) 256 (base + 1536) _ _ omega h5 known.xorshift64_jump256-s6.ensures.value in
+    let h7 = jump_chain init (base + 1536) 256 (base + 1792) _ _ omega h6 known.xorshift64_jump256-s7.ensures.value in
+    let h8 = jump_chain init (base + 1792) 256 (base + 2048) _ _ omega h7 known.xorshift64_jump256-s8.ensures.value in
+    let h9 = jump_chain init (base + 2048) 256 (base + 2304) _ _ omega h8 known.xorshift64_jump256-s9.ensures.value in
+    let h10 = jump_chain init (base + 2304) 256 (base + 2560) _ _ omega h9 known.xorshift64_jump256-s10.ensures.value in
+    let h11 = jump_chain init (base + 2560) 256 (base + 2816) _ _ omega h10 known.xorshift64_jump256-s11.ensures.value in
+    let h12 = jump_chain init (base + 2816) 256 (base + 3072) _ _ omega h11 known.xorshift64_jump256-s12.ensures.value in
+    let h13 = jump_chain init (base + 3072) 256 (base + 3328) _ _ omega h12 known.xorshift64_jump256-s13.ensures.value in
+    let h14 = jump_chain init (base + 3328) 256 (base + 3584) _ _ omega h13 known.xorshift64_jump256-s14.ensures.value in
+    let h15 = jump_chain init (base + 3584) 256 (base + 3840) _ _ omega h14 known.xorshift64_jump256-s15.ensures.value in
+    let st_rew : (a b x : ℕ) → x ≡ xorshift64_state_after init a → a ≡ b → x ≡ xorshift64_state_after init b =
+        λ _ _ _ hx hab. hx ∙ ap (xorshift64_state_after init) hab in
+    let hv0 : (l : ℕ) → l < 4 → get_elem? known.from_array-v0.result l ≡ Some (xorshift64_state_after init (base + l * 256 + 0)) =
+        λ l hl.
+          ap (λ v. get_elem? v l) known.from_array-v0.ensures.value
+          ∙ elem4_cases _ _ _ _ (λ idx. xorshift64_state_after init (base + idx * 256 + 0))
+              (st_rew base (base + 0 * 256 + 0) _ h0 omega)
+              (st_rew (base + 256) (base + 1 * 256 + 0) _ h1 omega)
+              (st_rew (base + 512) (base + 2 * 256 + 0) _ h2 omega)
+              (st_rew (base + 768) (base + 3 * 256 + 0) _ h3 omega) l hl in
+    let hv1 : (l : ℕ) → l < 4 → get_elem? known.from_array-v1.result l ≡ Some (xorshift64_state_after init (base + (l + 4) * 256 + 0)) =
+        λ l hl.
+          ap (λ v. get_elem? v l) known.from_array-v1.ensures.value
+          ∙ elem4_cases _ _ _ _ (λ idx. xorshift64_state_after init (base + (idx + 4) * 256 + 0))
+              (st_rew (base + 1024) (base + (0 + 4) * 256 + 0) _ h4 omega)
+              (st_rew (base + 1280) (base + (1 + 4) * 256 + 0) _ h5 omega)
+              (st_rew (base + 1536) (base + (2 + 4) * 256 + 0) _ h6 omega)
+              (st_rew (base + 1792) (base + (3 + 4) * 256 + 0) _ h7 omega) l hl in
+    let hv2 : (l : ℕ) → l < 4 → get_elem? known.from_array-v2.result l ≡ Some (xorshift64_state_after init (base + (l + 8) * 256 + 0)) =
+        λ l hl.
+          ap (λ v. get_elem? v l) known.from_array-v2.ensures.value
+          ∙ elem4_cases _ _ _ _ (λ idx. xorshift64_state_after init (base + (idx + 8) * 256 + 0))
+              (st_rew (base + 2048) (base + (0 + 8) * 256 + 0) _ h8 omega)
+              (st_rew (base + 2304) (base + (1 + 8) * 256 + 0) _ h9 omega)
+              (st_rew (base + 2560) (base + (2 + 8) * 256 + 0) _ h10 omega)
+              (st_rew (base + 2816) (base + (3 + 8) * 256 + 0) _ h11 omega) l hl in
+    let hv3 : (l : ℕ) → l < 4 → get_elem? known.from_array-v3.result l ≡ Some (xorshift64_state_after init (base + (l + 12) * 256 + 0)) =
+        λ l hl.
+          ap (λ v. get_elem? v l) known.from_array-v3.ensures.value
+          ∙ elem4_cases _ _ _ _ (λ idx. xorshift64_state_after init (base + (idx + 12) * 256 + 0))
+              (st_rew (base + 3072) (base + (0 + 12) * 256 + 0) _ h12 omega)
+              (st_rew (base + 3328) (base + (1 + 12) * 256 + 0) _ h13 omega)
+              (st_rew (base + 3584) (base + (2 + 12) * 256 + 0) _ h14 omega)
+              (st_rew (base + 3840) (base + (3 + 12) * 256 + 0) _ h15 omega) l hl in
+    (omega, omega, inv.2, hv0, hv1, hv2, hv3, inv.4, λ _ _ _ hr. absurd omega)
+
+pub xorshift64_batch_floor-rng_floor_tile-preserved {𝓁} : needs.xorshift64_batch_floor-rng_floor_tile-preserved-goal {𝓁}
+xorshift64_batch_floor-rng_floor_tile-preserved known =
+    let inv = known.rng_floor_tile.invariant in
+    let init = xorshift64_init known.args.seed in
+    let base = known.rng_floor_block.base in
+    let t0 = known.rng_floor_tile.t in
+    let v0 = known.rng_floor_tile.v0 in
+    let v1 = known.rng_floor_tile.v1 in
+    let v2 = known.rng_floor_tile.v2 in
+    let v3 = known.rng_floor_tile.v3 in
+    let hv0_next : (l : ℕ) → l < 4 → get_elem? known.xorshift64_fill_16x64_mul-n0.result.0 l
+                                      ≡ Some (xorshift64_state_after init (base + l * 256 + known.t.result)) =
+        λ l hl.
+          let he : base + l * 256 + t0 + 64 ≡ base + l * 256 + known.t.result = omega known.t.is in
+          known.xorshift64_fill_16x64_mul-n0.ensures.st0 l hl
+          ∙ ap (λ z. Some (xorshift64_state_after z 64)) (get_or_of_get_elem? v0 l _ (inv.3 l hl))
+          ∙ ap Some (floor_xorshift64_state_after_add init (base + l * 256 + t0) 64
+                     ∙ ap (xorshift64_state_after init) he) in
+    let hv1_next : (l : ℕ) → l < 4 → get_elem? known.xorshift64_fill_16x64_mul-n0.result.1 l
+                                      ≡ Some (xorshift64_state_after init (base + (l + 4) * 256 + known.t.result)) =
+        λ l hl.
+          let he : base + (l + 4) * 256 + t0 + 64 ≡ base + (l + 4) * 256 + known.t.result = omega known.t.is in
+          known.xorshift64_fill_16x64_mul-n0.ensures.st1 l hl
+          ∙ ap (λ z. Some (xorshift64_state_after z 64)) (get_or_of_get_elem? v1 l _ (inv.4 l hl))
+          ∙ ap Some (floor_xorshift64_state_after_add init (base + (l + 4) * 256 + t0) 64
+                     ∙ ap (xorshift64_state_after init) he) in
+    let hv2_next : (l : ℕ) → l < 4 → get_elem? known.xorshift64_fill_16x64_mul-n0.result.2 l
+                                      ≡ Some (xorshift64_state_after init (base + (l + 8) * 256 + known.t.result)) =
+        λ l hl.
+          let he : base + (l + 8) * 256 + t0 + 64 ≡ base + (l + 8) * 256 + known.t.result = omega known.t.is in
+          known.xorshift64_fill_16x64_mul-n0.ensures.st2 l hl
+          ∙ ap (λ z. Some (xorshift64_state_after z 64)) (get_or_of_get_elem? v2 l _ (inv.5 l hl))
+          ∙ ap Some (floor_xorshift64_state_after_add init (base + (l + 8) * 256 + t0) 64
+                     ∙ ap (xorshift64_state_after init) he) in
+    let hv3_next : (l : ℕ) → l < 4 → get_elem? known.xorshift64_fill_16x64_mul-n0.result.3 l
+                                      ≡ Some (xorshift64_state_after init (base + (l + 12) * 256 + known.t.result)) =
+        λ l hl.
+          let he : base + (l + 12) * 256 + t0 + 64 ≡ base + (l + 12) * 256 + known.t.result = omega known.t.is in
+          known.xorshift64_fill_16x64_mul-n0.ensures.st3 l hl
+          ∙ ap (λ z. Some (xorshift64_state_after z 64)) (get_or_of_get_elem? v3 l _ (inv.6 l hl))
+          ∙ ap Some (floor_xorshift64_state_after_add init (base + (l + 12) * 256 + t0) 64
+                     ∙ ap (xorshift64_state_after init) he) in
+    let hlane16 : (p : ℕ) → p < 16 → floor_lane16 v0 v1 v2 v3 p ≡ xorshift64_state_after init (base + p * 256 + t0) =
+        λ p hp.
+          let seg : (p < 4) ⊎ ((4 ≤ p) × (p < 8)) ⊎ ((8 ≤ p) × (p < 12)) ⊎ ((12 ≤ p) × (p < 16)) = omega hp in
+          elim seg [
+            inl c0 ↦
+              lane16_s0 v0 v1 v2 v3 p known.ranges-rng_floor_tile.v0-length c0
+              ∙ get_or_of_get_elem? v0 p _ (inv.3 p c0)
+          | inr r1 ↦ elim r1 [
+              inl c1 ↦
+                let l = p - 4 in
+                let hp1 : p ≡ 4 + l = omega c1 in
+                let he1 : base + (l + 4) * 256 + t0 ≡ base + p * 256 + t0 = omega c1 in
+                ap (floor_lane16 v0 v1 v2 v3) hp1
+                ∙ lane16_s1 v0 v1 v2 v3 l known.ranges-rng_floor_tile.v0-length known.ranges-rng_floor_tile.v1-length omega
+                ∙ get_or_of_get_elem? v1 l _ (inv.4 l omega)
+                ∙ ap (xorshift64_state_after init) he1
+            | inr r2 ↦ elim r2 [
+                inl c2 ↦
+                  let l = p - 8 in
+                  let hp2 : p ≡ 8 + l = omega c2 in
+                  let he2 : base + (l + 8) * 256 + t0 ≡ base + p * 256 + t0 = omega c2 in
+                  ap (floor_lane16 v0 v1 v2 v3) hp2
+                  ∙ lane16_s2 v0 v1 v2 v3 l known.ranges-rng_floor_tile.v0-length known.ranges-rng_floor_tile.v1-length known.ranges-rng_floor_tile.v2-length omega
+                  ∙ get_or_of_get_elem? v2 l _ (inv.5 l omega)
+                  ∙ ap (xorshift64_state_after init) he2
+              | inr c3 ↦
+                  let l = p - 12 in
+                  let hp3 : p ≡ 12 + l = omega c3 in
+                  let he3 : base + (l + 12) * 256 + t0 ≡ base + p * 256 + t0 = omega c3 in
+                  ap (floor_lane16 v0 v1 v2 v3) hp3
+                  ∙ lane16_s3 v0 v1 v2 v3 l known.ranges-rng_floor_tile.v0-length known.ranges-rng_floor_tile.v1-length known.ranges-rng_floor_tile.v2-length omega
+                  ∙ get_or_of_get_elem? v3 l _ (inv.6 l omega)
+                  ∙ ap (xorshift64_state_after init) he3
+              ]
+            ]
+          ] in
+    let hbuf_eq : known.index-2.result.now ≡ known.borrow.new =
+        ap (λ r. r.now) known.index-2.ensures.value
+        ∙ ap (λ r. r.new) (sym known.index.ensures.value)
+        ∙ known.end-value in
+    let hlen_out : length known.borrow-xorshift64_transpose_sub1_16x64.new ≡ length known.args.out.old =
+        known.xorshift64_transpose_sub1_16x64.ensures.len ∙ inv.2 in
+    let hprev : (k : ℕ) → k < base
+              → get_elem? known.borrow-xorshift64_transpose_sub1_16x64.new k ≡ Some (floor_xorshift64_elem init k) =
+        λ k hk.
+          known.xorshift64_transpose_sub1_16x64.ensures.outside k (λ _ _ _ _. omega hk)
+          ∙ inv.7 k hk in
+    let htile : (p : ℕ) → p < 16 → (r : ℕ) → r < known.t.result
+              → get_elem? known.borrow-xorshift64_transpose_sub1_16x64.new (base + p * 256 + r)
+                ≡ Some (floor_xorshift64_elem init (base + p * 256 + r)) =
+        λ p hp r hr.
+          let cmp : (r < t0) ⊎ (t0 ≤ r) = omega in
+          elim cmp [
+            inl hlt ↦
+              known.xorshift64_transpose_sub1_16x64.ensures.outside (base + p * 256 + r)
+                (λ s hs j hj. omega (hlt, hs, hj, hp, known.rng_floor_tile-test.is))
+              ∙ inv.8 p hp r hlt
+          | inr hge ↦
+              let j = r - t0 in
+              let hj : j < 64 = omega (hr, known.t.is, hge) in
+              let hidx : base + p * 256 + r ≡ (base + t0) + p * 256 + j = omega hge in
+              let hbuf_elem : floor_lane_u64 known.index-2.result.now (j * 16 + p)
+                            ≡ xorshift64_mul (xorshift64_step_state (xorshift64_state_after (floor_lane16 v0 v1 v2 v3 p) j)) =
+                  ap (λ b. floor_lane_u64 b (j * 16 + p)) hbuf_eq
+                  ∙ get_or_of_get_elem? known.borrow.new (j * 16 + p) _
+                      (known.xorshift64_fill_16x64_mul-n0.ensures.buf_elems j hj p hp) in
+              let hst_comb : xorshift64_state_after (floor_lane16 v0 v1 v2 v3 p) j
+                           ≡ xorshift64_state_after init (base + p * 256 + r) =
+                  let he : base + p * 256 + t0 + j ≡ base + p * 256 + r = omega hge in
+                  ap (λ z. xorshift64_state_after z j) (hlane16 p hp)
+                  ∙ floor_xorshift64_state_after_add init (base + p * 256 + t0) j
+                  ∙ ap (xorshift64_state_after init) he in
+              ap (get_elem? known.borrow-xorshift64_transpose_sub1_16x64.new) hidx
+              ∙ known.xorshift64_transpose_sub1_16x64.ensures.written p hp j hj
+              ∙ ap (λ z. Some (floor_sub1_u64 z)) hbuf_elem
+              ∙ ap (λ z. Some (xorshift64_output (xorshift64_step_state z))) hst_comb
+          ] in
+    (omega, omega, hlen_out, hv0_next, hv1_next, hv2_next, hv3_next, hprev, htile)
+
+pub xorshift64_batch_floor-rng_floor_block-preserved {𝓁} : needs.xorshift64_batch_floor-rng_floor_block-preserved-goal {𝓁}
+xorshift64_batch_floor-rng_floor_block-preserved known =
+    let inv = known.rng_floor_tile.invariant in
+    let init = xorshift64_init known.args.seed in
+    let base = known.rng_floor_block.base in
+    let ht256 : known.rng_floor_tile.t ≡ 256 = omega (inv.0, known.rng_floor_tile-test.is) in
+    let hs_next : known.element-value.value ≡ xorshift64_state_after init known.base.result =
+        let hv3 : get_elem? known.rng_floor_tile.v3 3 ≡ Some known.element-value.value =
+            ap (λ l. get_elem? l 3) (sym known.to_array-s.ensures.value) ∙ known.element-value.is in
+        let hs3 : known.element-value.value ≡ xorshift64_state_after init (base + (3 + 12) * 256 + known.rng_floor_tile.t) =
+            some_inj.0 (sym hv3 ∙ inv.6 3 omega) in
+        let hbase : base + (3 + 12) * 256 + known.rng_floor_tile.t ≡ known.base.result =
+            omega (ht256, known.base.is) in
+        hs3 ∙ ap (xorshift64_state_after init) hbase in
+    let helems : (k : ℕ) → k < known.base.result
+               → get_elem? known.rng_floor_tile.out k ≡ Some (floor_xorshift64_elem init k) =
+        λ k hk.
+          let cmp : (k < base) ⊎ (base ≤ k) = omega in
+          elim cmp [
+            inl hlt ↦ inv.7 k hlt
+          | inr hge ↦
+              let d = k - base in
+              let p = d / 256 in
+              let r = d % 256 in
+              let hk_eq : k ≡ base + p * 256 + r = omega (hge, hk, known.base.is) in
+              ap (get_elem? known.rng_floor_tile.out) hk_eq
+              ∙ inv.8 p (omega (hge, hk, known.base.is)) r (omega ht256)
+              ∙ ap (λ idx. Some (floor_xorshift64_elem init idx)) (sym hk_eq)
+          ] in
+    (omega, omega, inv.2, hs_next, helems)
+
+pub xorshift64_batch_floor-rng_floor_tail-preserved {𝓁} : needs.xorshift64_batch_floor-rng_floor_tail-preserved-goal {𝓁}
+xorshift64_batch_floor-rng_floor_tail-preserved known =
+    let inv = known.rng_floor_tail.invariant in
+    let init = xorshift64_init known.args.seed in
+    let b0 = known.rng_floor_tail.base in
+    let out0 = known.rng_floor_tail.out in
+    let val = known.xorshift64_step_scalar-ns.result.1 in
+    let hlen : length (set out0 b0 val) ≡ length known.args.out.old =
+        length-set out0 b0 val ∙ inv.1 in
+    let hst : known.xorshift64_step_scalar-ns.result.0 ≡ xorshift64_state_after init known.base.result =
+        known.xorshift64_step_scalar-ns.ensures.next_state
+        ∙ ap xorshift64_step_state inv.2
+        ∙ sym (floor_state_after_add1 init b0)
+        ∙ ap (xorshift64_state_after init) (sym known.base.is) in
+    let hval : val ≡ floor_xorshift64_elem init b0 =
+        known.xorshift64_step_scalar-ns.ensures.value
+        ∙ ap (λ z. xorshift64_output (xorshift64_step_state z)) inv.2 in
+    let helems : (k : ℕ) → k < known.base.result
+               → get_elem? (set out0 b0 val) k ≡ Some (floor_xorshift64_elem init k) =
+        λ k hk.
+          let c : (k < b0) ⊎ (k ≡ b0) = omega (hk, known.base.is) in
+          elim c [
+            inl hlt ↦ at_set_other out0 b0 k val omega ∙ inv.3 k hlt
+          | inr heq ↦
+              ap (get_elem? (set out0 b0 val)) heq
+              ∙ at_set_same out0 b0 val (omega (inv.1, known.len-n.ensures.value, known.rng_floor_tail-test.is))
+              ∙ ap Some (hval ∙ ap (floor_xorshift64_elem init) (sym heq))
+          ] in
+    (omega, hlen, hst, helems)
+
+pub xorshift64_batch_floor-returns-clause-seq {𝓁} : needs.xorshift64_batch_floor-returns-clause-seq-goal {𝓁}
+xorshift64_batch_floor-returns-clause-seq known =
+    let inv = known.rng_floor_tail.invariant in
+    let init = xorshift64_init known.args.seed in
+    let n = length known.args.out.old in
+    let hb : known.rng_floor_tail.base ≡ n =
+        omega (inv.0, known.len-n.ensures.value, known.rng_floor_tail-test.is) in
+    let hlen_new : length known.args.out.new ≡ n = ap length known.end-out ∙ inv.1 in
+    ext_get_or 0 known.args.out.new (xorshift64_seq init n)
+      (hlen_new ∙ sym (xorshift64_seq_len init n))
+      (λ i hi.
+        let hi_n : i < n = omega (hi, hlen_new) in
+        let hi_b : i < known.rng_floor_tail.base = omega (hi_n, hb) in
+        ap (λ l. get_or l i 0) known.end-out
+        ∙ get_or_of_get_elem? known.rng_floor_tail.out i _ (inv.3 i hi_b)
+        ∙ sym (xorshift64_seq_get_or init n i hi_n))
