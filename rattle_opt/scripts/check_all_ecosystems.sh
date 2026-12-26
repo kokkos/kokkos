@@ -4,7 +4,7 @@
 # (Kokkos + 12 downstream ecosystems) and unified Zokkos (Zig 0.17.1 + libzokkos.so C ABI).
 set -euo pipefail
 
-SCRATCH="${RATTLE_SCRATCHPAD:-/home/offlineartisan/code/rattle-scratchpad}"
+SCRATCH="${ZOKKOS_FORKS:-/home/offlineartisan/code/zokkos-13}"
 ZWS="${KOKKOS_ZIG_DIR:-/home/offlineartisan/.t3/scratch/2026-12-25-goal-rattlecage-kokkos-and-rewrite-d19d5f0b}"
 RATTLE_DSP="${RATTLE_DSP:-/home/offlineartisan/rattle}"
 

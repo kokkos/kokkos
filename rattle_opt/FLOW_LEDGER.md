@@ -136,5 +136,5 @@ Full hardware roofline analysis, `llvm-mca -mcpu=znver4` port-pressure proofs, 4
 - **Planted-Bug Verification (Regime C):** tightened `cw_reduce_fma32_near` error coefficient from `whole 2 * (sx + sq * shi) + sq * slo` to `(sx + sq * shi) + sq * slo` -> `bazel test //simd_exp_tanh:all` failed **RED** (`NotByTheseFacts` at `simd_exp_tanh/proofs/Lib.antt:616`); restored and re-verified **GREEN**.
 - **Full Verification Gates:**
   - `bash scripts/check.sh` (updated to include `@rattle_dsp_proofs//math_f64:math_f64_test`): **exit code `0`** (ALL 7 gates PASS, 10/10 Bazel tests PASS, `libkokkos_rattle.so` SIMD audit: `fma=1571, ymm=5122, syms=45`, C++ & Zokkos FFI parity PASS, cross-arch QEMU/macOS/WASM PASS).
-  - `dup_scan.py --min 2 --extra /home/offlineartisan/code/rattle-scratchpad/kokkos/rattle_opt`: **0 `DUPLICATE` lines** (0 cross-library duplicates).
+  - `dup_scan.py --min 2 --extra /home/offlineartisan/code/zokkos-13/kokkos/rattle_opt`: **0 `DUPLICATE` lines** (0 cross-library duplicates).
   - 0-axiom / 0-`unsafe`-block audit: **0 axioms**, **0 `unproved`**, **0 `proved = False`**, **0 `unsafe { ... }` blocks** (only Rust 2024 `#[unsafe(no_mangle)]` FFI export attributes in `src/lib.rt`).
