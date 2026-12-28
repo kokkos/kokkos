@@ -8,6 +8,7 @@
 #if defined(KOKKOS_ENABLE_CUDA)
 
 #include <algorithm>
+#include <sstream>
 
 #include <Kokkos_Parallel.hpp>
 
@@ -145,14 +146,27 @@ class ParallelFor<FunctorType, Kokkos::MDRangePolicy<Traits...>, Kokkos::Cuda> {
         m_policy.space().cuda_device_prop().maxThreadsPerBlock;
 
     // make sure the block dimensions don't exceed the max number of threads
-    // allowed
-    const auto check_block_sizes = [&]([[maybe_unused]] const dim3& block) {
-      KOKKOS_ASSERT(block.x > 0 &&
-                    block.x <= static_cast<unsigned int>(max_threads_dim[0]));
-      KOKKOS_ASSERT(block.y > 0 &&
-                    block.y <= static_cast<unsigned int>(max_threads_dim[1]));
-      KOKKOS_ASSERT(block.z > 0 &&
-                    block.z <= static_cast<unsigned int>(max_threads_dim[2]));
+    // allowed. The block comes from user-provided tile sizes, and a block that
+    // exceeds a per-dimension limit launches no threads without an error in
+    // builds without KOKKOS_ASSERT, so check each dimension in all builds. The
+    // MDRangePolicy constructor already enforces the tile product, which equals
+    // the number of threads per block.
+    const auto check_block_sizes = [&](const dim3& block) {
+      const auto check_dimension = [&](const char* dim, unsigned int size,
+                                       int limit) {
+        if (size == 0 || size > static_cast<unsigned int>(limit)) {
+          std::stringstream error;
+          error << "Kokkos::Impl::ParallelFor<Cuda, MDRangePolicy>: tile sizes "
+                   "give blockDim."
+                << dim << " = " << size << ", but the device allows at most "
+                << limit << " threads in the " << dim
+                << " dimension of a block";
+          Kokkos::Impl::throw_runtime_exception(error.str());
+        }
+      };
+      check_dimension("x", block.x, max_threads_dim[0]);
+      check_dimension("y", block.y, max_threads_dim[1]);
+      check_dimension("z", block.z, max_threads_dim[2]);
       KOKKOS_ASSERT(block.x * block.y * block.z <=
                     static_cast<unsigned int>(max_threads_per_block));
     };
