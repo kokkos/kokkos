@@ -252,7 +252,7 @@ TEST(TEST_CATEGORY, basic_view_atomic_accessor_complex_double) {
   KOKKOS_IMPL_UNREACHABLE();
 #endif
 #if defined(KOKKOS_ENABLE_SYCL) && \
-    !defined(KOKKOS_IMPL_SYCL_DEVICE_GLOBAL_SUPPORTED)
+    !defined(KOKKOS_IMPL_SYCL_LOCK_TABLE_ATOMICS_SUPPORTED)
   if (std::is_same_v<TEST_EXECSPACE, Kokkos::SYCL>) {
     GTEST_SKIP() << "unsupported atomic data type for SYCL without global "
                     "device support";
@@ -260,7 +260,12 @@ TEST(TEST_CATEGORY, basic_view_atomic_accessor_complex_double) {
   }
 #endif
 
+// This now can fail at link time with an error on unavailable
+// atomics. Depending on optimization it might also have
+// not compiled this because we assert its unreachable.
+#ifndef KOKKOS_ENABLE_OPENACC
   test_atomic_accessor<Kokkos::complex<double>>();
+#endif
 }
 
 }  // namespace

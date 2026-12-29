@@ -773,6 +773,62 @@ TEST(TEST_CATEGORY, reduction_with_large_iteration_count) {
 }
 #endif
 
+// Value types larger than 16 bytes take a different reduction path on Cuda,
+// which needs to support blocks smaller than a warp.
+// FIXME_OPENACC: OpenACC does not support these custom reduction types
+#ifndef KOKKOS_ENABLE_OPENACC
+template <int N>
+struct LargeReductionValue {
+  double data[N];
+  KOKKOS_FUNCTION LargeReductionValue() {
+    for (int k = 0; k < N; ++k) data[k] = 0;
+  }
+  KOKKOS_FUNCTION LargeReductionValue& operator+=(
+      const LargeReductionValue& other) {
+    for (int k = 0; k < N; ++k) data[k] += other.data[k];
+    return *this;
+  }
+};
+
+template <int N, unsigned int MaxThreads>
+void test_large_value_reduction_with_launch_bounds(int n) {
+  using value_type = LargeReductionValue<N>;
+
+  value_type result;
+  Kokkos::parallel_reduce(
+      Kokkos::RangePolicy<TEST_EXECSPACE, Kokkos::LaunchBounds<MaxThreads>>(0,
+                                                                            n),
+      KOKKOS_LAMBDA(int i, value_type& update) {
+        update.data[0] += 1;
+        update.data[N - 1] += i;
+      },
+      result);
+  EXPECT_EQ(result.data[0], double(n))
+      << "RangePolicy, N=" << N << ", MaxThreads=" << MaxThreads;
+  EXPECT_EQ(result.data[N - 1], double(n) * (n - 1) / 2)
+      << "RangePolicy, N=" << N << ", MaxThreads=" << MaxThreads;
+
+  value_type md_result;
+  Kokkos::parallel_reduce(
+      Kokkos::MDRangePolicy<TEST_EXECSPACE, Kokkos::Rank<2>,
+                            Kokkos::LaunchBounds<MaxThreads>>({0, 0}, {n, 3}),
+      KOKKOS_LAMBDA(int, int, value_type& update) { update.data[0] += 1; },
+      md_result);
+  EXPECT_EQ(md_result.data[0], 3. * n)
+      << "MDRangePolicy, N=" << N << ", MaxThreads=" << MaxThreads;
+}
+
+TEST(TEST_CATEGORY, reduction_large_value_type_with_small_launch_bounds) {
+  for (int n : {1, 7, 1000, 100000}) {
+    test_large_value_reduction_with_launch_bounds<3, 1>(n);
+    test_large_value_reduction_with_launch_bounds<3, 4>(n);
+    test_large_value_reduction_with_launch_bounds<3, 16>(n);
+    test_large_value_reduction_with_launch_bounds<6, 1>(n);
+    test_large_value_reduction_with_launch_bounds<6, 16>(n);
+  }
+}
+#endif
+
 /* Test that searching the Max of a View containing only -inf returns -inf and
    the Min of a View containing only +inf returns +inf. */
 template <typename ScalarType, class DeviceType>

@@ -49,6 +49,7 @@ class UniqueToken<SYCL, UniqueTokenScope::Global> {
  private:
   /// \brief acquire value such that 0 <= value < size()
   size_type impl_acquire() const {
+#ifdef SYCL_EXT_ONEAPI_FREE_FUNCTION_QUERIES
 #if defined(KOKKOS_COMPILER_INTEL_LLVM) && \
     KOKKOS_COMPILER_INTEL_LLVM >= 20250000
     auto item = sycl::ext::oneapi::this_work_item::get_nd_item<3>();
@@ -75,6 +76,12 @@ class UniqueToken<SYCL, UniqueTokenScope::Global> {
     desul::atomic_thread_fence(desul::MemoryOrderAcquire(),
                                desul::MemoryScopeDevice());
     return idx;
+#else
+    Kokkos::abort(
+        "UniqueToken requires the oneAPI free function query "
+        "extension with SYCL!");
+    return 0;
+#endif
   }
 
  public:

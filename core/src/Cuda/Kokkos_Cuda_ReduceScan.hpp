@@ -224,7 +224,7 @@ struct CudaReductionsFunctor<FunctorType, false, true> {
     // warp reduction
     __syncthreads();
 
-    const unsigned int num_warps = num_threads / 32u;
+    const unsigned int num_warps = (num_threads + 31u) / 32u;
     for (unsigned int w = shared_elements; w < num_warps;
          w += shared_elements) {
       if (warp_id >= w && warp_id < w + shared_elements) {
@@ -258,7 +258,7 @@ struct CudaReductionsFunctor<FunctorType, false, true> {
         global_team_buffer_element + blockIdx.x;
     Scalar* shared_team_buffer_elements = ((Scalar*)shared_data);
     Scalar value                 = shared_team_buffer_elements[threadIdx.y];
-    unsigned int shared_elements = blockDim.x * blockDim.y / 32u;
+    unsigned int shared_elements = (blockDim.x * blockDim.y + 31u) / 32u;
     unsigned int global_elements = block_count;
     __syncthreads();
 

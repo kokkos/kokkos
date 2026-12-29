@@ -458,8 +458,7 @@ namespace Impl {
 // Create new, independent instance of HPX execution space for each partition,
 // ignoring weights
 template <class T>
-std::vector<HPX> impl_partition_space(const HPX &,
-                                      const std::vector<T> &weights) {
+std::vector<HPX> partition_space(const HPX &, const std::vector<T> &weights) {
   std::vector<HPX> instances;
   instances.reserve(weights.size());
   std::generate_n(std::back_inserter(instances), weights.size(),

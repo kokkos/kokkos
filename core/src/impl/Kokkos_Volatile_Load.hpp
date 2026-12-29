@@ -50,9 +50,9 @@ KOKKOS_FORCEINLINE_FUNCTION T volatile_load(T const volatile* const src_ptr) {
 
   enum {
     NUM_8  = sizeof(T),
-    NUM_16 = NUM_8 / 2,
-    NUM_32 = NUM_8 / 4,
-    NUM_64 = NUM_8 / 8
+    NUM_16 = (alignof(T) % 2 == 0) ? (NUM_8 / 2) : 0,
+    NUM_32 = (alignof(T) % 4 == 0) ? (NUM_8 / 4) : 0,
+    NUM_64 = (alignof(T) % 8 == 0) ? (NUM_8 / 8) : 0
   };
 
   union {
@@ -77,16 +77,16 @@ KOKKOS_FORCEINLINE_FUNCTION T volatile_load(T const volatile* const src_ptr) {
     dst.ptr64[i] = src.ptr64[i];
   }
 
-  if (NUM_64 * 2 < NUM_32) {
-    dst.ptr32[NUM_64 * 2] = src.ptr32[NUM_64 * 2];
+  for (int i = NUM_64 * 2; i < NUM_32; ++i) {
+    dst.ptr32[i] = src.ptr32[i];
   }
 
-  if (NUM_32 * 2 < NUM_16) {
-    dst.ptr16[NUM_32 * 2] = src.ptr16[NUM_32 * 2];
+  for (int i = NUM_32 * 2; i < NUM_16; ++i) {
+    dst.ptr16[i] = src.ptr16[i];
   }
 
-  if (NUM_16 * 2 < NUM_8) {
-    dst.ptr8[NUM_16 * 2] = src.ptr8[NUM_16 * 2];
+  for (int i = NUM_16 * 2; i < NUM_8; ++i) {
+    dst.ptr8[i] = src.ptr8[i];
   }
 
   return result;
@@ -103,9 +103,9 @@ KOKKOS_FORCEINLINE_FUNCTION void volatile_store(
 
   enum {
     NUM_8  = sizeof(T),
-    NUM_16 = NUM_8 / 2,
-    NUM_32 = NUM_8 / 4,
-    NUM_64 = NUM_8 / 8
+    NUM_16 = (alignof(T) % 2 == 0) ? (NUM_8 / 2) : 0,
+    NUM_32 = (alignof(T) % 4 == 0) ? (NUM_8 / 4) : 0,
+    NUM_64 = (alignof(T) % 8 == 0) ? (NUM_8 / 8) : 0
   };
 
   union {
@@ -128,16 +128,16 @@ KOKKOS_FORCEINLINE_FUNCTION void volatile_store(
     dst.ptr64[i] = src.ptr64[i];
   }
 
-  if (NUM_64 * 2 < NUM_32) {
-    dst.ptr32[NUM_64 * 2] = src.ptr32[NUM_64 * 2];
+  for (int i = NUM_64 * 2; i < NUM_32; ++i) {
+    dst.ptr32[i] = src.ptr32[i];
   }
 
-  if (NUM_32 * 2 < NUM_16) {
-    dst.ptr16[NUM_32 * 2] = src.ptr16[NUM_32 * 2];
+  for (int i = NUM_32 * 2; i < NUM_16; ++i) {
+    dst.ptr16[i] = src.ptr16[i];
   }
 
-  if (NUM_16 * 2 < NUM_8) {
-    dst.ptr8[NUM_16 * 2] = src.ptr8[NUM_16 * 2];
+  for (int i = NUM_16 * 2; i < NUM_8; ++i) {
+    dst.ptr8[i] = src.ptr8[i];
   }
 }
 
@@ -151,9 +151,9 @@ KOKKOS_FORCEINLINE_FUNCTION void volatile_store(T volatile* const dst_ptr,
 
   enum {
     NUM_8  = sizeof(T),
-    NUM_16 = NUM_8 / 2,
-    NUM_32 = NUM_8 / 4,
-    NUM_64 = NUM_8 / 8
+    NUM_16 = (alignof(T) % 2 == 0) ? (NUM_8 / 2) : 0,
+    NUM_32 = (alignof(T) % 4 == 0) ? (NUM_8 / 4) : 0,
+    NUM_64 = (alignof(T) % 8 == 0) ? (NUM_8 / 8) : 0
   };
 
   union {
@@ -176,16 +176,16 @@ KOKKOS_FORCEINLINE_FUNCTION void volatile_store(T volatile* const dst_ptr,
     dst.ptr64[i] = src.ptr64[i];
   }
 
-  if (NUM_64 * 2 < NUM_32) {
-    dst.ptr32[NUM_64 * 2] = src.ptr32[NUM_64 * 2];
+  for (int i = NUM_64 * 2; i < NUM_32; ++i) {
+    dst.ptr32[i] = src.ptr32[i];
   }
 
-  if (NUM_32 * 2 < NUM_16) {
-    dst.ptr16[NUM_32 * 2] = src.ptr16[NUM_32 * 2];
+  for (int i = NUM_32 * 2; i < NUM_16; ++i) {
+    dst.ptr16[i] = src.ptr16[i];
   }
 
-  if (NUM_16 * 2 < NUM_8) {
-    dst.ptr8[NUM_16 * 2] = src.ptr8[NUM_16 * 2];
+  for (int i = NUM_16 * 2; i < NUM_8; ++i) {
+    dst.ptr8[i] = src.ptr8[i];
   }
 }
 

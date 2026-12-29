@@ -15,6 +15,19 @@ SPDX-License-Identifier: (BSD-3-Clause)
 namespace desul {
 namespace Impl {
 
+// `if(acc_on_device(...))` doesn't work like `if constexpr`; you
+// can't put `static_assert(false)` inside it.  One way to trigger a
+// build-time error inside `if(acc_on_device(...))` is to call a
+// declared but undefined function, such as one of the functions
+// below.  Build errors will show up at link time (not at compile
+// time) with the name of the function.
+
+#pragma acc routine seq
+void device_atomic_load_with_MemoryOrderAcquire_is_unsupported_in_OpenACC_backend();
+
+#pragma acc routine seq
+void device_atomic_store_with_MemoryOrderRelease_is_unsupported_in_OpenACC_backend();
+
 #ifdef __NVCOMPILER
 
 template <class T>
@@ -45,6 +58,14 @@ inline constexpr bool is_openacc_arithmetic_type_v = std::is_arithmetic_v<T>;
 template <class T>
 std::enable_if_t<is_openacc_arithmetic_type_v<T>, T> device_atomic_fetch_add(
     T* ptr, const T val, MemoryOrderRelaxed, MemoryScopeDevice) {
+  // NVHPC cannot tell host from device at compile time, so this path
+  // also runs on host, where `acc atomic` is NOT atomic.  Dispatch to
+  // the real host atomic at run time.
+  if constexpr (std::is_integral_v<T>) {
+    if (acc_on_device(acc_device_host)) {
+      return host_atomic_fetch_add(ptr, val, MemoryOrderRelaxed(), MemoryScopeDevice());
+    }
+  }
   T old;
 #pragma acc atomic capture
   {
@@ -58,6 +79,12 @@ std::enable_if_t<is_openacc_arithmetic_type_v<T>, T> device_atomic_fetch_add(
 template <class T>
 std::enable_if_t<is_openacc_arithmetic_type_v<T>, T> device_atomic_fetch_inc(
     T* ptr, MemoryOrderRelaxed, MemoryScopeDevice) {
+  if constexpr (std::is_integral_v<T>) {
+    if (acc_on_device(acc_device_host)) {
+      return host_atomic_fetch_add(
+          ptr, T(1), MemoryOrderRelaxed(), MemoryScopeDevice());
+    }
+  }
   T old;
 #pragma acc atomic capture
   {
@@ -71,6 +98,14 @@ std::enable_if_t<is_openacc_arithmetic_type_v<T>, T> device_atomic_fetch_inc(
 template <class T>
 std::enable_if_t<is_openacc_arithmetic_type_v<T>, T> device_atomic_fetch_sub(
     T* ptr, const T val, MemoryOrderRelaxed, MemoryScopeDevice) {
+  // NVHPC cannot tell host from device at compile time, so this path
+  // also runs on host, where `acc atomic` is NOT atomic.  Dispatch to
+  // the real host atomic at run time.
+  if constexpr (std::is_integral_v<T>) {
+    if (acc_on_device(acc_device_host)) {
+      return host_atomic_fetch_sub(ptr, val, MemoryOrderRelaxed(), MemoryScopeDevice());
+    }
+  }
   T old;
 #pragma acc atomic capture
   {
@@ -84,6 +119,12 @@ std::enable_if_t<is_openacc_arithmetic_type_v<T>, T> device_atomic_fetch_sub(
 template <class T>
 std::enable_if_t<is_openacc_arithmetic_type_v<T>, T> device_atomic_fetch_dec(
     T* ptr, MemoryOrderRelaxed, MemoryScopeDevice) {
+  if constexpr (std::is_integral_v<T>) {
+    if (acc_on_device(acc_device_host)) {
+      return host_atomic_fetch_sub(
+          ptr, T(1), MemoryOrderRelaxed(), MemoryScopeDevice());
+    }
+  }
   T old;
 #pragma acc atomic capture
   {
@@ -328,14 +369,14 @@ std::enable_if_t<is_openacc_arithmetic_type_v<T>, T> device_atomic_max_fetch(
 #ifdef __NVCOMPILER
 #pragma acc routine seq
 template <class T>
-std::enable_if_t<is_openacc_arithmetic_type_v<T>, T> device_atomic_min_fetch(
+std::enable_if_t<is_openacc_integral_type_v<T>, T> device_atomic_min_fetch(
     T* ptr, const T val, MemoryOrderRelaxed, MemoryScopeDevice) {
   T tmp;
   tmp = atomicMin(ptr, val);
   tmp = std::min(tmp, val);
   return tmp;
 }
-#endif
+#endif  // __NVCOMPILER
 
 #pragma acc routine seq
 template <class T>
@@ -391,9 +432,9 @@ template <class T>
 std::enable_if_t<is_openacc_arithmetic_type_v<T>, void> device_atomic_store(
     T* const ptr, const T val, MemoryOrderRelease, MemoryScopeDevice) {
   if (acc_on_device(acc_device_not_host)) {
-    printf(
-        "DESUL error in device_atomic_store(MemoryOrderRelease): Not supported atomic "
-        "operation in the OpenACC backend\n");
+    // FIXME_OPENACC DESUL's OpenACC backend does not currently
+    // support device_atomic_store with MemoryOrderRelease.
+    device_atomic_store_with_MemoryOrderRelease_is_unsupported_in_OpenACC_backend();
   }
 #pragma acc atomic write
   *ptr = val;
@@ -414,9 +455,9 @@ template <class T>
 std::enable_if_t<is_openacc_arithmetic_type_v<T>, T> device_atomic_load(
     const T* const ptr, MemoryOrderAcquire, MemoryScopeDevice) {
   if (acc_on_device(acc_device_not_host)) {
-    printf(
-        "DESUL error in device_atomic_load(MemoryOrderAcquire): Not supported atomic "
-        "operation in the OpenACC backend\n");
+    // FIXME_OPENACC DESUL's OpenACC backend does not currently
+    // support device_atomic_load with MemoryOrderAcquire.
+    device_atomic_load_with_MemoryOrderAcquire_is_unsupported_in_OpenACC_backend();
   }
   T retval;
 #pragma acc atomic read

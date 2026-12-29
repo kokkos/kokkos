@@ -393,7 +393,7 @@ TEST(TEST_CATEGORY, atomics) {
 // FIXME_SYCL Replace macro by SYCL_EXT_ONEAPI_DEVICE_GLOBAL or remove
 // condition alltogether when possible.
 #if defined(KOKKOS_ENABLE_SYCL) && \
-    !defined(KOKKOS_IMPL_SYCL_DEVICE_GLOBAL_SUPPORTED)
+    !defined(KOKKOS_IMPL_SYCL_LOCK_TABLE_ATOMICS_SUPPORTED)
   if (std::is_same_v<TEST_EXECSPACE, Kokkos::SYCL>) return;
 #endif
   Loop<Kokkos::complex<double>, TEST_EXECSPACE>(1, 1);

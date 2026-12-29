@@ -560,12 +560,13 @@ jobs:
           # FIXME_NEXTSILICON: death tests require fork, not supported by runtime
           GTEST_FILTER: -*DeathTest*
           KOKKOS_NEXTSILICON_TEST_TELEMETRYLESS: 1
-          XDG_CACHE_HOME: $HOME/optimizer-cache
+          XDG_CACHE_HOME: /var/cache/nextsilicon
           __TINYALLOC_HEAP_SIZE: 1073741824
           __TINYALLOC_HEAP_MAX_CHUNKS: 4194304
         # FIXME_NEXTSILICON: disable core dumps for now
         run: |
           ulimit -c 0
+          du -sh -- "$XDG_CACHE_HOME" || echo "Could not measure cache size"
           ctest -V --timeout 1800
 
       - name: test_kokkos
@@ -573,7 +574,7 @@ jobs:
         env:
           # FIXME_NEXTSILICON: death tests require fork, not supported by runtime
           GTEST_FILTER: -*DeathTest*
-          XDG_CACHE_HOME: $HOME/optimizer-cache
+          XDG_CACHE_HOME: /var/cache/nextsilicon
           __TINYALLOC_HEAP_SIZE: 1073741824
           __TINYALLOC_HEAP_MAX_CHUNKS: 4194304
         # FIXME_NEXTSILICON: disable core dumps for now
@@ -585,6 +586,7 @@ jobs:
         # FIXME_NEXTSILICON NextSilicon1A causes memory errors when configuring device
         run: |
           ulimit -c 0
+          du -sh -- "$XDG_CACHE_HOME" || echo "Could not measure cache size"
           ctest -V -E 'NextSilicon1A|Kokkos_CoreUnitTest_Default$' --timeout 3600
 
   SNL_Required_Checks:

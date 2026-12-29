@@ -60,6 +60,8 @@ class ParallelFor<FunctorType, Kokkos::TeamPolicy<Properties...>, HIP> {
  public:
   ParallelFor() = delete;
 
+  Policy const& get_policy() const { return m_policy; }
+
   __device__ inline void operator()() const {
     // Iterate this block through the league
     int64_t threadid = 0;

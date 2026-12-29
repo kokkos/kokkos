@@ -23,7 +23,15 @@ DESUL_IMPL_ACC_ROUTINE_DIRECTIVE
 template <class MemoryOrder, class MemoryScope>
 DESUL_INLINE_FUNCTION void atomic_thread_fence(MemoryOrder order, MemoryScope scope) {
   DESUL_IF_ON_DEVICE(return Impl::device_atomic_thread_fence(order, scope);)
-  DESUL_IF_ON_HOST(return Impl::host_atomic_thread_fence(order, scope);)
+  // With OpenACC, the DESUL_IF_ON_DEVICE and DESUL_IF_ON_HOST macros
+  // have no special effects.  They just pass through their argument.
+  // host_atomic_thread_fence dispatches to the GCC intrinsic
+  // __atomic_thread_fence.  This fails to build in an `acc routine
+  // seq` function.  Thus, we guard it specially here.
+#if defined(DESUL_HAVE_OPENACC_ATOMICS)
+  if (acc_on_device(acc_device_host))
+#endif
+    DESUL_IF_ON_HOST(return Impl::host_atomic_thread_fence(order, scope);)
 }
 
 DESUL_IMPL_ACC_ROUTINE_DIRECTIVE

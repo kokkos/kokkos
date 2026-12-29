@@ -118,8 +118,8 @@ namespace Experimental::Impl {
 // For each space in partition, create new queue on the same device as
 // base_instance, ignoring weights
 template <class T>
-std::vector<SYCL> impl_partition_space(const SYCL& base_instance,
-                                       const std::vector<T>& weights) {
+std::vector<SYCL> partition_space(const SYCL& base_instance,
+                                  const std::vector<T>& weights) {
   sycl::context context = base_instance.sycl_queue().get_context();
   sycl::device device   = base_instance.sycl_queue().get_device();
 

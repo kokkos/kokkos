@@ -71,8 +71,29 @@ KOKKOS_INLINE_FUNCTION Kokkos::Experimental::bhalf_t impl_test_fallback_bhalf(
   KOKKOS_CUDA_BHALF_UNARY_PREDICATE_IMPL(OP, CUDA_NAME)
 
 // Basic operations
+#ifdef KOKKOS_IMPL_CUDA_CLANG22_RDC_BF16_WORKAROUND
+// FIXME_CUDA ptxas (at least 13.3) segfaults on abs.bf16 (emitted by __habs)
+// in relocatable mode when the operand is loaded from constant memory, e.g.
+// fpclassify(infinity<bhalf_t>::value). Clear the sign bit instead.
+KOKKOS_CUDA_HALF_UNARY_FUNCTION_IMPL(abs, __habs)
+KOKKOS_CUDA_HALF_UNARY_FUNCTION_IMPL(fabs, __habs)
+#if !KOKKOS_BHALF_T_IS_FLOAT
+KOKKOS_INLINE_FUNCTION Kokkos::Experimental::bhalf_t impl_abs(
+    Kokkos::Experimental::bhalf_t x) {
+  __nv_bfloat16_raw r =
+      static_cast<Kokkos::Experimental::bhalf_t::impl_type>(x);
+  r.x &= 0x7fffu;
+  return Kokkos::Experimental::bhalf_t::impl_type(r);
+}
+KOKKOS_INLINE_FUNCTION Kokkos::Experimental::bhalf_t impl_fabs(
+    Kokkos::Experimental::bhalf_t x) {
+  return impl_abs(x);
+}
+#endif
+#else
 KOKKOS_CUDA_HALF_AND_BHALF_UNARY_FUNCTION_IMPL(abs, __habs)
 KOKKOS_CUDA_HALF_AND_BHALF_UNARY_FUNCTION_IMPL(fabs, __habs)
+#endif
 // fmod
 // remainder
 // remquo

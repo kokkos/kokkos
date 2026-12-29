@@ -241,8 +241,9 @@ void test_insert(uint32_t num_nodes, uint32_t num_inserts,
     test_insert.testit();
   }
 
-  const bool print_list = false;
-  if (print_list) {
+  constexpr bool print_list   = false;
+  constexpr bool is_printable = std::is_integral_v<typename map_type::key_type>;
+  if constexpr (print_list && is_printable) {
     Kokkos::Impl::UnorderedMapPrint<map_type> f(map);
     f.apply();
   }
@@ -276,10 +277,10 @@ void test_insert(uint32_t num_nodes, uint32_t num_inserts,
   }
 }
 
-template <typename Device>
+template <typename Device, typename Key = uint32_t>
 void test_inserts(uint32_t num_nodes, uint32_t num_inserts,
                   uint32_t num_duplicates, bool near) {
-  using key_type        = uint32_t;
+  using key_type        = Key;
   using value_type      = uint32_t;
   using value_view_type = Kokkos::View<value_type *, Device>;
   using size_type       = uint32_t;
@@ -402,6 +403,20 @@ TEST(TEST_CATEGORY, UnorderedMap_insert) {
     test_all_insert_ops<TEST_EXECSPACE>(1000, 900, 10, true);
     test_all_insert_ops<TEST_EXECSPACE>(1000, 900, 10, false);
   }
+}
+
+// Key larger than 8 bytes but only aligned to 4 bytes, see
+// https://github.com/kokkos/kokkos/issues/3726
+struct UnderalignedKey {
+  uint32_t data[3];
+
+  UnderalignedKey() = default;
+  KOKKOS_FUNCTION UnderalignedKey(uint32_t i) : data{i, i, i} {}
+};
+
+TEST(TEST_CATEGORY, UnorderedMap_insert_underaligned_key) {
+  test_inserts<TEST_EXECSPACE, UnderalignedKey>(1000, 900, 10, true);
+  test_inserts<TEST_EXECSPACE, UnderalignedKey>(1000, 900, 10, false);
 }
 #endif
 

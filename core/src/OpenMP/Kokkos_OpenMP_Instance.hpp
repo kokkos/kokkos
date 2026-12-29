@@ -140,8 +140,8 @@ inline std::vector<int> calculate_omp_pool_sizes(
 
 // Create new OpenMP instances with pool sizes relative to input weights
 template <class T>
-std::vector<OpenMP> impl_partition_space(const OpenMP& base_instance,
-                                         const std::vector<T>& weights) {
+std::vector<OpenMP> partition_space(const OpenMP& base_instance,
+                                    const std::vector<T>& weights) {
 #if (!defined(KOKKOS_COMPILER_GNU) || KOKKOS_COMPILER_GNU >= 1110) && \
     _OPENMP >= 201511
   bool has_nested = omp_get_max_active_levels() > 1;

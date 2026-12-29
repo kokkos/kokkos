@@ -350,7 +350,7 @@ TEST(TEST_CATEGORY, md_range_policy_impl_set_space) {
   ASSERT_EQ(policy_new.upper(), (typename policy_t::point_type{666, 999}));
 }
 
-TEST(TEST_CATEGORY, md_range_policy_recommendation_near_int_max) {
+TEST(TEST_CATEGORY, md_range_policy_recommendation_below_int_max) {
   using index_type               = std::int32_t;
   constexpr index_type max_index = std::numeric_limits<index_type>::max();
   using policy_type =
@@ -395,6 +395,31 @@ TEST(TEST_CATEGORY, md_range_policy_tile_product_at_int_limit) {
   policy_type policy({0, 0}, {1, 1}, {max_tile_product, 1});
   EXPECT_EQ(policy.impl_prod_tile_dims(), max_tile_product);
   EXPECT_EQ(policy.impl_num_tiles(), 1);
+}
+
+TEST(TEST_CATEGORY, md_range_policy_tile_product_above_int_max) {
+  using index_type = std::int64_t;
+
+  using policy_type =
+      Kokkos::MDRangePolicy<Kokkos::DefaultHostExecutionSpace, Kokkos::Rank<3>,
+                            Kokkos::IndexType<index_type>>;
+  constexpr int max_tile_product = std::numeric_limits<int>::max();
+  auto large_work_range      = static_cast<index_type>(max_tile_product) + 1;
+  auto half_large_work_range = large_work_range / 2;
+
+  policy_type policy({0, 0, 0}, {4, 4, large_work_range});
+
+  // when the innermost extent is more than max_tile_product
+  // recommended tile size should set the other tile extents to 1 but
+  // retain that innermost extent in the recommended tile sizes.
+  // The final tile size should be such that even this innermost
+  // extent is halved, in order to fit within max_tile_product.
+  ASSERT_EQ(large_work_range, policy.upper()[2]);
+  ASSERT_EQ(1, policy.tile_size_recommended()[1]);
+  ASSERT_EQ(large_work_range, policy.tile_size_recommended()[2]);
+  ASSERT_EQ(1, policy.tile_size()[0]);
+  ASSERT_EQ(half_large_work_range, policy.tile_size()[2]);
+  ASSERT_EQ(32, policy.impl_num_tiles());
 }
 
 TEST(TEST_CATEGORY_DEATH, md_range_policy_explicit_tile_product_overflow) {

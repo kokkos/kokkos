@@ -21,8 +21,8 @@ namespace Kokkos::Experimental::Impl {
 // Customization point for backends. Default behavior is to return the passed
 // in instance, ignoring weights
 template <class ExecSpace, class T>
-std::vector<ExecSpace> impl_partition_space(const ExecSpace& base_instance,
-                                            const std::vector<T>& weights) {
+std::vector<ExecSpace> partition_space(const ExecSpace& base_instance,
+                                       const std::vector<T>& weights) {
   std::vector<ExecSpace> instances;
   instances.reserve(weights.size());
   std::generate_n(std::back_inserter(instances), weights.size(),
@@ -54,7 +54,7 @@ std::array<ExecSpace, sizeof...(Args)> partition_space(
 
   // Get vector of instances from backend specific impl
   std::vector<std::common_type_t<Args...>> weights = {args...};
-  auto instances_vec = Impl::impl_partition_space(base_instance, weights);
+  auto instances_vec = Impl::partition_space(base_instance, weights);
 
   // Convert to std::array and return
   std::array<ExecSpace, sizeof...(Args)> instances;
@@ -73,7 +73,7 @@ std::vector<ExecSpace> partition_space(ExecSpace const& base_instance,
       "Kokkos Error: partitioning arguments must be integers or floats");
 
   // Return vector of instances from backend specific impl
-  return Impl::impl_partition_space(base_instance, weights);
+  return Impl::partition_space(base_instance, weights);
 }
 
 }  // namespace Kokkos::Experimental

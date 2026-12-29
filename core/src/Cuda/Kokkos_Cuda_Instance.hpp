@@ -342,8 +342,8 @@ namespace Experimental::Impl {
 // For each space in partition, create new cudaStream_t on the same device as
 // base_instance, ignoring weights
 template <class T>
-std::vector<Cuda> impl_partition_space(const Cuda& base_instance,
-                                       const std::vector<T>& weights) {
+std::vector<Cuda> partition_space(const Cuda& base_instance,
+                                  const std::vector<T>& weights) {
   std::vector<Cuda> instances;
   instances.reserve(weights.size());
   std::generate_n(
