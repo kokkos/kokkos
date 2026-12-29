@@ -8,6 +8,7 @@
 #endif
 
 #include <Kokkos_Atomic.hpp>
+#include <Kokkos_MathematicalConstants.hpp>
 #include <Kokkos_MathematicalFunctions.hpp>
 #include <Kokkos_NumericTraits.hpp>
 #include <Kokkos_ReductionIdentity.hpp>
@@ -617,7 +618,8 @@ KOKKOS_INLINE_FUNCTION Kokkos::complex<RealType> sqrt(
   RealType i = x.imag();
 
   if (r == RealType()) {
-    RealType t = sqrt(fabs(i)) * sqrt(RealType(0.5));
+    constexpr RealType inv_sqrt2 = Kokkos::numbers::sqrt2_v<RealType> / 2;
+    RealType t                   = sqrt(fabs(i)) * inv_sqrt2;
     return Kokkos::complex<RealType>(t, copysign(t, i));
   } else {
     constexpr RealType limit = finite_max_v<RealType> / 8;

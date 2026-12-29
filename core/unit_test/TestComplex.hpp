@@ -579,11 +579,22 @@ void test_complex_sqrt_extremes() {
   EXPECT_EQ(h(2), Complex(0, -1));
   EXPECT_TRUE(std::signbit(h(3).imag()));
 
+  constexpr T small_norm = Kokkos::norm_min_v<T>;
+  auto norm_root         = Kokkos::sqrt(Complex(small_norm, small_norm));
+  auto norm_ref          = expected_diag(small_norm);
+  EXPECT_NEAR(norm_root.real() / norm_ref.real(), T(1), tol);
+  EXPECT_NEAR(norm_root.imag() / norm_ref.imag(), T(1), tol);
+
   constexpr T tiny = Kokkos::denorm_min_v<T>;
-  auto root        = Kokkos::sqrt(Complex(tiny, tiny));
-  auto ref         = expected_diag(tiny);
-  EXPECT_NEAR(root.real() / ref.real(), T(1), tol);
-  EXPECT_NEAR(root.imag() / ref.imag(), T(1), tol);
+  // Skip subnormal assertion on compilers/targets with flush-to-zero / DAZ
+  // (e.g. nvc++ Release mode) where denorm_min compares equal to zero.
+  volatile T denorm_probe = tiny;
+  if (denorm_probe != T(0)) {
+    auto root = Kokkos::sqrt(Complex(tiny, tiny));
+    auto ref  = expected_diag(tiny);
+    EXPECT_NEAR(root.real() / ref.real(), T(1), tol);
+    EXPECT_NEAR(root.imag() / ref.imag(), T(1), tol);
+  }
 }
 
 TEST(TEST_CATEGORY, complex_sqrt_extremes) {
