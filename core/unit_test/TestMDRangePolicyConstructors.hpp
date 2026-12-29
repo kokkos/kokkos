@@ -163,6 +163,91 @@ TEST(TEST_CATEGORY_DEATH, md_range_policy_tile_dims_exceed_launch_bounds) {
 #endif
 }
 
+#if defined(KOKKOS_ENABLE_CUDA)
+void test_tile_dims_and_max_threads_dimensions() {
+  using Policy = Kokkos::MDRangePolicy<
+      TEST_EXECSPACE,
+      Kokkos::Rank<3, Kokkos::Iterate::Right, Kokkos::Iterate::Right>>;
+
+  const Policy defaults({0, 0, 0}, {1, 1, 1});
+  const auto max_threads_dims = defaults.impl_max_threads_dimensions();
+  const int max_tile_product  = defaults.max_total_tile_size();
+
+  bool tested_any_dimension         = false;
+  constexpr const char* dim_names[] = {"x", "y", "z"};
+  for (int dim = 0; dim < 3; ++dim) {
+    const int limit = max_threads_dims[dim];
+    // The MDRangePolicy constructor aborts if the tile product exceeds
+    // max_total_tile_size, so the per-dimension limit can only be exceeded on
+    // its own if it is below that product limit.
+    if (limit >= max_tile_product) continue;
+    tested_any_dimension = true;
+    SCOPED_TRACE(std::string("blockDim.") + dim_names[dim]);
+
+    // With Iterate::Right, tile dimension 2 - dim maps to blockDim[dim].
+    const int tile_dim     = 2 - dim;
+    const auto make_policy = [&](int extent, int tile_size) {
+      typename Policy::point_type upper{1, 1, 1};
+      typename Policy::tile_type tile{1, 1, 1};
+      upper[tile_dim] = extent;
+      tile[tile_dim]  = tile_size;
+      return Policy({0, 0, 0}, upper, tile);
+    };
+
+    // A tile at the limit must launch and visit every index.
+    Kokkos::View<int*, TEST_EXECSPACE> visits("visits", 2 * limit);
+    Kokkos::parallel_for(
+        make_policy(2 * limit, limit), KOKKOS_LAMBDA(int i, int j, int k) {
+          const int index[3] = {i, j, k};
+          visits(index[tile_dim]) += 1;
+        });
+    const auto visits_h =
+        Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, visits);
+    for (int i = 0; i < 2 * limit; ++i) {
+      EXPECT_EQ(visits_h(i), 1) << " at index " << i;
+    }
+
+    // A tile one past the limit must be rejected.
+    const auto policy = make_policy(limit + 1, limit + 1);
+    ASSERT_THROW(
+        {
+          try {
+            Kokkos::parallel_for(policy, KOKKOS_LAMBDA(int, int, int){});
+          } catch (const std::runtime_error& e) {
+            const std::string expected =
+                std::string("tile sizes give blockDim.") + dim_names[dim] +
+                " = " + std::to_string(limit + 1) +
+                ", but the device allows at most " + std::to_string(limit) +
+                " threads in the " + dim_names[dim] + " dimension of a block";
+            EXPECT_NE(std::string(e.what()).find(expected), std::string::npos)
+                << "Expected:\n  " << expected << "\nGot:\n  " << e.what();
+            throw;
+          }
+        },
+        std::runtime_error);
+  }
+
+  if (!tested_any_dimension) {
+    GTEST_SKIP() << "Every block dimension limit is at least the maximum tile "
+                    "product, so tile sizes cannot exceed one";
+  }
+}
+#endif
+
+// Verify that a tile dimension at the device limit on threads in that
+// dimension of a block runs, and that one exceeding the limit is an error.
+TEST(TEST_CATEGORY, md_range_policy_tile_dims_max_threads_dims) {
+#if defined(KOKKOS_ENABLE_CUDA)
+  if constexpr (std::is_same_v<TEST_EXECSPACE, Kokkos::Cuda>) {
+    test_tile_dims_and_max_threads_dimensions();
+  } else
+#endif
+  {
+    GTEST_SKIP() << "Block dimension verification only applies to the CUDA "
+                    "backend";
+  }
+}
+
 // Test tile size recommendation
 template <int Rank, Kokkos::Iterate InnerDirection>
 void test_get_tile_size() {
