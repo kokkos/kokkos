@@ -442,7 +442,7 @@ TEST(TEST_CATEGORY, complex_issue_3865) {
   TestBugPowAndLogComplex<TEST_EXECSPACE>();
 }
 
-TEST(TEST_CATEGORY, complex_pow_zero_base) {
+void test_complex_pow_zero_base() {
   using Complex = Kokkos::complex<double>;
   Kokkos::View<Complex[5], TEST_EXECSPACE> results("pow");
   Kokkos::parallel_for(
@@ -465,7 +465,9 @@ TEST(TEST_CATEGORY, complex_pow_zero_base) {
   }
 }
 
-TEST(TEST_CATEGORY, complex_pow_signed_zero_base) {
+TEST(TEST_CATEGORY, complex_pow_zero_base) { test_complex_pow_zero_base(); }
+
+void test_complex_pow_signed_zero_base() {
   using Complex = Kokkos::complex<double>;
   Kokkos::View<Complex[6], TEST_EXECSPACE> results("pow");
   Kokkos::parallel_for(
@@ -502,7 +504,11 @@ TEST(TEST_CATEGORY, complex_pow_signed_zero_base) {
   }
 }
 
-TEST(TEST_CATEGORY, complex_pow_scalar_exponent_zero_base) {
+TEST(TEST_CATEGORY, complex_pow_signed_zero_base) {
+  test_complex_pow_signed_zero_base();
+}
+
+void test_complex_pow_scalar_exponent_zero_base() {
   using Complex = Kokkos::complex<double>;
   Kokkos::View<Complex[5], TEST_EXECSPACE> results("pow");
   Kokkos::parallel_for(
@@ -529,6 +535,10 @@ TEST(TEST_CATEGORY, complex_pow_scalar_exponent_zero_base) {
   EXPECT_EQ(h(4).imag(), 0.0);
 }
 
+TEST(TEST_CATEGORY, complex_pow_scalar_exponent_zero_base) {
+  test_complex_pow_scalar_exponent_zero_base();
+}
+
 template <class T>
 void test_complex_sqrt_extremes() {
   using Complex                    = Kokkos::complex<T>;
@@ -552,8 +562,17 @@ void test_complex_sqrt_extremes() {
   auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), results);
   EXPECT_EQ(h(0), Complex(std::sqrt(large)));
   constexpr T tol = 4 * Kokkos::epsilon_v<T>;
+  // Closed-form sqrt(+-x +- i*x) avoids std::sqrt(std::complex) overflow/
+  // underflow on some standard library implementations (e.g. ROCm).
+  const T c_pos      = std::sqrt((T(1) + std::sqrt(T(2))) / T(2));
+  const T c_neg      = std::sqrt((std::sqrt(T(2)) - T(1)) / T(2));
+  auto expected_diag = [&](T v) {
+    const T s = std::sqrt(std::fabs(v));
+    return v > T(0) ? Complex(s * c_pos, s * c_neg)
+                    : Complex(s * c_neg, -s * c_pos);
+  };
   for (int j : {1, 4, 5, 6, 7}) {
-    auto ref = std::sqrt(std::complex<T>(inputs[j].real(), inputs[j].imag()));
+    auto ref = expected_diag(inputs[j].real());
     EXPECT_NEAR(h(j).real() / ref.real(), T(1), tol);
     EXPECT_NEAR(h(j).imag() / ref.imag(), T(1), tol);
   }
@@ -562,7 +581,7 @@ void test_complex_sqrt_extremes() {
 
   constexpr T tiny = Kokkos::denorm_min_v<T>;
   auto root        = Kokkos::sqrt(Complex(tiny, tiny));
-  auto ref         = std::sqrt(std::complex<T>(tiny, tiny));
+  auto ref         = expected_diag(tiny);
   EXPECT_NEAR(root.real() / ref.real(), T(1), tol);
   EXPECT_NEAR(root.imag() / ref.imag(), T(1), tol);
 }
