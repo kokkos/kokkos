@@ -24,6 +24,7 @@ import kokkos.core_impl;
 #include <utility>
 #include <cstddef>
 #include <string>
+#include <cstdint>
 
 namespace Kokkos {
 namespace Experimental {
@@ -606,6 +607,33 @@ void check_scatter_view_allocation_properties_argument(
                 "label, and must perform the view initialization");
 }
 
+// Layout argument of a non-duplicated ScatterView created from a View with
+// mdspan-style template arguments.  It records the index type and the layout
+// policy of that View, so that the ScatterView keeps it as is and computes
+// offsets in its index type (e.g. int64_t for Views with more than 2^31
+// elements) instead of in the common type of the indices.
+template <typename IndexType, typename LayoutPolicy>
+struct ScatterViewMDSpanLayout {};
+
+// Type of the View viewed by a non-duplicated ScatterView
+template <typename DataType, typename Layout, typename DeviceType>
+struct ScatterViewOriginalView {
+  using type = Kokkos::View<DataType, Layout, DeviceType>;
+};
+
+template <typename DataType, typename IndexType, typename LayoutPolicy,
+          typename DeviceType>
+struct ScatterViewOriginalView<
+    DataType, ScatterViewMDSpanLayout<IndexType, LayoutPolicy>, DeviceType> {
+  using value_type = typename Kokkos::ViewTraits<DataType>::value_type;
+  using type       = Kokkos::View<
+      value_type,
+      typename Kokkos::Impl::ExtentsFromDataType<IndexType, DataType>::type,
+      LayoutPolicy,
+      Kokkos::Experimental::Accessor<value_type,
+                                     typename DeviceType::memory_space>>;
+};
+
 }  // namespace Impl
 }  // namespace Experimental
 }  // namespace Kokkos
@@ -647,10 +675,12 @@ template <typename DataType, typename Op, typename DeviceType, typename Layout,
 class ScatterView<DataType, Layout, DeviceType, Op, ScatterNonDuplicated,
                   Contribution> {
  public:
-  using execution_space         = typename DeviceType::execution_space;
-  using memory_space            = typename DeviceType::memory_space;
-  using device_type             = Kokkos::Device<execution_space, memory_space>;
-  using original_view_type      = Kokkos::View<DataType, Layout, device_type>;
+  using execution_space = typename DeviceType::execution_space;
+  using memory_space    = typename DeviceType::memory_space;
+  using device_type     = Kokkos::Device<execution_space, memory_space>;
+  using original_view_type =
+      typename Kokkos::Experimental::Impl::ScatterViewOriginalView<
+          DataType, Layout, device_type>::type;
   using original_value_type     = typename original_view_type::value_type;
   using original_reference_type = typename original_view_type::reference_type;
   friend class ScatterAccess<DataType, Op, DeviceType, Layout,
@@ -725,7 +755,8 @@ class ScatterView<DataType, Layout, DeviceType, Op, ScatterNonDuplicated,
   void contribute_into(execution_space const& exec_space,
                        View<DT, RP...> const& dest) const {
     using dest_type = View<DT, RP...>;
-    static_assert(std::is_same_v<typename dest_type::array_layout, Layout>,
+    static_assert(std::is_same_v<typename dest_type::array_layout,
+                                 typename original_view_type::array_layout>,
                   "ScatterView contribute destination has different layout");
     static_assert(
         Kokkos::SpaceAccessibility<
@@ -1124,7 +1155,10 @@ class ScatterView<DataType, Kokkos::LayoutRight, DeviceType, Op,
   template <typename... Args>
   KOKKOS_FORCEINLINE_FUNCTION original_reference_type at(int rank,
                                                          Args... args) const {
-    return internal_view(rank, args...);
+    // Pass the copy index as a 64-bit integer so that the offset into the
+    // duplicated View, which holds unique_token.size() copies of the original
+    // View, is computed in 64-bit arithmetic.
+    return internal_view(static_cast<std::int64_t>(rank), args...);
   }
 
  protected:
@@ -1365,7 +1399,8 @@ class ScatterView<DataType, Kokkos::LayoutLeft, DeviceType, Op,
   template <typename... Args>
   KOKKOS_FORCEINLINE_FUNCTION original_reference_type at(int thread_id,
                                                          Args... args) const {
-    return internal_view(args..., thread_id);
+    // See the LayoutRight specialization.
+    return internal_view(args..., static_cast<std::int64_t>(thread_id));
   }
 
  protected:
@@ -1443,50 +1478,67 @@ class ScatterAccess<DataType, Op, DeviceType, Layout, ScatterDuplicated,
   thread_id_type thread_id;
 };
 
+namespace Impl {
+template <typename ViewType>
+struct ScatterViewLayoutFromView {
+  using type = typename ViewType::array_layout;
+};
+
+template <typename ElementType, typename IndexType, size_t... Extents,
+          typename LayoutPolicy, typename AccessorType>
+struct ScatterViewLayoutFromView<View<
+    ElementType, extents<IndexType, Extents...>, LayoutPolicy, AccessorType>> {
+  using type = ScatterViewMDSpanLayout<IndexType, LayoutPolicy>;
+};
+
+// Type of the ScatterView created from a View of type ViewType.  The data type
+// is taken from View::data_type, which for a View with mdspan-style template
+// arguments carries the rank (the first template argument of such a View is
+// only the element type).  A non-duplicated ScatterView created from a View
+// with mdspan-style template arguments keeps its index type and layout
+// policy; for classic Views, and for the duplicated ScatterView, the
+// ScatterView is spelled with the classic template arguments.
+template <typename ViewType, typename Op, typename Duplication,
+          typename Contribution>
+struct ScatterViewFromView {
+  using execution_space = typename ViewType::execution_space;
+  using duplication =
+      std::conditional_t<std::is_void_v<Duplication>,
+                         typename DefaultDuplication<execution_space>::type,
+                         Duplication>;
+  using contribution = std::conditional_t<
+      std::is_void_v<Contribution>,
+      typename DefaultContribution<execution_space, duplication>::type,
+      Contribution>;
+  using layout =
+      std::conditional_t<std::is_same_v<duplication, ScatterNonDuplicated>,
+                         typename ScatterViewLayoutFromView<ViewType>::type,
+                         typename ViewType::array_layout>;
+  using type = ScatterView<typename ViewType::data_type, layout,
+                           typename ViewType::device_type, Op, duplication,
+                           contribution>;
+};
+}  // namespace Impl
+
 template <typename Op          = Kokkos::Experimental::ScatterSum,
           typename Duplication = void, typename Contribution = void,
           typename RT, typename... RP>
-ScatterView<
-    RT, typename ViewTraits<RT, RP...>::array_layout,
-    typename ViewTraits<RT, RP...>::device_type, Op,
-    std::conditional_t<
-        std::is_void_v<Duplication>,
-        typename Kokkos::Experimental::Impl::DefaultDuplication<
-            typename ViewTraits<RT, RP...>::execution_space>::type,
-        Duplication>,
-    std::conditional_t<
-        std::is_void_v<Contribution>,
-        typename Kokkos::Experimental::Impl::DefaultContribution<
-            typename ViewTraits<RT, RP...>::execution_space,
-            typename std::conditional_t<
-                std::is_void_v<Duplication>,
-                typename Kokkos::Experimental::Impl::DefaultDuplication<
-                    typename ViewTraits<RT, RP...>::execution_space>::type,
-                Duplication>>::type,
-        Contribution>>
+typename Impl::ScatterViewFromView<View<RT, RP...>, Op, Duplication,
+                                   Contribution>::type
 create_scatter_view(View<RT, RP...> const& original_view) {
   return original_view;  // implicit ScatterView constructor call
 }
 
 template <typename Op, typename RT, typename... RP>
-ScatterView<
-    RT, typename ViewTraits<RT, RP...>::array_layout,
-    typename ViewTraits<RT, RP...>::device_type, Op,
-    typename Kokkos::Experimental::Impl::DefaultDuplication<
-        typename ViewTraits<RT, RP...>::execution_space>::type,
-    typename Kokkos::Experimental::Impl::DefaultContribution<
-        typename ViewTraits<RT, RP...>::execution_space,
-        typename Kokkos::Experimental::Impl::DefaultDuplication<
-            typename ViewTraits<RT, RP...>::execution_space>::type>::type>
+typename Impl::ScatterViewFromView<View<RT, RP...>, Op, void, void>::type
 create_scatter_view(Op, View<RT, RP...> const& original_view) {
   return original_view;  // implicit ScatterView constructor call
 }
 
 template <typename Op, typename Duplication, typename Contribution, typename RT,
           typename... RP>
-ScatterView<RT, typename ViewTraits<RT, RP...>::array_layout,
-            typename ViewTraits<RT, RP...>::device_type, Op, Duplication,
-            Contribution>
+typename Impl::ScatterViewFromView<View<RT, RP...>, Op, Duplication,
+                                   Contribution>::type
 create_scatter_view(Op, Duplication, Contribution,
                     View<RT, RP...> const& original_view) {
   return original_view;  // implicit ScatterView constructor call

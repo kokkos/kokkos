@@ -826,6 +826,119 @@ TEST(TEST_CATEGORY, dualview_mdspan_style_args) {
                                expected_host_t>);
 }
 
+// The unmanaged and random-access typedefs must keep the index type of t_dev
+// and t_host (https://github.com/kokkos/kokkos/issues/9861)
+TEST(TEST_CATEGORY, dualview_mdspan_style_args_typedefs_index_type) {
+  using dv_t = Kokkos::DualView<
+      double, Kokkos::dextents<std::int64_t, 2>, Kokkos::layout_right,
+      Kokkos::Experimental::Accessor<double, Kokkos::DefaultMemorySpace,
+                                     Kokkos::MemoryTraits<>>>;
+
+  static_assert(std::is_same_v<typename dv_t::t_dev::index_type, std::int64_t>);
+  static_assert(
+      std::is_same_v<typename dv_t::t_host::index_type, std::int64_t>);
+
+  // Views with mdspan-style arguments do not carry the RandomAccess trait,
+  // so only constness and whether the View is managed are checked.
+  auto check_view_type = [](auto v, bool is_const, bool is_unmanaged) {
+    using view_t = decltype(v);
+    static_assert(std::is_same_v<typename view_t::index_type, std::int64_t>);
+    static_assert(std::is_same_v<typename view_t::extents_type,
+                                 Kokkos::dextents<std::int64_t, 2>>);
+    static_assert(
+        std::is_same_v<typename view_t::layout_type, Kokkos::layout_right>);
+    static_assert(
+        std::is_same_v<std::remove_const_t<typename view_t::value_type>,
+                       double>);
+    ASSERT_EQ(std::is_const_v<typename view_t::value_type>, is_const);
+    ASSERT_EQ(view_t::memory_traits::is_unmanaged, is_unmanaged);
+  };
+  check_view_type(typename dv_t::t_dev_um{}, false, true);
+  check_view_type(typename dv_t::t_dev_const_um{}, true, true);
+  check_view_type(typename dv_t::t_dev_const_randomread{}, true, false);
+  check_view_type(typename dv_t::t_host_um{}, false, true);
+  check_view_type(typename dv_t::t_host_const_um{}, true, true);
+  // host_mirror_type drops constness and memory traits, as for classic Views
+  check_view_type(typename dv_t::t_host_const_randomread{}, false, false);
+  check_view_type(typename dv_t::t_dev_const_randomread_um{}, true, true);
+
+  static_assert(std::is_same_v<typename dv_t::t_dev_um::memory_space,
+                               typename dv_t::t_dev::memory_space>);
+  static_assert(std::is_same_v<typename dv_t::t_host_um::memory_space,
+                               typename dv_t::t_host::memory_space>);
+  static_assert(std::is_same_v<typename dv_t::t_dev_const_um::memory_space,
+                               typename dv_t::t_dev::memory_space>);
+  static_assert(std::is_same_v<typename dv_t::t_host_const_um::memory_space,
+                               typename dv_t::t_host::memory_space>);
+  // t_dev_const_randomread_um views the memory of t_dev, not of t_host
+  static_assert(
+      std::is_same_v<typename dv_t::t_dev_const_randomread_um::memory_space,
+                     typename dv_t::t_dev::memory_space>);
+  static_assert(
+      std::is_same_v<
+          typename dv_t::t_dev_const_randomread_um,
+          Kokkos::View<const double, Kokkos::dextents<std::int64_t, 2>,
+                       Kokkos::layout_right,
+                       Kokkos::Experimental::Accessor<
+                           const double, typename dv_t::t_dev::memory_space,
+                           Kokkos::MemoryTraits<Kokkos::Unmanaged |
+                                                Kokkos::RandomAccess>>>>);
+
+  // Offsets past 2^31 elements with int indices, computed by the layout
+  // mappings of the unmanaged Views without allocating
+  constexpr int n0                = 70000;
+  constexpr int n1                = 40000;
+  constexpr int i                 = n0 - 1;
+  constexpr int j                 = n1 - 1;
+  constexpr std::int64_t expected = std::int64_t(i) * n1 + j;
+  typename dv_t::t_host_um::mapping_type host_um_mapping(
+      typename dv_t::t_host_um::extents_type(n0, n1));
+  typename dv_t::t_dev_const_um::mapping_type dev_const_um_mapping(
+      typename dv_t::t_dev_const_um::extents_type(n0, n1));
+  static_assert(std::is_same_v<decltype(host_um_mapping(i, j)), std::int64_t>);
+  ASSERT_EQ(host_um_mapping(i, j), expected);
+  ASSERT_EQ(dev_const_um_mapping(i, j), expected);
+}
+
+// The classic typedefs are unchanged
+TEST(TEST_CATEGORY, dualview_classic_typedefs) {
+  using dv_t =
+      Kokkos::DualView<double* [3], Kokkos::LayoutLeft, TEST_EXECSPACE>;
+  using t_dev    = typename dv_t::t_dev;
+  using t_host   = typename dv_t::t_host;
+  using traits_t = typename dv_t::traits;
+  static_assert(std::is_same_v<typename dv_t::t_dev_um,
+                               Kokkos::View<double* [3], Kokkos::LayoutLeft,
+                                            typename traits_t::device_type,
+                                            Kokkos::MemoryUnmanaged>>);
+  static_assert(
+      std::is_same_v<typename dv_t::t_dev_const_um,
+                     Kokkos::View<const double* [3], Kokkos::LayoutLeft,
+                                  typename traits_t::device_type,
+                                  Kokkos::MemoryUnmanaged>>);
+  static_assert(
+      std::is_same_v<typename dv_t::t_dev_const_randomread,
+                     Kokkos::View<const double* [3], Kokkos::LayoutLeft,
+                                  typename t_dev::device_type,
+                                  Kokkos::MemoryTraits<Kokkos::RandomAccess>>>);
+  static_assert(
+      std::is_same_v<
+          typename dv_t::t_host_um,
+          Kokkos::View<double* [3], Kokkos::LayoutLeft,
+                       typename t_host::device_type, Kokkos::MemoryUnmanaged>>);
+  static_assert(
+      std::is_same_v<
+          typename dv_t::t_host_const_um,
+          Kokkos::View<const double* [3], Kokkos::LayoutLeft,
+                       typename t_host::device_type, Kokkos::MemoryUnmanaged>>);
+  static_assert(
+      std::is_same_v<typename dv_t::t_dev_const_randomread_um,
+                     Kokkos::View<const double* [3], Kokkos::LayoutLeft,
+                                  typename t_host::device_type,
+                                  Kokkos::MemoryTraits<Kokkos::Unmanaged |
+                                                       Kokkos::RandomAccess>>>);
+}
+
 }  // anonymous namespace
 }  // namespace Test
 

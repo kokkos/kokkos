@@ -15,6 +15,9 @@ import kokkos.scatter_view_impl;
 #endif
 #include <gtest/gtest.h>
 
+#include <climits>
+#include <cstdint>
+
 namespace Test {
 
 template <typename DeviceType, typename Layout, typename Duplication,
@@ -895,6 +898,238 @@ TEST(TEST_CATEGORY, scatterview_devicetype) {
         10);
   }
 #endif
+}
+
+// Classic ScatterViews keep their classic internal View
+TEST(TEST_CATEGORY, scatterview_classic_original_view_type) {
+  using device_type = typename TEST_EXECSPACE::device_type;
+  using Kokkos::Experimental::ScatterNonAtomic;
+  using Kokkos::Experimental::ScatterNonDuplicated;
+  using Kokkos::Experimental::ScatterSum;
+
+  using view_type = Kokkos::View<double**, Kokkos::LayoutLeft, device_type>;
+  using scatter_view_type =
+      Kokkos::Experimental::ScatterView<double**, Kokkos::LayoutLeft,
+                                        device_type, ScatterSum,
+                                        ScatterNonDuplicated, ScatterNonAtomic>;
+  static_assert(std::is_same_v<typename scatter_view_type::original_view_type,
+                               view_type>);
+
+  using created_type = decltype(Kokkos::Experimental::create_scatter_view(
+      ScatterSum{}, ScatterNonDuplicated{}, ScatterNonAtomic{},
+      std::declval<view_type>()));
+  static_assert(std::is_same_v<created_type, scatter_view_type>);
+}
+
+// Gives access to the protected members of a ScatterView
+template <class ScatterViewType>
+struct ScatterViewOffsetProbe : ScatterViewType {
+  using ScatterViewType::ScatterViewType;
+  template <class InternalView>
+  void set_internal_view(InternalView const& v) {
+    this->internal_view = v;
+  }
+  template <class... Args>
+  auto* address(Args... args) const {
+    return &this->at(args...);
+  }
+};
+
+// https://github.com/kokkos/kokkos/issues/9861
+// A non-duplicated ScatterView created from a View with mdspan-style template
+// arguments keeps its index type, so all offsets are computed in int64_t
+template <class LayoutPolicy>
+void test_scatter_view_mdspan_style_index_type() {
+  using Kokkos::Experimental::ScatterNonAtomic;
+  using Kokkos::Experimental::ScatterNonDuplicated;
+  using Kokkos::Experimental::ScatterSum;
+
+  using view_type = Kokkos::View<
+      std::int8_t, Kokkos::dextents<std::int64_t, 2>, LayoutPolicy,
+      Kokkos::Experimental::Accessor<std::int8_t, Kokkos::HostSpace>>;
+  view_type view("view", 4, 5);
+
+  auto scatter_view = Kokkos::Experimental::create_scatter_view(
+      ScatterSum{}, ScatterNonDuplicated{}, ScatterNonAtomic{}, view);
+  using scatter_view_type  = decltype(scatter_view);
+  using original_view_type = typename scatter_view_type::original_view_type;
+  static_assert(std::is_same_v<original_view_type, view_type>);
+  static_assert(
+      std::is_same_v<typename original_view_type::index_type, std::int64_t>);
+  static_assert(std::is_same_v<decltype(scatter_view.subview()), view_type>);
+
+  // The ScatterView accesses the elements of the View it was created from
+  auto access = scatter_view.access();
+  for (int i = 0; i < 4; ++i)
+    for (int j = 0; j < 5; ++j) ASSERT_EQ(&access(i, j).value, &view(i, j));
+
+  // Also from an unmanaged View
+  using unmanaged_view_type = Kokkos::View<
+      std::int8_t, Kokkos::dextents<std::int64_t, 2>, LayoutPolicy,
+      Kokkos::Experimental::Accessor<std::int8_t, Kokkos::HostSpace,
+                                     Kokkos::MemoryTraits<Kokkos::Unmanaged>>>;
+  unmanaged_view_type unmanaged_view(view.data(), 4, 5);
+  auto scatter_view_um = Kokkos::Experimental::create_scatter_view(
+      ScatterSum{}, ScatterNonDuplicated{}, ScatterNonAtomic{}, unmanaged_view);
+  static_assert(
+      std::is_same_v<
+          typename decltype(scatter_view_um)::original_view_type::index_type,
+          std::int64_t>);
+  ASSERT_EQ(&scatter_view_um.access()(3, 4).value, &view(3, 4));
+
+  // Offsets past 2^31 elements with int indices, computed by the layout
+  // mapping of the ScatterView's View, without allocating
+  constexpr int n0 = 70000;
+  constexpr int n1 = 40000;
+  constexpr int i  = n0 - 1;
+  constexpr int j  = n1 - 1;
+  constexpr std::int64_t expected =
+      std::is_same_v<LayoutPolicy, Kokkos::layout_right>
+          ? std::int64_t(i) * n1 + j
+          : std::int64_t(j) * n0 + i;
+  typename original_view_type::mapping_type mapping(
+      typename original_view_type::extents_type(n0, n1));
+  static_assert(std::is_same_v<decltype(mapping(i, j)), std::int64_t>);
+  ASSERT_EQ(mapping(i, j), expected);
+}
+
+TEST(TEST_CATEGORY, scatterview_mdspan_style_index_type) {
+  test_scatter_view_mdspan_style_index_type<Kokkos::layout_right>();
+  test_scatter_view_mdspan_style_index_type<Kokkos::layout_left>();
+}
+
+// The duplicated ScatterView holds one copy per thread in one View, so its
+// size can exceed 2^31 elements although each copy is smaller.  The offset of
+// an element of the last copy of a View with more than 2^31 elements in total
+// is computed with the layout mapping of the ScatterView's internal View, from
+// its extents alone, so that no memory is allocated and no pointer past an
+// allocation is formed.  ScatterView::at() is checked on a small View.
+template <class Layout>
+void test_scatter_view_duplicated_offset() {
+  if constexpr (sizeof(std::size_t) < 8) {
+    GTEST_SKIP() << "requires a 64-bit size_t";
+  } else {
+    using host_device_type =
+        Kokkos::Device<Kokkos::DefaultHostExecutionSpace, Kokkos::HostSpace>;
+    using Kokkos::Experimental::ScatterDuplicated;
+    using Kokkos::Experimental::ScatterNonAtomic;
+    using Kokkos::Experimental::ScatterSum;
+    using probe_type = ScatterViewOffsetProbe<Kokkos::Experimental::ScatterView<
+        std::int8_t*, Layout, host_device_type, ScatterSum, ScatterDuplicated,
+        ScatterNonAtomic>>;
+    using internal_view_type    = typename probe_type::internal_view_type;
+    using extents_type          = typename internal_view_type::extents_type;
+    using mapping_type          = typename internal_view_type::mapping_type;
+    constexpr bool layout_right = std::is_same_v<Layout, Kokkos::LayoutRight>;
+
+    // The copy index is the first index for LayoutRight and the last one for
+    // LayoutLeft
+    auto make_extents = [](int ncopies, int n) {
+      return layout_right ? extents_type(ncopies, n) : extents_type(n, ncopies);
+    };
+    auto offset = [](mapping_type const& mapping, int copy, int k) {
+      return layout_right ? mapping(std::int64_t(copy), k)
+                          : mapping(k, std::int64_t(copy));
+    };
+
+    {
+      constexpr int n       = (1 << 28) + 1;
+      constexpr int ncopies = 8;
+      constexpr int rank    = ncopies - 1;
+      constexpr int i       = n - 1;
+      static_assert(std::int64_t(ncopies) * n > INT_MAX);
+      // offset of (rank, i) in the duplicated View
+      constexpr std::int64_t expected = std::int64_t(rank) * n + i;
+      static_assert(expected > INT_MAX);
+
+      mapping_type mapping(make_extents(ncopies, n));
+      ASSERT_EQ(std::size_t(mapping.required_span_size()),
+                std::size_t(ncopies) * std::size_t(n));
+      static_assert(sizeof(decltype(offset(mapping, rank, i))) >= 8);
+      ASSERT_EQ(offset(mapping, 0, 0), 0u);
+      ASSERT_GT(std::size_t(offset(mapping, rank, i)), std::size_t(INT32_MAX));
+      ASSERT_EQ(std::size_t(offset(mapping, rank, i)), std::size_t(expected));
+      ASSERT_EQ(std::ptrdiff_t(offset(mapping, rank, i)),
+                std::ptrdiff_t(expected));
+    }
+
+    {
+      constexpr int n       = 5;
+      constexpr int ncopies = 3;
+      internal_view_type internal_view(Kokkos::view_alloc("internal_view"),
+                                       layout_right ? ncopies : n,
+                                       layout_right ? n : ncopies);
+      probe_type scatter_view;
+      scatter_view.set_internal_view(internal_view);
+      for (int copy = 0; copy < ncopies; ++copy) {
+        for (int k = 0; k < n; ++k) {
+          auto* p = scatter_view.address(copy, k);
+          ASSERT_EQ(p, layout_right ? &internal_view(copy, k)
+                                    : &internal_view(k, copy));
+          ASSERT_EQ(std::size_t(p - internal_view.data()),
+                    std::size_t(offset(internal_view.mapping(), copy, k)));
+          ASSERT_EQ(std::size_t(p - internal_view.data()),
+                    std::size_t(copy) * n + k);
+        }
+      }
+    }
+  }
+}
+
+TEST(TEST_CATEGORY, scatterview_duplicated_64bit_offset) {
+  test_scatter_view_duplicated_offset<Kokkos::LayoutRight>();
+  test_scatter_view_duplicated_offset<Kokkos::LayoutLeft>();
+}
+
+template <class Layout, class Duplication>
+void test_scatter_view_mdspan_style_args() {
+  using view_type =
+      Kokkos::View<int, Kokkos::dextents<std::int64_t, 2>, Layout,
+                   Kokkos::Experimental::Accessor<int, Kokkos::HostSpace>>;
+  view_type view("view", 10, 3);
+
+  auto scatter_view = [&] {
+    if constexpr (std::is_void_v<Duplication>) {
+      return Kokkos::Experimental::create_scatter_view(view);
+    } else {
+      return Kokkos::Experimental::create_scatter_view(
+          Kokkos::Experimental::ScatterSum{}, Duplication{},
+          Kokkos::Experimental::ScatterAtomic{}, view);
+    }
+  }();
+  using scatter_view_type = decltype(scatter_view);
+  static_assert(
+      std::is_same_v<typename scatter_view_type::original_view_type::data_type,
+                     int**>);
+  static_assert(scatter_view_type::original_view_type::rank() == 2);
+
+  constexpr int n = 1000;
+  Kokkos::parallel_for(
+      Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace>(0, n), [=](int k) {
+        auto access = scatter_view.access();
+        access(k % 10, k % 3) += 1;
+      });
+  Kokkos::Experimental::contribute(view, scatter_view);
+  Kokkos::fence();
+
+  int expected[10][3] = {};
+  for (int k = 0; k < n; ++k) ++expected[k % 10][k % 3];
+  for (int i = 0; i < 10; ++i)
+    for (int j = 0; j < 3; ++j) ASSERT_EQ(view(i, j), expected[i][j]);
+}
+
+TEST(TEST_CATEGORY, scatterview_mdspan_style_args) {
+  using Kokkos::Experimental::ScatterDuplicated;
+  using Kokkos::Experimental::ScatterNonDuplicated;
+  test_scatter_view_mdspan_style_args<Kokkos::layout_right, void>();
+  test_scatter_view_mdspan_style_args<Kokkos::layout_left, void>();
+  test_scatter_view_mdspan_style_args<Kokkos::layout_right,
+                                      ScatterNonDuplicated>();
+  test_scatter_view_mdspan_style_args<Kokkos::layout_left,
+                                      ScatterNonDuplicated>();
+  test_scatter_view_mdspan_style_args<Kokkos::layout_right,
+                                      ScatterDuplicated>();
+  test_scatter_view_mdspan_style_args<Kokkos::layout_left, ScatterDuplicated>();
 }
 
 }  // namespace Test

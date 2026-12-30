@@ -82,6 +82,35 @@ inline cudaStream_t get_cuda_stream(const NonCudaExecSpace&) {
 
 #endif  // KOKKOS_ENABLE_CUDA
 
+// Type of a View viewing the same data as ViewType with the given constness
+// and memory traits.  For a View with mdspan-style template arguments, the
+// extents (and with them the index type) and the layout of ViewType are kept.
+template <class ViewType, bool IsConst, class MemTraits>
+struct DualViewRebindView {
+  static constexpr bool is_mdspan_style = false;
+  using type =
+      View<std::conditional_t<IsConst, typename ViewType::const_data_type,
+                              typename ViewType::data_type>,
+           typename ViewType::array_layout, typename ViewType::device_type,
+           MemTraits>;
+};
+
+template <class ElementType, class IndexType, size_t... Extents,
+          class LayoutType, class AccessorType, bool IsConst, class MemTraits>
+struct DualViewRebindView<
+    View<ElementType, extents<IndexType, Extents...>, LayoutType, AccessorType>,
+    IsConst, MemTraits> {
+  using view_type = View<ElementType, extents<IndexType, Extents...>,
+                         LayoutType, AccessorType>;
+  static constexpr bool is_mdspan_style = true;
+  using element_type =
+      std::conditional_t<IsConst, const ElementType, ElementType>;
+  using type =
+      View<element_type, extents<IndexType, Extents...>, LayoutType,
+           Kokkos::Experimental::Accessor<
+               element_type, typename view_type::memory_space, MemTraits>>;
+};
+
 }  // namespace Impl
 
 template <class DataOrElementType, class... Properties>
@@ -128,11 +157,12 @@ class DualView : public ViewTraits<DataOrElementType, Properties...> {
   using t_host_const = typename t_dev_const::host_mirror_type;
 
   // TODO: deprecate the following types, View doesn't have the equivalent
+  // The following types are derived from t_dev and t_host so that they keep
+  // the index type of Views with mdspan-style template arguments.
+
   //! The type of a const, random-access View on the device.
-  using t_dev_const_randomread =
-      View<typename traits::const_data_type, typename traits::array_layout,
-           typename traits::device_type,
-           Kokkos::MemoryTraits<Kokkos::RandomAccess>>;
+  using t_dev_const_randomread = typename Impl::DualViewRebindView<
+      t_dev, true, Kokkos::MemoryTraits<Kokkos::RandomAccess>>::type;
 
   /// \typedef t_host_const_randomread
   /// \brief The type of a const, random-access View host mirror of
@@ -142,29 +172,37 @@ class DualView : public ViewTraits<DataOrElementType, Properties...> {
 
   //! The type of an unmanaged View on the device.
   using t_dev_um =
-      View<typename traits::data_type, typename traits::array_layout,
-           typename traits::device_type, MemoryUnmanaged>;
+      typename Impl::DualViewRebindView<t_dev, false, MemoryUnmanaged>::type;
 
   //! The type of an unmanaged View host mirror of \c t_dev_um.
   using t_host_um =
-      View<typename t_host::data_type, typename t_host::array_layout,
-           typename t_host::device_type, MemoryUnmanaged>;
+      typename Impl::DualViewRebindView<t_host, false, MemoryUnmanaged>::type;
 
   //! The type of a const unmanaged View on the device.
   using t_dev_const_um =
-      View<typename traits::const_data_type, typename traits::array_layout,
-           typename traits::device_type, MemoryUnmanaged>;
+      typename Impl::DualViewRebindView<t_dev, true, MemoryUnmanaged>::type;
 
   //! The type of a const unmanaged View host mirror of \c t_dev_const_um.
   using t_host_const_um =
-      View<typename t_host::const_data_type, typename t_host::array_layout,
-           typename t_host::device_type, MemoryUnmanaged>;
+      typename Impl::DualViewRebindView<t_host, true, MemoryUnmanaged>::type;
 
   //! The type of a const, random-access View on the device.
-  using t_dev_const_randomread_um =
-      View<typename t_host::const_data_type, typename t_host::array_layout,
-           typename t_host::device_type,
-           Kokkos::MemoryTraits<Kokkos::Unmanaged | Kokkos::RandomAccess>>;
+  //! For classic template arguments this type has always been spelled with
+  //! the data type, layout and device type of t_host, which is kept for
+  //! compatibility.  For mdspan-style template arguments it is derived from
+  //! t_dev, so that it views device memory.
+  using t_dev_const_randomread_um = typename Impl::DualViewRebindView<
+      std::conditional_t<Impl::DualViewRebindView<
+                             t_dev, true, MemoryUnmanaged>::is_mdspan_style,
+                         t_dev, t_host>,
+      true,
+      Kokkos::MemoryTraits<Kokkos::Unmanaged | Kokkos::RandomAccess>>::type;
+  static_assert(
+      !Impl::DualViewRebindView<t_dev, true,
+                                MemoryUnmanaged>::is_mdspan_style ||
+          std::is_same_v<typename t_dev_const_randomread_um::memory_space,
+                         typename t_dev::memory_space>,
+      "t_dev_const_randomread_um must view the memory space of t_dev");
 
   /// \typedef t_host_const_randomread
   /// \brief The type of a const, random-access View host mirror of
