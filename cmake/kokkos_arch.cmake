@@ -158,6 +158,7 @@ kokkos_arch_option(INTEL_GEN12LP GPU "Intel GPU Gen12LP" "KOKKOS_SHOW_SYCL_ARCHS
 kokkos_arch_option(INTEL_XEHP GPU "Intel GPU Xe-HP" "KOKKOS_SHOW_SYCL_ARCHS")
 kokkos_arch_option(INTEL_PVC GPU "Intel GPU Ponte Vecchio" "KOKKOS_SHOW_SYCL_ARCHS")
 kokkos_arch_option(INTEL_BMG GPU "Intel Battlemage" "KOKKOS_SHOW_SYCL_ARCHS")
+kokkos_arch_option(APPLE_GPU GPU "Apple GPU" "KOKKOS_SHOW_SYCL_ARCHS")
 
 if(KOKKOS_ENABLE_COMPILER_WARNINGS)
   set(COMMON_WARNINGS
@@ -966,7 +967,28 @@ if(KOKKOS_ENABLE_HIP)
   endif()
 endif()
 
+# AdaptiveCpp's acpp driver wraps clang and reports as Clang, but it is a
+# different SYCL implementation than DPC++: it predefines __ACPP__ and rejects
+# DPC++ driver flags such as -fsycl. Detect it so those flags can be skipped.
 if(KOKKOS_ENABLE_SYCL)
+  include(CheckCXXSourceCompiles)
+  check_cxx_source_compiles(
+    "
+    #ifndef __ACPP__
+    #error not AdaptiveCpp
+    #endif
+    int main() { return 0; }
+    "
+    KOKKOS_IMPL_CXX_COMPILER_IS_ACPP
+  )
+endif()
+
+if(KOKKOS_ARCH_APPLE_GPU AND NOT (KOKKOS_ENABLE_SYCL AND KOKKOS_IMPL_CXX_COMPILER_IS_ACPP))
+  message(FATAL_ERROR "Kokkos_ARCH_APPLE_GPU requires the SYCL backend and the AdaptiveCpp compiler.")
+endif()
+
+# DPC++ driver flags. AdaptiveCpp needs none of them.
+if(KOKKOS_ENABLE_SYCL AND NOT KOKKOS_IMPL_CXX_COMPILER_IS_ACPP)
   compiler_specific_flags(DEFAULT -fsycl -fno-sycl-id-queries-fit-in-int -fsycl-dead-args-optimization)
   compiler_specific_options(DEFAULT -fsycl-unnamed-lambda)
   if(KOKKOS_CXX_COMPILER_ID STREQUAL IntelLLVM AND KOKKOS_CXX_COMPILER_VERSION VERSION_LESS 2024.1.0)

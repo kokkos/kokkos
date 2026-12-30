@@ -309,6 +309,10 @@ class Kokkos::Impl::ParallelReduce<CombinedFunctorReducerType,
         const size_t scratch_size[2] = {m_scratch_size[0], m_scratch_size[1]};
         sycl::local_accessor<unsigned int> num_teams_done(1, cgh);
 
+#if defined(__ACPP__)
+        const auto max_sg_size =
+            Impl::sycl_device_kernel_limits(q.get_device()).max_sub_group_size;
+#else
         auto dummy_reduction_lambda = create_team_reduction_lambda(
             /* local_mem */ {1, cgh},
             /* results_ptr */ nullptr,
@@ -326,8 +330,9 @@ class Kokkos::Impl::ParallelReduce<CombinedFunctorReducerType,
         auto max_sg_size           = kernel.get_info<
             sycl::info::kernel_device_specific::max_sub_group_size>(
             q.get_device());
-        auto final_vector_size = std::min<int>(m_vector_size, max_sg_size);
         cgh.use_kernel_bundle(bundle_and_kernel.bundle);
+#endif
+        auto final_vector_size = std::min<int>(m_vector_size, max_sg_size);
 
         auto wgroup_size = m_team_size * final_vector_size;
         std::size_t size = std::size_t(m_league_size) * wgroup_size;

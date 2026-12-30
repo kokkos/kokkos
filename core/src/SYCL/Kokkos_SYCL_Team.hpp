@@ -8,6 +8,7 @@
 
 #ifdef KOKKOS_ENABLE_SYCL
 
+#include <cstdint>
 #include <utility>
 #include <SYCL/Kokkos_SYCL_WorkgroupReduction.hpp>
 
@@ -158,10 +159,25 @@ class SYCLTeamMember {
     // we have a maximum of 64 subgroups per workgroup which means 64/16=4
     // rounds for loading values into the reduction_array, and 16 redundant
     // reduction steps executed by every thread.
+#if defined(__ACPP__)
+    // AdaptiveCpp has no group_local_memory_for_overwrite. Reuse the
+    // work-group scratch already allocated for team collectives.
+    const int step_width =
+        std::min<size_t>(16, m_team_reduce_size / sizeof(value_type));
+    if (!step_width || reinterpret_cast<std::uintptr_t>(m_team_reduce.get()) %
+                           alignof(value_type)) {
+      Kokkos::abort("Insufficient aligned scratch for SYCL team reduction");
+      return;
+    }
+    auto reduction_array =
+        static_cast<sycl::local_ptr<value_type>>(m_team_reduce).get();
+    sycl::group_barrier(m_item.get_group());
+#else
     constexpr int step_width = 16;
     auto tmp_alloc = sycl::ext::oneapi::group_local_memory_for_overwrite<
         value_type[step_width]>(m_item.get_group());
     auto& reduction_array = *tmp_alloc;
+#endif
 
     const auto id_in_sg = sg.get_local_id()[0];
 

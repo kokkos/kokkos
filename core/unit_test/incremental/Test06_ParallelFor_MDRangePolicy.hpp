@@ -9,6 +9,7 @@ import kokkos.core_impl;
 #include <Kokkos_Core.hpp>
 #endif
 #include <gtest/gtest.h>
+#include "helpers/TestFloatingPoint.hpp"
 
 /// @Kokkos_Feature_Level_Required:6
 // Unit Test for MDRangePolicy without Views uptil 4 ranks.
@@ -19,7 +20,7 @@ import kokkos.core_impl;
 
 namespace Test06 {
 
-using value_type = double;
+using value_type = Test::double_if_supported_t<TEST_EXECSPACE>;
 
 struct MDFunctor {
   value_type *_data;

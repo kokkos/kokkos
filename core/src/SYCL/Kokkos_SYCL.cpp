@@ -157,7 +157,12 @@ void SYCL::print_configuration(std::ostream& os, bool verbose) const {
       case sycl::info::device_type::host: device_type = "host"; break;
       case sycl::info::device_type::all: device_type = "all"; break;
     }
+#if defined(__ACPP__)
+    os << "[" << device.get_platform().get_info<sycl::info::platform::name>()
+       << "]:" << device_type << ':' << counter
+#else
     os << "[" << device.get_backend() << "]:" << device_type << ':' << counter
+#endif
        << "] " << device.get_info<sycl::info::device::name>();
     if (counter == active_device)
       os << " : Selected";
@@ -300,7 +305,7 @@ namespace Impl {
 
 std::vector<sycl::device> get_sycl_devices() {
 #if defined(KOKKOS_ARCH_INTEL_GPU) || defined(KOKKOS_IMPL_ARCH_NVIDIA_GPU) || \
-    defined(KOKKOS_ARCH_AMD_GPU)
+    defined(KOKKOS_ARCH_AMD_GPU) || defined(KOKKOS_ARCH_APPLE_GPU)
   std::vector<sycl::device> devices =
       sycl::device::get_devices(sycl::info::device_type::gpu);
 #if defined(KOKKOS_ARCH_INTEL_GPU)
@@ -309,6 +314,8 @@ std::vector<sycl::device> get_sycl_devices() {
   sycl::backend backend = sycl::backend::ext_oneapi_cuda;
 #elif defined(KOKKOS_ARCH_AMD_GPU)
   sycl::backend backend = sycl::backend::ext_oneapi_hip;
+#elif defined(KOKKOS_ARCH_APPLE_GPU)
+  sycl::backend backend = sycl::backend::metal;
 #endif
   devices.erase(std::remove_if(devices.begin(), devices.end(),
                                [backend](const sycl::device& d) {

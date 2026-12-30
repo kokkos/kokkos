@@ -8,6 +8,7 @@ import kokkos.core;
 #include <Kokkos_Core.hpp>
 #endif
 #include <gtest/gtest.h>
+#include "helpers/TestFloatingPoint.hpp"
 
 /// @Kokkos_Feature_Level_Required:5
 // Unit test for reduction of native data type.
@@ -15,9 +16,8 @@ import kokkos.core;
 // Performs an reduction over the addition operation.
 
 namespace Test {
-
-using value_type       = double;
-constexpr double value = 0.5;
+using value_type = Test::double_if_supported_t<TEST_EXECSPACE>;
+constexpr value_type value = 0.5;
 
 struct ReduceFunctor {
   // The functor is templated on purpose to check that the value_type deduction
@@ -31,7 +31,7 @@ struct ReduceFunctor {
 
 struct NonTrivialReduceFunctor {
   KOKKOS_INLINE_FUNCTION
-  void operator()(const int i, double &UpdateSum) const {
+  void operator()(const int i, value_type &UpdateSum) const {
     UpdateSum += (i + 1) * value;
   }
 

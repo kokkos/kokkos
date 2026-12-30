@@ -9,6 +9,7 @@ import kokkos.core_impl;
 #include <Kokkos_Core.hpp>
 #endif
 #include <gtest/gtest.h>
+#include "helpers/TestFloatingPoint.hpp"
 
 /// @Kokkos_Feature_Level_Required:4
 // parallel-for unit test.
@@ -17,7 +18,7 @@ import kokkos.core_impl;
 
 namespace Test {
 
-using value_type = double;
+using value_type = Test::double_if_supported_t<TEST_EXECSPACE>;
 int num_elements = 10;
 
 struct ParallelForFunctor {

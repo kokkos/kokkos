@@ -17,6 +17,9 @@
 #ifdef KOKKOS_ENABLE_SYCL
 #include <cstdint>
 #include <sycl/sycl.hpp>
+#if defined(__ACPP__)
+#include <limits>
+#endif
 #endif
 
 #if defined(KOKKOS_ENABLE_CUDA)
@@ -520,7 +523,53 @@ inline long double abs(long double x) {
 KOKKOS_IMPL_MATH_UNARY_FUNCTION(fabs)
 KOKKOS_IMPL_MATH_BINARY_FUNCTION(fmod)
 KOKKOS_IMPL_MATH_BINARY_FUNCTION(remainder)
+#if defined(KOKKOS_ENABLE_SYCL) && defined(__ACPP__)
+// AdaptiveCpp does not provide sycl::remquo. Reduce the dividend modulo
+// eight times the divisor to retain the three required quotient bits even
+// when the full quotient is too large to represent.
+namespace Impl::acpp_math {
+template <class T>
+KOKKOS_INLINE_FUNCTION T remquo(T x, T y, int* quo) {
+  if (!sycl::isfinite(x) || sycl::isnan(y) || y == T(0)) {
+    *quo = 0;
+    return std::numeric_limits<T>::quiet_NaN();
+  }
+  if (!sycl::isfinite(y)) {
+    *quo = 0;
+    return x;
+  }
+
+  const T divisor   = sycl::fabs(y);
+  const T period    = T(8) * divisor;
+  const T magnitude = sycl::fabs(x);
+  T remainder = magnitude >= period ? sycl::fmod(magnitude, period) : magnitude;
+  int nearest = 0;
+  for (int bit = 4; bit != 0; bit /= 2) {
+    const T multiple = T(bit) * divisor;
+    if (remainder >= multiple) {
+      remainder -= multiple;
+      nearest += bit;
+    }
+  }
+  const T complement = divisor - remainder;
+  if (remainder > complement || (remainder == complement && (nearest & 1))) {
+    remainder = -complement;
+    ++nearest;
+  }
+  const int quotient_bits = nearest & 7;
+  const bool negative_x   = sycl::signbit(x);
+  *quo = negative_x != sycl::signbit(y) ? -quotient_bits : quotient_bits;
+  return negative_x ? -remainder : remainder;
+}
+}  // namespace Impl::acpp_math
+#undef KOKKOS_IMPL_MATH_FUNCTIONS_NAMESPACE
+#define KOKKOS_IMPL_MATH_FUNCTIONS_NAMESPACE Impl::acpp_math
 KOKKOS_IMPL_MATH_TERNARY_INT_PTR_FUNCTION(remquo)
+#undef KOKKOS_IMPL_MATH_FUNCTIONS_NAMESPACE
+#define KOKKOS_IMPL_MATH_FUNCTIONS_NAMESPACE sycl
+#else
+KOKKOS_IMPL_MATH_TERNARY_INT_PTR_FUNCTION(remquo)
+#endif
 KOKKOS_IMPL_MATH_TERNARY_FUNCTION(fma)
 KOKKOS_IMPL_MATH_BINARY_FUNCTION(fmax)
 KOKKOS_IMPL_MATH_BINARY_FUNCTION(fmin)
@@ -528,6 +577,15 @@ KOKKOS_IMPL_MATH_BINARY_FUNCTION(fdim)
 #ifndef KOKKOS_ENABLE_SYCL
 KOKKOS_INLINE_FUNCTION float nanf(char const* arg) { return ::nanf(arg); }
 KOKKOS_INLINE_FUNCTION double nan(char const* arg) { return ::nan(arg); }
+#elif defined(__ACPP__)
+// FIXME_ACPP AdaptiveCpp does not provide sycl::nan. Like the SYCL branch
+// below, the character string argument is ignored.
+KOKKOS_INLINE_FUNCTION float nanf(char const*) {
+  return std::numeric_limits<float>::quiet_NaN();
+}
+KOKKOS_INLINE_FUNCTION double nan(char const*) {
+  return std::numeric_limits<double>::quiet_NaN();
+}
 #else
 // FIXME_SYCL
 // sycl::nan does not follow the C/C++ standard library and takes an unsigned
