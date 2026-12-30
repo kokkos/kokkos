@@ -17,14 +17,14 @@ void test_dyn_rank_view_layout_member() {
     ASSERT_EQ(l.dimension[0], 11lu);
     ASSERT_EQ(l.dimension[1], 7lu);
     ASSERT_EQ(l.dimension[2], 5lu);
-    ASSERT_TRUE((l.stride == is_ll ? 11lu : 5lu));
+    ASSERT_EQ(l.stride, is_ll ? 11lu : 5lu);
   }
   {
     Kokkos::DynRankView<int, Layout> a(Kokkos::View<int**, Layout>("A", 7, 5));
     auto l = a.layout();
     ASSERT_EQ(l.dimension[0], 7lu);
     ASSERT_EQ(l.dimension[1], 5lu);
-    ASSERT_TRUE((l.stride == is_ll ? 7lu : 5lu));
+    ASSERT_EQ(l.stride, is_ll ? 7lu : 5lu);
   }
 }
 
