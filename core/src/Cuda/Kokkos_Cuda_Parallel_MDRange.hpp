@@ -8,8 +8,8 @@
 #if defined(KOKKOS_ENABLE_CUDA)
 
 #include <algorithm>
+#include <bit>
 
-#include <Kokkos_BitManipulation.hpp>
 #include <Kokkos_Parallel.hpp>
 
 #include <Cuda/Kokkos_Cuda_KernelLaunch.hpp>
@@ -401,7 +401,7 @@ class ParallelReduce<CombinedFunctorReducerType,
     const index_type nwork = m_policy.impl_num_tiles();
     if (nwork) {
       // CONSTRAINT: Algorithm requires block_size >= product of tile dimensions
-      int block_size = Kokkos::bit_ceil(
+      int block_size = std::bit_ceil(
           static_cast<unsigned int>(m_policy.impl_prod_tile_dims()));
       int suggested_blocksize =
           local_block_size(m_functor_reducer.get_functor());

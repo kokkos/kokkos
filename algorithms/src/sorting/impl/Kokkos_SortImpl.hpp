@@ -17,6 +17,7 @@ import kokkos.core;
 #endif
 #include <Kokkos_Assert.hpp>
 
+#include <cmath>
 #include <cstdint>
 #include <type_traits>
 #include <utility>
@@ -165,8 +166,8 @@ void sort_via_binsort(const ExecutionSpace& exec,
     }
   }
   if (std::is_floating_point_v<typename ViewType::non_const_value_type>) {
-    KOKKOS_ASSERT(Kokkos::isfinite(static_cast<double>(result.max_val) -
-                                   static_cast<double>(result.min_val)));
+    KOKKOS_ASSERT(std::isfinite(static_cast<double>(result.max_val) -
+                                static_cast<double>(result.min_val)));
   }
 
   using CompType = BinOp1D<ViewType>;
