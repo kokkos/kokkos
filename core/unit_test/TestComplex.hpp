@@ -442,6 +442,170 @@ TEST(TEST_CATEGORY, complex_issue_3865) {
   TestBugPowAndLogComplex<TEST_EXECSPACE>();
 }
 
+void test_complex_pow_zero_base() {
+  using Complex = Kokkos::complex<double>;
+  Kokkos::View<Complex[5], TEST_EXECSPACE> results("pow");
+  Kokkos::parallel_for(
+      Kokkos::RangePolicy<TEST_EXECSPACE>(0, 1), KOKKOS_LAMBDA(int) {
+        results(0) = Kokkos::pow(Complex(0), Complex(0));
+        results(1) = Kokkos::pow(0., Complex(0));
+        results(2) = Kokkos::pow(Complex(0), Complex(-1));
+        results(3) = Kokkos::pow(0., Complex(-1));
+        results(4) = Kokkos::pow(Complex(0), Complex(1));
+      });
+  auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), results);
+  EXPECT_EQ(h(0), Complex(1));
+  EXPECT_EQ(h(1), Complex(1));
+  EXPECT_TRUE(std::isinf(Kokkos::abs(h(2))));
+  EXPECT_TRUE(std::isinf(Kokkos::abs(h(3))));
+  EXPECT_EQ(h(4), Complex(0));
+  for (int i = 0; i < 5; ++i) {
+    EXPECT_FALSE(std::isnan(h(i).imag()));
+    EXPECT_EQ(h(i).imag(), 0.0);
+  }
+}
+
+TEST(TEST_CATEGORY, complex_pow_zero_base) { test_complex_pow_zero_base(); }
+
+void test_complex_pow_signed_zero_base() {
+  using Complex = Kokkos::complex<double>;
+  Kokkos::View<Complex[6], TEST_EXECSPACE> results("pow");
+  Kokkos::parallel_for(
+      Kokkos::RangePolicy<TEST_EXECSPACE>(0, 1), KOKKOS_LAMBDA(int) {
+        results(0) = Kokkos::pow(Complex(-0.0, 0.0), Complex(3.0, 0.0));
+        results(1) = Kokkos::pow(Complex(-0.0, 0.0), Complex(-3.0, 0.0));
+        results(2) = Kokkos::pow(Complex(0.0, 0.0), Complex(3.0, 0.0));
+        results(3) = Kokkos::pow(Complex(0.0, 0.0), Complex(-3.0, 0.0));
+        results(4) = Kokkos::pow(Complex(-0.0, 0.0), Complex(2.0, 0.0));
+        results(5) = Kokkos::pow(Complex(-0.0, -0.0), Complex(-3.0, 0.0));
+      });
+  auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), results);
+  // (-0)^3 == -0
+  EXPECT_EQ(h(0).real(), 0.0);
+  EXPECT_TRUE(std::signbit(h(0).real()));
+  // (-0)^-3 == -inf
+  EXPECT_TRUE(std::isinf(h(1).real()));
+  EXPECT_TRUE(std::signbit(h(1).real()));
+  // (+0)^3 == +0
+  EXPECT_EQ(h(2).real(), 0.0);
+  EXPECT_FALSE(std::signbit(h(2).real()));
+  // (+0)^-3 == +inf
+  EXPECT_TRUE(std::isinf(h(3).real()));
+  EXPECT_FALSE(std::signbit(h(3).real()));
+  // (-0)^2 == +0
+  EXPECT_EQ(h(4).real(), 0.0);
+  EXPECT_FALSE(std::signbit(h(4).real()));
+  // negative zero imaginary part of the base does not matter
+  EXPECT_TRUE(std::isinf(h(5).real()));
+  EXPECT_TRUE(std::signbit(h(5).real()));
+  for (int i = 0; i < 6; ++i) {
+    EXPECT_FALSE(std::isnan(h(i).imag()));
+    EXPECT_EQ(h(i).imag(), 0.0);
+  }
+}
+
+TEST(TEST_CATEGORY, complex_pow_signed_zero_base) {
+  test_complex_pow_signed_zero_base();
+}
+
+void test_complex_pow_scalar_exponent_zero_base() {
+  using Complex = Kokkos::complex<double>;
+  Kokkos::View<Complex[5], TEST_EXECSPACE> results("pow");
+  Kokkos::parallel_for(
+      Kokkos::RangePolicy<TEST_EXECSPACE>(0, 1), KOKKOS_LAMBDA(int) {
+        results(0) = Kokkos::pow(Complex(0.0), 0.0);
+        results(1) = Kokkos::pow(Complex(0.0), -1.0);
+        results(2) = Kokkos::pow(Complex(0.0), 1.0);
+        results(3) = Kokkos::pow(Complex(-0.0, 0.0), 3.0);
+        results(4) = Kokkos::pow(Complex(-0.0, 0.0), -3.0);
+      });
+  auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), results);
+  EXPECT_EQ(h(0).real(), 1.0);
+  EXPECT_EQ(h(0).imag(), 0.0);
+  EXPECT_TRUE(std::isinf(h(1).real()));
+  EXPECT_FALSE(std::isnan(h(1).imag()));
+  EXPECT_EQ(h(1).imag(), 0.0);
+  EXPECT_EQ(h(2).real(), 0.0);
+  EXPECT_EQ(h(2).imag(), 0.0);
+  EXPECT_EQ(h(3).real(), 0.0);
+  EXPECT_TRUE(std::signbit(h(3).real()));
+  EXPECT_EQ(h(3).imag(), 0.0);
+  EXPECT_TRUE(std::isinf(h(4).real()));
+  EXPECT_TRUE(std::signbit(h(4).real()));
+  EXPECT_EQ(h(4).imag(), 0.0);
+}
+
+TEST(TEST_CATEGORY, complex_pow_scalar_exponent_zero_base) {
+  test_complex_pow_scalar_exponent_zero_base();
+}
+
+template <class T>
+void test_complex_sqrt_extremes() {
+  using Complex                    = Kokkos::complex<T>;
+  constexpr T large                = Kokkos::finite_max_v<T>;
+  constexpr T intermediate         = std::is_same_v<T, float> ? 1e25 : 1e200;
+  constexpr T limit                = large / 8;
+  constexpr T below                = limit * (1 - Kokkos::epsilon_v<T>);
+  constexpr T above                = limit * (1 + Kokkos::epsilon_v<T>);
+  Kokkos::Array<Complex, 8> inputs = {Complex(large, 0),
+                                      Complex(large, large),
+                                      Complex(-1, -0.0),
+                                      Complex(0, -0.0),
+                                      Complex(intermediate, intermediate),
+                                      Complex(below, below),
+                                      Complex(above, above),
+                                      Complex(-large, -large)};
+  Kokkos::View<Complex[8], TEST_EXECSPACE> results("sqrt");
+  Kokkos::parallel_for(
+      Kokkos::RangePolicy<TEST_EXECSPACE>(0, inputs.size()),
+      KOKKOS_LAMBDA(int j) { results(j) = Kokkos::sqrt(inputs[j]); });
+  auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), results);
+  EXPECT_EQ(h(0), Complex(std::sqrt(large)));
+  constexpr T tol = 4 * Kokkos::epsilon_v<T>;
+  // Closed-form sqrt(+-x +- i*x) avoids std::sqrt(std::complex) overflow/
+  // underflow on some standard library implementations (e.g. ROCm).
+  const T c_pos      = std::sqrt((T(1) + std::sqrt(T(2))) / T(2));
+  const T c_neg      = std::sqrt((std::sqrt(T(2)) - T(1)) / T(2));
+  auto expected_diag = [&](T v) {
+    const T s = std::sqrt(std::fabs(v));
+    return v > T(0) ? Complex(s * c_pos, s * c_neg)
+                    : Complex(s * c_neg, -s * c_pos);
+  };
+  for (int j : {1, 4, 5, 6, 7}) {
+    auto ref = expected_diag(inputs[j].real());
+    EXPECT_NEAR(h(j).real() / ref.real(), T(1), tol);
+    EXPECT_NEAR(h(j).imag() / ref.imag(), T(1), tol);
+  }
+  EXPECT_EQ(h(2), Complex(0, -1));
+  EXPECT_TRUE(std::signbit(h(3).imag()));
+
+  constexpr T small_norm = Kokkos::norm_min_v<T>;
+  auto norm_root         = Kokkos::sqrt(Complex(small_norm, small_norm));
+  auto norm_ref          = expected_diag(small_norm);
+  EXPECT_NEAR(norm_root.real() / norm_ref.real(), T(1), tol);
+  EXPECT_NEAR(norm_root.imag() / norm_ref.imag(), T(1), tol);
+
+  constexpr T tiny = Kokkos::denorm_min_v<T>;
+  // Skip subnormal assertion on compilers/targets with flush-to-zero / DAZ
+  // (e.g. nvc++ Release mode) where denorm_min compares equal to zero.
+  volatile T denorm_probe = tiny;
+  if (denorm_probe != T(0)) {
+    auto root = Kokkos::sqrt(Complex(tiny, tiny));
+    auto ref  = expected_diag(tiny);
+    EXPECT_NEAR(root.real() / ref.real(), T(1), tol);
+    EXPECT_NEAR(root.imag() / ref.imag(), T(1), tol);
+  }
+}
+
+TEST(TEST_CATEGORY, complex_sqrt_extremes) {
+  test_complex_sqrt_extremes<float>();
+  test_complex_sqrt_extremes<double>();
+  auto tiny =
+      Kokkos::sqrt(Kokkos::complex<double>(0, Kokkos::denorm_min_v<double>));
+  EXPECT_GT(tiny.real(), 0.);
+  EXPECT_EQ(tiny.real(), tiny.imag());
+}
+
 TEST(TEST_CATEGORY, complex_operations_arithmetic_types_overloads) {
   static_assert(Kokkos::real(1) == 1.);
   static_assert(Kokkos::real(2.f) == 2.f);

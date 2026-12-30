@@ -8,6 +8,7 @@
 #endif
 
 #include <Kokkos_Atomic.hpp>
+#include <Kokkos_MathematicalConstants.hpp>
 #include <Kokkos_MathematicalFunctions.hpp>
 #include <Kokkos_NumericTraits.hpp>
 #include <Kokkos_ReductionIdentity.hpp>
@@ -569,6 +570,7 @@ KOKKOS_INLINE_FUNCTION RealType abs(const complex<RealType>& x) {
 //! Power of a complex number
 template <class T>
 KOKKOS_INLINE_FUNCTION complex<T> pow(const complex<T>& x, const T& y) {
+  if (x == T()) return pow(x.real(), y);
   T r     = abs(x);
   T theta = atan2(x.imag(), x.real());
   return polar(pow(r, y), y * theta);
@@ -582,7 +584,8 @@ KOKKOS_INLINE_FUNCTION complex<T> pow(const T& x, const complex<T>& y) {
 template <class T>
 KOKKOS_INLINE_FUNCTION complex<T> pow(const complex<T>& x,
                                       const complex<T>& y) {
-  return x == T() ? T() : exp(y * log(x));
+  if (x == T() && y.imag() == T()) return pow(x.real(), y.real());
+  return exp(y * log(x));
 }
 
 template <class T, class U, class = std::enable_if_t<std::is_arithmetic_v<T>>>
@@ -615,14 +618,28 @@ KOKKOS_INLINE_FUNCTION Kokkos::complex<RealType> sqrt(
   RealType i = x.imag();
 
   if (r == RealType()) {
-    RealType t = sqrt(fabs(i) / 2);
-    return Kokkos::complex<RealType>(t, i < RealType() ? -t : t);
+    constexpr RealType inv_sqrt2 = Kokkos::numbers::sqrt2_v<RealType> / 2;
+    RealType t                   = sqrt(fabs(i)) * inv_sqrt2;
+    return Kokkos::complex<RealType>(t, copysign(t, i));
   } else {
-    RealType t = sqrt(2 * (abs(x) + fabs(r)));
+    constexpr RealType limit = finite_max_v<RealType> / 8;
+    constexpr RealType eps   = epsilon_v<RealType>;
+    RealType t;
+    if (fabs(r) > limit || fabs(i) > limit) {
+      // Even the magnitude can overflow near the largest finite value.
+      t = 4 * sqrt(2 * (hypot(r / 16, i / 16) + fabs(r) / 16));
+    } else if (fabs(r) < norm_min_v<RealType> &&
+               fabs(i) < norm_min_v<RealType>) {
+      // Normalize subnormals before rounding the magnitude.
+      constexpr RealType factor = eps * eps;
+      t = eps * sqrt(2 * (hypot(r / factor, i / factor) + fabs(r) / factor));
+    } else {
+      t = sqrt(2 * (hypot(r, i) + fabs(r)));
+    }
     RealType u = t / 2;
-    return r > RealType() ? Kokkos::complex<RealType>(u, i / t)
-                          : Kokkos::complex<RealType>(fabs(i) / t,
-                                                      i < RealType() ? -u : u);
+    return r > RealType()
+               ? Kokkos::complex<RealType>(u, i / t)
+               : Kokkos::complex<RealType>(fabs(i) / t, copysign(u, i));
   }
 }
 
