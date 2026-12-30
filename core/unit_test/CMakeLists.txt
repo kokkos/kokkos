@@ -764,16 +764,6 @@ if(KOKKOS_ENABLE_OPENACC AND KOKKOS_CXX_COMPILER_ID STREQUAL NVHPC)
   )
 endif()
 
-# FIXME_OPENACC - Non-passing tests with the NVIDIA HPC compiler nvc++ versions
-# greater than 24.5 and less than 26.5
-if(Kokkos_ENABLE_OPENACC
-   AND KOKKOS_CXX_COMPILER_ID STREQUAL NVHPC
-   AND KOKKOS_CXX_COMPILER_VERSION VERSION_GREATER 24.5
-   AND KOKKOS_CXX_COMPILER_VERSION VERSION_LESS 26.5
-)
-  list(REMOVE_ITEM DEFAULT_DEVICE_SOURCES default/TestDefaultDeviceType.cpp)
-endif()
-
 kokkos_add_executable_and_test(CoreUnitTest_Default SOURCES ${DEFAULT_DEVICE_SOURCES})
 
 kokkos_add_executable_and_test(
