@@ -13,6 +13,8 @@ static_assert(false,
 #include <Kokkos_View.hpp>
 #include <type_traits>
 
+#include <Kokkos_Array.hpp>  // for multi-index support of location in MinMaxLoc etc
+
 namespace Kokkos {
 
 // \brief Class offering functionalities common to all reducers
@@ -280,6 +282,43 @@ struct BOr : Impl::BaseReducer<Scalar, Space> {
   }
 };
 
+// The "Unset" value for the location in combined reducers
+namespace Impl {
+template <class T>
+struct ReducerMinMaxLocUnsetLocation {
+  // FIXME: this needs to be deprecated, and probably replaced by
+  // default initialization or so.
+  // Can't use a constexpr value, because reduction_identity::min() might not be
+  // constexpr
+  static constexpr T value() { return reduction_identity<T>::min(); }
+};
+
+// For integral types, use max()
+// - negative locations/index are plausible for signed integers
+// - zero is a very plausible location/index for any integer
+// - leaves max as a good "unset" value
+template <std::integral T>
+struct ReducerMinMaxLocUnsetLocation<T> {
+  static constexpr T value() { return std::numeric_limits<T>::max(); }
+};
+
+// For Kokkos::Array of integral follow same logic as for integral
+template <typename Integral, std::size_t... Is>
+KOKKOS_FUNCTION consteval Kokkos::Array<Integral, sizeof...(Is)>
+array_reduction_identity(Integral value, std::index_sequence<Is...>) {
+  return {((void)Is, value)...};
+}
+
+template <std::size_t N, typename Integral>
+  requires(std::integral<Integral> && N > 0)
+struct ReducerMinMaxLocUnsetLocation<Kokkos::Array<Integral, N>> {
+  static constexpr auto value() {
+    return array_reduction_identity<Integral>(
+        std::numeric_limits<Integral>::max(), std::make_index_sequence<N>{});
+  }
+};
+}  // namespace Impl
+
 template <typename Scalar, typename... Properties>
 KOKKOS_DEDUCTION_GUIDE BOr(View<Scalar, Properties...> const&)
     -> BOr<Scalar, typename View<Scalar, Properties...>::memory_space>;
@@ -316,7 +355,8 @@ struct MinLoc
     if (src.val < dest.val) {
       dest = src;
     } else if (src.val == dest.val &&
-               dest.loc == reduction_identity<index_type>::min()) {
+               dest.loc ==
+                   Impl::ReducerMinMaxLocUnsetLocation<index_type>::value()) {
       dest.loc = src.loc;
     }
   }
@@ -324,7 +364,7 @@ struct MinLoc
   KOKKOS_INLINE_FUNCTION
   void init(value_type& val) const {
     val.val = reduction_identity<scalar_type>::min();
-    val.loc = reduction_identity<index_type>::min();
+    val.loc = Impl::ReducerMinMaxLocUnsetLocation<index_type>::value();
   }
 };
 
@@ -361,7 +401,8 @@ struct MaxLoc
     if (src.val > dest.val) {
       dest = src;
     } else if (src.val == dest.val &&
-               dest.loc == reduction_identity<index_type>::min()) {
+               dest.loc ==
+                   Impl::ReducerMinMaxLocUnsetLocation<index_type>::value()) {
       dest.loc = src.loc;
     }
   }
@@ -369,7 +410,7 @@ struct MaxLoc
   KOKKOS_INLINE_FUNCTION
   void init(value_type& val) const {
     val.val = reduction_identity<scalar_type>::max();
-    val.loc = reduction_identity<index_type>::min();
+    val.loc = Impl::ReducerMinMaxLocUnsetLocation<index_type>::value();
   }
 };
 
@@ -474,8 +515,8 @@ struct MinMaxLoc
   void init(value_type& val) const {
     val.max_val = reduction_identity<scalar_type>::max();
     val.min_val = reduction_identity<scalar_type>::min();
-    val.max_loc = reduction_identity<index_type>::min();
-    val.min_loc = reduction_identity<index_type>::min();
+    val.max_loc = Impl::ReducerMinMaxLocUnsetLocation<index_type>::value();
+    val.min_loc = Impl::ReducerMinMaxLocUnsetLocation<index_type>::value();
   }
 };
 
