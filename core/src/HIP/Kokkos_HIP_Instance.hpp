@@ -9,6 +9,7 @@
 #include <HIP/Kokkos_HIP_Space.hpp>
 #include <HIP/Kokkos_HIP_Error.hpp>
 #include <impl/Kokkos_HostSharedPtr.hpp>
+#include <impl/Kokkos_PartitionSpace.hpp>
 
 #include <hip/hip_runtime_api.h>
 
@@ -354,6 +355,9 @@ std::vector<HIP> partition_space(const HIP &base_instance,
 
   return instances;
 }
+
+template <>
+std::vector<Kokkos::HIP> create_instance_per_device<Kokkos::HIP>();
 }  // namespace Experimental::Impl
 }  // namespace Kokkos
 

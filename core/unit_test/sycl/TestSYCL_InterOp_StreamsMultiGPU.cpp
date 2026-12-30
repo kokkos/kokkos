@@ -1,21 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // SPDX-FileCopyrightText: Copyright Contributors to the Kokkos project
 
+#include <impl/Kokkos_DeviceManagement.hpp>
 #include <TestSYCL_Category.hpp>
 #include <TestMultiGPU.hpp>
 
 namespace {
 
 std::array<TEST_EXECSPACE, 2> get_execution_spaces() {
-  std::vector<sycl::device> gpu_devices =
-      sycl::device::get_devices(sycl::info::device_type::gpu);
-
-  TEST_EXECSPACE exec0(
-      sycl::queue{gpu_devices.front(), sycl::property::queue::in_order()});
-  TEST_EXECSPACE exec1(
-      sycl::queue{gpu_devices.back(), sycl::property::queue::in_order()});
-
-  return {exec0, exec1};
+  auto execs =
+      Kokkos::Experimental::create_instance_per_device<TEST_EXECSPACE>();
+  return {execs.front(), execs.back()};
 }
 
 TEST(sycl_multi_gpu, managed_views) {
@@ -48,4 +43,14 @@ TEST(sycl_multi_gpu, scratch_space) {
 
   test_scratch(execs[0], execs[1]);
 }
+
+TEST(sycl_multi_gpu, create_instance_per_device) {
+  auto execs = Kokkos::Experimental::create_instance_per_device<Kokkos::SYCL>();
+  auto const &visible = Kokkos::Impl::get_visible_devices();
+  auto sycl_devices   = Kokkos::Impl::get_sycl_devices();
+  ASSERT_EQ(static_cast<int>(execs.size()), Kokkos::num_devices());
+  for (std::size_t i = 0; i < execs.size(); i++)
+    ASSERT_EQ(execs[i].sycl_queue().get_device(), sycl_devices[visible[i]]);
+}
+
 }  // namespace

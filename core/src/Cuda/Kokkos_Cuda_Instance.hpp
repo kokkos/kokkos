@@ -6,6 +6,7 @@
 
 #include <vector>
 #include <impl/Kokkos_HostSharedPtr.hpp>
+#include <impl/Kokkos_PartitionSpace.hpp>
 #include <impl/Kokkos_Tools.hpp>
 #include <atomic>
 #include <Cuda/Kokkos_Cuda_Error.hpp>
@@ -356,6 +357,10 @@ std::vector<Cuda> partition_space(const Cuda& base_instance,
 
   return instances;
 }
+
+template <>
+std::vector<Cuda> create_instance_per_device<Cuda>();
+
 }  // namespace Experimental::Impl
 
 }  // Namespace Kokkos

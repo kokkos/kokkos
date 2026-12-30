@@ -382,6 +382,30 @@ Kokkos::HIP::size_type *hip_internal_scratch_flags(const HIP &instance,
 }
 
 }  // namespace Impl
+
+namespace Experimental::Impl {
+template <>
+std::vector<Kokkos::HIP> create_instance_per_device<Kokkos::HIP>() {
+  // Restore the caller's current device on every exit path
+  struct RestoreDevice {
+    int device;
+    ~RestoreDevice() { (void)hipSetDevice(device); }
+  } restore{};
+  KOKKOS_IMPL_HIP_SAFE_CALL(hipGetDevice(&restore.device));
+
+  std::vector<Kokkos::HIP> instances;
+  auto const &devices = Kokkos::Impl::get_visible_devices();
+  instances.reserve(devices.size());
+  for (int device : devices) {
+    KOKKOS_IMPL_HIP_SAFE_CALL(hipSetDevice(device));
+    hipStream_t stream;
+    KOKKOS_IMPL_HIP_SAFE_CALL(hipStreamCreate(&stream));
+    instances.emplace_back(stream, Kokkos::Impl::ManageStream::yes);
+  }
+  return instances;
+}
+}  // namespace Experimental::Impl
+
 }  // namespace Kokkos
 
 //----------------------------------------------------------------------------
