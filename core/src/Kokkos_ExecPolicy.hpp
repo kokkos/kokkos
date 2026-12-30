@@ -88,6 +88,7 @@ class ImplRangePolicy<ExecSpace, Properties...>
   typename traits::index_type m_end;
   typename traits::index_type m_granularity;
   typename traits::index_type m_granularity_mask;
+  bool m_user_chunk_size = false;
 
   template <class T, class... OtherProperties>
   friend class ImplRangePolicy;
@@ -109,6 +110,12 @@ class ImplRangePolicy<ExecSpace, Properties...>
     return m_granularity;
   }
 
+  // Whether the chunk size was explicitly specified (via ChunkSize or
+  // set_chunk_size) rather than computed automatically.
+  KOKKOS_INLINE_FUNCTION bool impl_has_user_chunk_size() const {
+    return m_user_chunk_size;
+  }
+
   // TODO: find a better workaround for Clangs weird instantiation order
   // This thing is here because of an instantiation error, where the RangePolicy
   // is inserted into FunctorValue Traits, which tries decltype on the operator.
@@ -123,7 +130,8 @@ class ImplRangePolicy<ExecSpace, Properties...>
         m_begin(p.m_begin),
         m_end(p.m_end),
         m_granularity(p.m_granularity),
-        m_granularity_mask(p.m_granularity_mask) {}
+        m_granularity_mask(p.m_granularity_mask),
+        m_user_chunk_size(p.m_user_chunk_size) {}
 
   inline ImplRangePolicy()
       : m_space(),
@@ -206,10 +214,13 @@ class ImplRangePolicy<ExecSpace, Properties...>
   inline void impl_set_chunk_size(int chunk_size) {
     m_granularity      = chunk_size;
     m_granularity_mask = m_granularity - 1;
+    // A non-positive chunk size means AUTO, i.e. not user-specified.
+    m_user_chunk_size = (chunk_size > 0);
   }
 
   /** \brief finalize chunk_size if it was set to AUTO*/
   inline void impl_set_auto_chunk_size() {
+    m_user_chunk_size = false;
 #ifdef KOKKOS_ENABLE_SYCL
     if (std::is_same_v<typename traits::execution_space, Kokkos::SYCL>) {
       // chunk_size <=1 lets the compiler choose the workgroup size when

@@ -73,15 +73,22 @@ class ParallelFor<FunctorType, Kokkos::RangePolicy<Traits...>, Kokkos::OpenMP> {
   std::enable_if_t<
       !std::is_same_v<typename Policy::schedule_type::type, Kokkos::Dynamic>>
   execute_parallel() const {
-// Specifying an chunksize with GCC compiler leads to performance regression
-// with static schedule.
 #ifdef KOKKOS_COMPILER_GNU
+    // With GCC, passing the automatically computed chunk size to a static
+    // schedule leads to a performance regression, so only pass the chunk size
+    // along if the user explicitly requested one.
+    if (!m_policy.impl_has_user_chunk_size() || m_policy.chunk_size() <= 0) {
 #pragma omp parallel for schedule(static) \
     num_threads(m_instance->thread_pool_size())
-#else
+      KOKKOS_PRAGMA_IVDEP_IF_ENABLED
+      for (auto iwork = m_policy.begin(); iwork < m_policy.end(); ++iwork) {
+        exec_work(m_functor, iwork);
+      }
+      return;
+    }
+#endif
 #pragma omp parallel for schedule(static KOKKOS_OPENMP_OPTIONAL_CHUNK_SIZE) \
     num_threads(m_instance->thread_pool_size())
-#endif
     KOKKOS_PRAGMA_IVDEP_IF_ENABLED
     for (auto iwork = m_policy.begin(); iwork < m_policy.end(); ++iwork) {
       exec_work(m_functor, iwork);

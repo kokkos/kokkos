@@ -517,7 +517,9 @@ if(Kokkos_ENABLE_THREADS)
 endif()
 
 if(Kokkos_ENABLE_OPENMP)
-  kokkos_add_executable_and_test(CoreUnitTest_OpenMP SOURCES UnitTestMainInit.cpp ${OpenMP_SOURCES})
+  kokkos_add_executable_and_test(
+    CoreUnitTest_OpenMP SOURCES UnitTestMainInit.cpp ${OpenMP_SOURCES} openmp/TestOpenMP_RangePolicyChunkSize.cpp
+  )
   set_property(
     TEST Kokkos_CoreUnitTest_OpenMP APPEND PROPERTY ENVIRONMENT
                                                     "GTEST_FILTER=-openmp.team_policy_launch_with_maximum_scratch_size"
