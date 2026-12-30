@@ -4,7 +4,7 @@
 #ifndef KOKKOS_HIP_PARALLEL_REDUCE_MDRANGE_HPP
 #define KOKKOS_HIP_PARALLEL_REDUCE_MDRANGE_HPP
 
-#include <Kokkos_MathematicalFunctions.hpp>
+#include <Kokkos_BitManipulation.hpp>
 #include <Kokkos_Parallel.hpp>
 
 #include <HIP/Kokkos_HIP_BlockSize_Deduction.hpp>
@@ -154,11 +154,9 @@ class ParallelReduce<CombinedFunctorReducerType,
     const index_type num_tiles = m_policy.impl_num_tiles();
 
     if (num_tiles) {
-      int block_size = m_policy.impl_prod_tile_dims();
       // CONSTRAINT: Algorithm requires block_size >= product of tile dimensions
-      // Nearest power of two
-      int exponent_pow_two = Kokkos::ceil(Kokkos::log2(block_size));
-      block_size           = Kokkos::pow(2, exponent_pow_two);
+      int block_size = Kokkos::bit_ceil(
+          static_cast<unsigned int>(m_policy.impl_prod_tile_dims()));
       int suggested_blocksize =
           local_block_size(m_functor_reducer.get_functor());
 
