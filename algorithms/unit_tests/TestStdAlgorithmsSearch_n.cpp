@@ -244,6 +244,50 @@ TEST(std_algorithms_non_mod_seq_ops, search_n) {
   run_all_scenarios<StridedThreeTag, int>();
 }
 
+template <class ValueType>
+struct IsGreaterFunctor {
+  KOKKOS_FUNCTION bool operator()(const ValueType& a,
+                                  const ValueType& b) const {
+    return a > b;
+  }
+};
+
+template <class ValueType>
+struct IsNotEqualFunctor {
+  KOKKOS_FUNCTION bool operator()(const ValueType& a,
+                                  const ValueType& b) const {
+    return a != b;
+  }
+};
+
+// The implementation has a dedicated code path for count == number of elements.
+template <class Tag>
+void run_count_equals_extent_scenarios() {
+  using scenario_t = std::tuple<std::string, std::size_t, std::string>;
+  // all elements are 15
+  const scenario_t none("count-equals-extent-a", 13u, "none");
+  // all elements are equal to the searched value
+  const scenario_t left("count-equals-extent-b", 13u, "left");
+
+  run_single_scenario<Tag, int>(none, 13, 3, IsGreaterFunctor<int>());
+  run_single_scenario<Tag, int>(left, 13, 3, IsGreaterFunctor<int>());
+  run_single_scenario<Tag, int>(none, 13, 3, IsNotEqualFunctor<int>());
+  run_single_scenario<Tag, int>(left, 13, 3, IsNotEqualFunctor<int>());
+}
+
+TEST(std_algorithms_non_mod_seq_ops, search_n_count_equals_extent) {
+  run_count_equals_extent_scenarios<DynamicTag>();
+  run_count_equals_extent_scenarios<StridedThreeTag>();
+}
+
+TEST(std_algorithms_non_mod_seq_ops, search_n_count_equals_extent_mixed_types) {
+  Kokkos::View<double*, exespace> view("view", 3);
+  Kokkos::deep_copy(view, 3.5);
+
+  // 3.5 must not be truncated to the type of the searched value
+  ASSERT_EQ(KE::search_n(exespace(), view, 3, 3), KE::end(view));
+}
+
 }  // namespace Search_n
 }  // namespace stdalgos
 }  // namespace Test
