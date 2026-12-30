@@ -107,9 +107,11 @@ std::enable_if_t<!use_shuffle_based_algorithm<ReducerType>> workgroup_reduction(
 
   // Do the final reduction only using the first subgroup.
   if (sg.get_group_id()[0] == 0) {
-    const int n_subgroups       = sg.get_group_range()[0];
-    const int max_subgroup_size = sg.get_max_local_range()[0];
-    auto* result_ = &local_mem[id_in_sg * max_subgroup_size * value_count];
+    const int n_subgroups = sg.get_group_range()[0];
+    // Each subgroup stored its result at the index of its first work-item, so
+    // the stride is the actual subgroup size and not the maximum size.
+    const int result_stride = sg.get_local_range()[0];
+    auto* result_ = &local_mem[id_in_sg * result_stride * value_count];
     // In case the number of subgroup results is larger than the range of
     // the first subgroup, we first combine the items with a higher
     // index.
@@ -118,7 +120,7 @@ std::enable_if_t<!use_shuffle_based_algorithm<ReducerType>> workgroup_reduction(
       if (id_in_sg + offset < n_subgroups)
         final_reducer.join(
             result_,
-            &local_mem[(id_in_sg + offset) * max_subgroup_size * value_count]);
+            &local_mem[(id_in_sg + offset) * result_stride * value_count]);
     sycl::group_barrier(sg);
 
     // Then, we proceed as before.
@@ -126,7 +128,7 @@ std::enable_if_t<!use_shuffle_based_algorithm<ReducerType>> workgroup_reduction(
       if (id_in_sg + stride < n_subgroups)
         final_reducer.join(
             result_,
-            &local_mem[(id_in_sg + stride) * max_subgroup_size * value_count]);
+            &local_mem[(id_in_sg + stride) * result_stride * value_count]);
       sycl::group_barrier(sg);
     }
 
@@ -189,9 +191,9 @@ std::enable_if_t<use_shuffle_based_algorithm<ReducerType>> workgroup_reduction(
 
   // Copy the subgroup results into the first positions of the
   // reduction array.
-  const int max_subgroup_size = sg.get_max_local_range()[0];
-  const int n_active_subgroups =
-      (max_size + max_subgroup_size - 1) / max_subgroup_size;
+  // Use the actual subgroup size here too.
+  const int subgroup_size = sg.get_local_range()[0];
+  const int n_active_subgroups = (max_size + subgroup_size - 1) / subgroup_size;
   const int sg_group_id = sg.get_group_id()[0];
   if (id_in_sg == 0 && sg_group_id <= n_active_subgroups)
     local_mem[sg_group_id] = local_value;
