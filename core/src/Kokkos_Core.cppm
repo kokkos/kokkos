@@ -453,10 +453,12 @@ export {
   using ::Kokkos::atomic_xor_fetch;
   using ::Kokkos::load_fence;
   using ::Kokkos::memory_fence;
-  using ::Kokkos::safe_load;
   using ::Kokkos::store_fence;
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+  using ::Kokkos::safe_load;
   using ::Kokkos::volatile_load;
   using ::Kokkos::volatile_store;
+#endif
 
   // math functions
   using ::Kokkos::abs;

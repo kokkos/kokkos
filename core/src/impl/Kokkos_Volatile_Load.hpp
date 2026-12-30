@@ -28,6 +28,7 @@ namespace Kokkos {
 // otherwise the volatile load will not be honored correctly
 #if defined KOKKOS_ENABLE_SYCL
 template <typename T>
+KOKKOS_DEPRECATED_WITH_COMMENT("Use atomic_load instead.")
 KOKKOS_FORCEINLINE_FUNCTION T volatile_load(T const volatile* const src_ptr) {
   KOKKOS_IF_ON_HOST(
       (return desul::Impl::host_atomic_fetch_oper(
@@ -42,6 +43,7 @@ KOKKOS_FORCEINLINE_FUNCTION T volatile_load(T const volatile* const src_ptr) {
 }
 #else
 template <typename T>
+KOKKOS_DEPRECATED_WITH_COMMENT("Use atomic_load instead.")
 KOKKOS_FORCEINLINE_FUNCTION T volatile_load(T const volatile* const src_ptr) {
   typedef uint64_t KOKKOS_IMPL_MAY_ALIAS T64;  // NOLINT(modernize-use-using)
   typedef uint32_t KOKKOS_IMPL_MAY_ALIAS T32;  // NOLINT(modernize-use-using)
@@ -94,8 +96,10 @@ KOKKOS_FORCEINLINE_FUNCTION T volatile_load(T const volatile* const src_ptr) {
 #endif
 
 template <typename T>
-KOKKOS_FORCEINLINE_FUNCTION void volatile_store(
-    T volatile* const dst_ptr, T const volatile* const src_ptr) {
+KOKKOS_DEPRECATED_WITH_COMMENT("Use atomic_store instead.")
+KOKKOS_FORCEINLINE_FUNCTION
+    void volatile_store(T volatile* const dst_ptr,
+                        T const volatile* const src_ptr) {
   typedef uint64_t KOKKOS_IMPL_MAY_ALIAS T64;  // NOLINT(modernize-use-using)
   typedef uint32_t KOKKOS_IMPL_MAY_ALIAS T32;  // NOLINT(modernize-use-using)
   typedef uint16_t KOKKOS_IMPL_MAY_ALIAS T16;  // NOLINT(modernize-use-using)
@@ -142,8 +146,9 @@ KOKKOS_FORCEINLINE_FUNCTION void volatile_store(
 }
 
 template <typename T>
-KOKKOS_FORCEINLINE_FUNCTION void volatile_store(T volatile* const dst_ptr,
-                                                T const* const src_ptr) {
+KOKKOS_DEPRECATED_WITH_COMMENT("Use atomic_store instead.")
+KOKKOS_FORCEINLINE_FUNCTION
+    void volatile_store(T volatile* const dst_ptr, T const* const src_ptr) {
   typedef uint64_t KOKKOS_IMPL_MAY_ALIAS T64;  // NOLINT(modernize-use-using)
   typedef uint32_t KOKKOS_IMPL_MAY_ALIAS T32;  // NOLINT(modernize-use-using)
   typedef uint16_t KOKKOS_IMPL_MAY_ALIAS T16;  // NOLINT(modernize-use-using)
@@ -190,18 +195,21 @@ KOKKOS_FORCEINLINE_FUNCTION void volatile_store(T volatile* const dst_ptr,
 }
 
 template <typename T>
-KOKKOS_FORCEINLINE_FUNCTION void volatile_store(T volatile* dst_ptr,
-                                                T const volatile& src) {
+KOKKOS_DEPRECATED_WITH_COMMENT("Use atomic_store instead.")
+KOKKOS_FORCEINLINE_FUNCTION
+    void volatile_store(T volatile* dst_ptr, T const volatile& src) {
   volatile_store(dst_ptr, &src);
 }
 
 template <typename T>
-KOKKOS_FORCEINLINE_FUNCTION void volatile_store(T volatile* dst_ptr,
-                                                T const& src) {
+KOKKOS_DEPRECATED_WITH_COMMENT("Use atomic_store instead.")
+KOKKOS_FORCEINLINE_FUNCTION
+    void volatile_store(T volatile* dst_ptr, T const& src) {
   volatile_store(dst_ptr, &src);
 }
 
 template <typename T>
+KOKKOS_DEPRECATED_WITH_COMMENT("Use atomic_load instead.")
 KOKKOS_FORCEINLINE_FUNCTION T safe_load(T const* const ptr) {
 #if !defined(__MIC__)
   return *ptr;
