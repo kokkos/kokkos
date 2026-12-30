@@ -8,6 +8,7 @@ import kokkos.core;
 #include <Kokkos_Core.hpp>
 #endif
 #include <gtest/gtest.h>
+#include "helpers/TestFloatingPoint.hpp"
 
 /// @Kokkos_Feature_Level_Required:8
 // Unit Test for MDRangePolicy without Views uptil 4 ranks.
@@ -18,13 +19,7 @@ import kokkos.core;
 
 namespace Test05 {
 
-#ifdef KOKKOS_ARCH_APPLE_GPU
-using value_type =
-    std::conditional_t<std::is_same_v<TEST_EXECSPACE, Kokkos::SYCL>, float,
-                       double>;
-#else
-using value_type = double;
-#endif
+using value_type = Test::double_if_supported_t<TEST_EXECSPACE>;
 const int N = 10;
 const int M = 10;
 

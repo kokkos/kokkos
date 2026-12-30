@@ -12,15 +12,10 @@ import kokkos.core;
 #include <Kokkos_Core.hpp>
 #endif
 #include <gtest/gtest.h>
+#include "helpers/TestFloatingPoint.hpp"
 
 namespace Test {
-#ifdef KOKKOS_ARCH_APPLE_GPU
-using value_type =
-    std::conditional_t<std::is_same_v<TEST_EXECSPACE, Kokkos::SYCL>, float,
-                       double>;
-#else
-using value_type = double;
-#endif
+using value_type = Test::double_if_supported_t<TEST_EXECSPACE>;
 const int N = 10;
 const int M = 10;
 
