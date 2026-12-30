@@ -53,6 +53,7 @@ struct LaunchBoundsTrait;
 struct OccupancyControlTrait;
 struct GraphKernelTrait;
 struct StaticBatchSizeTrait;
+struct StaticVectorLengthTrait;
 struct TeamHandleTrait;
 struct ThreadHandleTrait;
 struct WorkTagTrait;
@@ -71,6 +72,7 @@ using execution_policy_trait_specifications =
     OccupancyControlTrait,
     GraphKernelTrait,
     StaticBatchSizeTrait,
+    StaticVectorLengthTrait,
     TeamHandleTrait,
     ThreadHandleTrait,
     // This one has to be last, unfortunately:
