@@ -25,6 +25,7 @@ import kokkos.core;
 #include <Kokkos_Core.hpp>
 #endif
 #include <complex>
+#include <concepts>
 #include <sstream>
 
 namespace {
@@ -69,23 +70,8 @@ struct TestComplexConstruction {
     ASSERT_FLOAT_EQ(h_results(7).imag(), 0.0);
     ASSERT_FLOAT_EQ(h_results(8).real(), double(8));
     ASSERT_FLOAT_EQ(h_results(8).imag(), 0.0);
-
-    // Copy construction conversion between
-    // Kokkos::complex and std::complex doesn't compile
-    Kokkos::complex<double> a(1.5, 2.5), b(3.25, 5.25), r_kk;
-    std::complex<double> sa(a), sb(3.25, 5.25), r;
-    r    = a;
-    r_kk = a;
-    ASSERT_FLOAT_EQ(r.real(), r_kk.real());
-    ASSERT_FLOAT_EQ(r.imag(), r_kk.imag());
-    r    = sb * a;
-    r_kk = b * a;
-    ASSERT_FLOAT_EQ(r.real(), r_kk.real());
-    ASSERT_FLOAT_EQ(r.imag(), r_kk.imag());
-    r    = sa;
-    r_kk = a;
-    ASSERT_FLOAT_EQ(r.real(), r_kk.real());
-    ASSERT_FLOAT_EQ(r.imag(), r_kk.imag());
+    // The interoperability with std::complex is tested in
+    // complex_std_interop_*.
   }
 
   KOKKOS_INLINE_FUNCTION
@@ -114,6 +100,113 @@ TEST(TEST_CATEGORY, complex_construction) {
   TestComplexConstruction<TEST_EXECSPACE> test;
   test.testit();
 }
+
+// Interoperability with std::complex. Only the converting constructor from
+// std::complex<RealType> stays: it is implicit, so a std::complex<RealType>
+// also works as a call argument, in assignment and in the compound
+// assignments. Everything else is deprecated.
+template <class RealType>
+void testComplexStdInteropConvertingCtor() {
+  using C = Kokkos::complex<RealType>;
+  using S = std::complex<RealType>;
+  const S s(RealType(1.5), RealType(-2.5));
+  const C c(RealType(1.5), RealType(-2.5));
+  const C a = s;  // copy-initialization
+  const C b(s);   // direct-initialization
+  EXPECT_EQ(a, c);
+  EXPECT_EQ(b, c);
+  auto take = [](C z) { return z; };
+  EXPECT_EQ(take(s), c);  // call argument
+
+  C z(RealType(1), RealType(2));
+  z = s;
+  EXPECT_EQ(z, c);
+  z = C(RealType(1), RealType(2));
+  z += s;
+  EXPECT_EQ(z, C(RealType(2.5), RealType(-0.5)));
+  z = C(RealType(1), RealType(2));
+  z -= s;
+  EXPECT_EQ(z, C(RealType(-0.5), RealType(4.5)));
+  z = C(RealType(1), RealType(2));
+  z *= s;
+  EXPECT_EQ(z, C(RealType(1), RealType(2)) * c);
+  z = C(RealType(1), RealType(2));
+  z /= s;
+  EXPECT_EQ(z, C(RealType(1), RealType(2)) / c);
+
+  // Braced assignment: unambiguous since the std::complex overloads of
+  // operator= and operator/= are gone (they made both ambiguous).
+  z = {RealType(3), RealType(4)};
+  EXPECT_EQ(z, C(RealType(3), RealType(4)));
+  z /= {RealType(1), RealType(0)};
+  EXPECT_EQ(z, C(RealType(3), RealType(4)));
+}
+
+TEST(TEST_CATEGORY, complex_std_interop_converting_ctor) {
+  testComplexStdInteropConvertingCtor<float>();
+  testComplexStdInteropConvertingCtor<double>();
+}
+
+#ifdef KOKKOS_ENABLE_DEPRECATED_CODE_5
+// The deprecated interoperability with std::complex still works until it is
+// removed.
+KOKKOS_IMPL_DISABLE_DEPRECATED_WARNINGS_PUSH()
+template <class RealType>
+void testComplexStdInteropDeprecated() {
+  using C   = Kokkos::complex<RealType>;
+  using S   = std::complex<RealType>;
+  auto same = [](const S &x, const C &y) {
+    return x.real() == y.real() && x.imag() == y.imag();
+  };
+  const C a(RealType(1.5), RealType(2.5));
+  const C b(RealType(3.25), RealType(5.25));
+
+  // The conversion operator to std::complex (copy- and direct-initialization,
+  // assignment).
+  const S sa = a;
+  const S sd(a);
+  S r;
+  r = a;
+  EXPECT_TRUE(same(sa, a));
+  EXPECT_TRUE(same(sd, a));
+  EXPECT_TRUE(same(r, a));
+
+  // std::complex * Kokkos::complex.
+  const S sb(b.real(), b.imag());
+  const C p = sb * a;
+  EXPECT_EQ(p, b * a);
+  EXPECT_EQ(p, C(RealType(-8.25), RealType(16)));
+
+  // == and != with std::complex, both orders.
+  EXPECT_TRUE(sa == a);
+  EXPECT_TRUE(a == sa);
+  EXPECT_FALSE(sa != a);
+  EXPECT_TRUE(a != sb);
+
+  // exp of a std::complex.
+  const C e  = Kokkos::exp(sa);
+  const C ek = Kokkos::exp(a);
+  const RealType tol =
+      8 * Kokkos::Experimental::epsilon_v<RealType> * Kokkos::abs(ek);
+  EXPECT_NEAR(e.real(), ek.real(), tol);
+  EXPECT_NEAR(e.imag(), ek.imag(), tol);
+
+  if constexpr (std::same_as<RealType, double>) {
+    // Assignment from a std::complex of another value type
+    // (std::complex<float> converts to std::complex<double>).
+    const std::complex<float> f(1.5f, -2.5f);
+    C z;
+    z = f;
+    EXPECT_EQ(z, C(1.5, -2.5));
+  }
+}
+KOKKOS_IMPL_DISABLE_DEPRECATED_WARNINGS_POP()
+
+TEST(TEST_CATEGORY, complex_std_interop_deprecated) {
+  testComplexStdInteropDeprecated<float>();
+  testComplexStdInteropDeprecated<double>();
+}
+#endif
 
 // Test Math FUnction
 
@@ -298,9 +391,10 @@ struct TestComplexSpecialFunctions {
     r = std::exp(a);
     ASSERT_FLOAT_EQ(h_results(4).real(), r.real());
     ASSERT_FLOAT_EQ(h_results(4).imag(), r.imag());
-    r = Kokkos::exp(a);
-    ASSERT_FLOAT_EQ(h_results(4).real(), r.real());
-    ASSERT_FLOAT_EQ(h_results(4).imag(), r.imag());
+    const Kokkos::complex<double> r_kk =
+        Kokkos::exp(Kokkos::complex<double>(a));
+    ASSERT_FLOAT_EQ(h_results(4).real(), r_kk.real());
+    ASSERT_FLOAT_EQ(h_results(4).imag(), r_kk.imag());
     r = std::log(a);
     ASSERT_FLOAT_EQ(h_results(5).real(), r.real());
     ASSERT_FLOAT_EQ(h_results(5).imag(), r.imag());
