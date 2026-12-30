@@ -477,36 +477,103 @@
   }
 #endif
 
-#define KOKKOS_SIMD_IMPL_DEFINE_LOAD_FN(PREFIX, DATA_TYPE, ABI)                \
-  template <typename SimdType, typename... Flags>                              \
-    requires std::same_as<typename SimdType::abi_type, ABI>                    \
-  KOKKOS_FORCEINLINE_FUNCTION basic_simd<DATA_TYPE, ABI> simd_##PREFIX##_load( \
-      const DATA_TYPE* ptr, simd_flags<Flags...> flag = simd_flag_default) {   \
-    return basic_simd<DATA_TYPE, ABI>(ptr, flag);                              \
+#define KOKKOS_SIMD_IMPL_DEFINE_LOAD_PTR_FN(PREFIX, ABI_CONCEPT)  \
+  template <typename SimdType, typename Ptr, typename... Flags>   \
+    requires ABI_CONCEPT<typename SimdType::abi_type> &&          \
+             std::is_pointer_v<std::remove_cvref_t<Ptr>>          \
+  KOKKOS_FORCEINLINE_FUNCTION SimdType simd_##PREFIX##_load(      \
+      Ptr&& ptr, simd_flags<Flags...> flag = simd_flag_default) { \
+    return SimdType(ptr, flag);                                   \
   }
 
-#define KOKKOS_SIMD_IMPL_DEFINE_MASKED_LOAD_FN(PREFIX, DATA_TYPE, ABI)         \
-  template <typename... Flags>                                                 \
-  KOKKOS_FORCEINLINE_FUNCTION basic_simd<DATA_TYPE, ABI> simd_##PREFIX##_load( \
-      const DATA_TYPE* ptr, basic_simd_mask<DATA_TYPE, ABI> const& mask,       \
-      simd_flags<Flags...> flag = simd_flag_default) {                         \
-    return basic_simd<DATA_TYPE, ABI>(ptr, mask, flag);                        \
+#define KOKKOS_SIMD_IMPL_DEFINE_MASKED_LOAD_PTR_FN(PREFIX, ABI_CONCEPT)      \
+  template <typename Ptr, typename T, typename Abi, typename... Flags>       \
+    requires ABI_CONCEPT<Abi> && std::is_pointer_v<std::remove_cvref_t<Ptr>> \
+  KOKKOS_FORCEINLINE_FUNCTION basic_simd<T, Abi> simd_##PREFIX##_load(       \
+      Ptr&& ptr, basic_simd_mask<T, Abi> const& mask,                        \
+      simd_flags<Flags...> flag = simd_flag_default) {                       \
+    return basic_simd<T, Abi>(ptr, mask, flag);                              \
   }
 
-#define KOKKOS_SIMD_IMPL_DEFINE_EXPLICIT_MASKED_LOAD_FN(PREFIX, DATA_TYPE,     \
-                                                        ABI)                   \
-  template <typename SimdType, typename... Flags>                              \
-    requires std::same_as<typename SimdType::abi_type, ABI>                    \
-  KOKKOS_FORCEINLINE_FUNCTION basic_simd<DATA_TYPE, ABI> simd_##PREFIX##_load( \
-      const DATA_TYPE* ptr, basic_simd_mask<DATA_TYPE, ABI> const& mask,       \
-      simd_flags<Flags...> flag = simd_flag_default) {                         \
-    return basic_simd<DATA_TYPE, ABI>(ptr, mask, flag);                        \
+#define KOKKOS_SIMD_IMPL_DEFINE_MASKED_LOAD_PTR_EXPLICIT_FN(PREFIX,      \
+                                                            ABI_CONCEPT) \
+  template <typename SimdType, typename Ptr, typename... Flags>          \
+    requires std::is_pointer_v<std::remove_cvref_t<Ptr>> &&              \
+             ABI_CONCEPT<typename SimdType::abi_type>                    \
+  KOKKOS_FORCEINLINE_FUNCTION SimdType simd_##PREFIX##_load(             \
+      Ptr&& ptr, typename SimdType::mask_type const& mask,               \
+      simd_flags<Flags...> flag = simd_flag_default) {                   \
+    return SimdType(ptr, mask, flag);                                    \
   }
 
-#define KOKKOS_SIMD_IMPL_DEFINE_STORE_FN(PREFIX, DATA_TYPE, ABI, IMPL_FN)   \
-  template <typename... Flags>                                              \
+#define KOKKOS_SIMD_IMPL_DEFINE_LOAD_FN(ABI_CONCEPT)             \
+  template <typename SimdType, Impl::Ranges::contiguous_range R, \
+            typename... Flags>                                   \
+    requires ABI_CONCEPT<typename SimdType::abi_type> &&         \
+             Impl::Ranges::sized_range<R>                        \
+  KOKKOS_FORCEINLINE_FUNCTION SimdType simd_unchecked_load(      \
+      R&& r, simd_flags<Flags...> flag = simd_flag_default) {    \
+    Impl::check_static_range_size<SimdType>(r);                  \
+    return SimdType(Impl::Ranges::data(r), flag);                \
+  }
+
+#define KOKKOS_SIMD_IMPL_DEFINE_MASKED_LOAD_EXPLICIT_FN(ABI_CONCEPT) \
+  template <typename SimdType, Impl::Ranges::contiguous_range R,     \
+            typename... Flags>                                       \
+    requires ABI_CONCEPT<typename SimdType::abi_type> &&             \
+             Impl::Ranges::sized_range<R>                            \
+  KOKKOS_FORCEINLINE_FUNCTION SimdType simd_unchecked_load(          \
+      R&& r, typename SimdType::mask_type const& mask,               \
+      simd_flags<Flags...> flag = simd_flag_default) {               \
+    Impl::check_static_range_size<SimdType>(r);                      \
+    return SimdType(Impl::Ranges::data(r), mask, flag);              \
+  }
+
+#define KOKKOS_SIMD_IMPL_DEFINE_MASKED_LOAD_FN(ABI_CONCEPT)             \
+  template <Impl::Ranges::contiguous_range R, typename T, typename Abi, \
+            typename... Flags>                                          \
+    requires ABI_CONCEPT<Abi> && Impl::Ranges::sized_range<R>           \
+  KOKKOS_FORCEINLINE_FUNCTION basic_simd<T, Abi> simd_unchecked_load(   \
+      R&& r, basic_simd_mask<T, Abi> const& mask,                       \
+      simd_flags<Flags...> flag = simd_flag_default) {                  \
+    Impl::check_static_range_size<basic_simd<T, Abi>>(r);               \
+    return basic_simd<T, Abi>(Impl::Ranges::data(r), mask, flag);       \
+  }
+
+#define KOKKOS_SIMD_IMPL_DEFINE_MASKED_PARTIAL_LOAD_FN(ABI_CONCEPT)     \
+  template <Impl::Ranges::contiguous_range R, typename T, typename Abi, \
+            typename... Flags>                                          \
+    requires ABI_CONCEPT<Abi> && Impl::Ranges::sized_range<R>           \
+  KOKKOS_FORCEINLINE_FUNCTION basic_simd<T, Abi> simd_partial_load(     \
+      R&& r, basic_simd_mask<T, Abi> const& mask,                       \
+      simd_flags<Flags...> flag = simd_flag_default) {                  \
+    using simd_type = basic_simd<T, Abi>;                               \
+                                                                        \
+    const auto range_size = Impl::Ranges::size(r);                      \
+    if (range_size >= simd_type::size())                                \
+      return simd_type(Impl::Ranges::data(r), mask, flag);              \
+                                                                        \
+    const typename simd_type::mask_type in_range(                       \
+        KOKKOS_LAMBDA(std::size_t i) { return i < range_size; });       \
+    return simd_type(Impl::Ranges::data(r), mask && in_range, flag);    \
+  }
+
+#define KOKKOS_SIMD_IMPL_DEFINE_LOAD_FN_AVX2(ABI_CONCEPT)                     \
+  KOKKOS_SIMD_IMPL_DEFINE_LOAD_PTR_FN(unchecked, ABI_CONCEPT)                 \
+  KOKKOS_SIMD_IMPL_DEFINE_MASKED_LOAD_PTR_FN(unchecked, ABI_CONCEPT)          \
+  KOKKOS_SIMD_IMPL_DEFINE_MASKED_LOAD_PTR_EXPLICIT_FN(unchecked, ABI_CONCEPT) \
+  KOKKOS_SIMD_IMPL_DEFINE_MASKED_LOAD_PTR_FN(partial, ABI_CONCEPT)            \
+  KOKKOS_SIMD_IMPL_DEFINE_LOAD_FN(ABI_CONCEPT)                                \
+  KOKKOS_SIMD_IMPL_DEFINE_MASKED_LOAD_FN(ABI_CONCEPT)                         \
+  KOKKOS_SIMD_IMPL_DEFINE_MASKED_LOAD_EXPLICIT_FN(ABI_CONCEPT)                \
+  KOKKOS_SIMD_IMPL_DEFINE_MASKED_PARTIAL_LOAD_FN(ABI_CONCEPT)
+
+#define KOKKOS_SIMD_IMPL_DEFINE_STORE_PTR_ARG_FN(PREFIX, DATA_TYPE, ABI,    \
+                                                 IMPL_FN)                   \
+  template <typename Ptr, typename... Flags>                                \
+    requires std::is_pointer_v<std::remove_cvref_t<Ptr>>                    \
   KOKKOS_FORCEINLINE_FUNCTION void simd_##PREFIX##_store(                   \
-      basic_simd<DATA_TYPE, ABI> const& simd, DATA_TYPE* ptr,               \
+      basic_simd<DATA_TYPE, ABI> const& simd, Ptr&& ptr,                    \
       simd_flags<Flags...> flag = {})                                       \
     requires requires {                                                     \
       Impl::simd_native_ops<DATA_TYPE, ABI, Impl::simd_backend_t>::IMPL_FN( \
@@ -518,11 +585,12 @@
     impl_ops::IMPL_FN(ptr, simd, flag);                                     \
   }
 
-#define KOKKOS_SIMD_IMPL_DEFINE_MASKED_STORE_FN(PREFIX, DATA_TYPE, ABI,     \
-                                                IMPL_FN)                    \
-  template <typename... Flags>                                              \
+#define KOKKOS_SIMD_IMPL_DEFINE_MASKED_STORE_PTR_ARG_FN(PREFIX, DATA_TYPE,  \
+                                                        ABI, IMPL_FN)       \
+  template <typename Ptr, typename... Flags>                                \
+    requires std::is_pointer_v<std::remove_cvref_t<Ptr>>                    \
   KOKKOS_FORCEINLINE_FUNCTION void simd_##PREFIX##_store(                   \
-      basic_simd<DATA_TYPE, ABI> const& simd, DATA_TYPE* ptr,               \
+      basic_simd<DATA_TYPE, ABI> const& simd, Ptr&& ptr,                    \
       basic_simd_mask<DATA_TYPE, ABI> const& mask,                          \
       simd_flags<Flags...> flag = {})                                       \
     requires requires {                                                     \
@@ -535,16 +603,80 @@
     impl_ops::IMPL_FN(ptr, simd, mask, flag);                               \
   }
 
-#define KOKKOS_SIMD_IMPL_DEFINE_LOAD_STORE_FN_AVX2(DATA_TYPE, ABI)           \
-  KOKKOS_SIMD_IMPL_DEFINE_LOAD_FN(unchecked, DATA_TYPE, ABI)                 \
-  KOKKOS_SIMD_IMPL_DEFINE_MASKED_LOAD_FN(unchecked, DATA_TYPE, ABI)          \
-  KOKKOS_SIMD_IMPL_DEFINE_EXPLICIT_MASKED_LOAD_FN(unchecked, DATA_TYPE, ABI) \
-  KOKKOS_SIMD_IMPL_DEFINE_MASKED_LOAD_FN(partial, DATA_TYPE, ABI)            \
-  KOKKOS_SIMD_IMPL_DEFINE_EXPLICIT_MASKED_LOAD_FN(partial, DATA_TYPE, ABI)   \
+#define KOKKOS_SIMD_IMPL_DEFINE_STORE_FN(PREFIX, DATA_TYPE, ABI, IMPL_FN)   \
+  template <Impl::Ranges::contiguous_range R, typename... Flags>            \
+    requires Impl::Ranges::sized_range<R>                                   \
+  KOKKOS_FORCEINLINE_FUNCTION void simd_##PREFIX##_store(                   \
+      basic_simd<DATA_TYPE, ABI> const& simd, R&& r,                        \
+      simd_flags<Flags...> flag = {})                                       \
+    requires requires {                                                     \
+      Impl::simd_native_ops<DATA_TYPE, ABI, Impl::simd_backend_t>::IMPL_FN( \
+          Impl::Ranges::data(r), simd, flag);                               \
+    }                                                                       \
+  {                                                                         \
+    Impl::check_static_range_size<basic_simd<DATA_TYPE, ABI>>(r);           \
+    using impl_ops =                                                        \
+        Impl::simd_native_ops<DATA_TYPE, ABI, Impl::simd_backend_t>;        \
+    impl_ops::IMPL_FN(Impl::Ranges::data(r), simd, flag);                   \
+  }
+
+#define KOKKOS_SIMD_IMPL_DEFINE_MASKED_STORE_FN(PREFIX, DATA_TYPE, ABI,     \
+                                                IMPL_FN)                    \
+  template <Impl::Ranges::contiguous_range R, typename... Flags>            \
+    requires Impl::Ranges::sized_range<R>                                   \
+  KOKKOS_FORCEINLINE_FUNCTION void simd_##PREFIX##_store(                   \
+      basic_simd<DATA_TYPE, ABI> const& simd, R&& r,                        \
+      basic_simd_mask<DATA_TYPE, ABI> const& mask,                          \
+      simd_flags<Flags...> flag = {})                                       \
+    requires requires {                                                     \
+      Impl::simd_native_ops<DATA_TYPE, ABI, Impl::simd_backend_t>::IMPL_FN( \
+          Impl::Ranges::data(r), simd, mask, flag);                         \
+    }                                                                       \
+  {                                                                         \
+    Impl::check_static_range_size<basic_simd<DATA_TYPE, ABI>>(r);           \
+    using impl_ops =                                                        \
+        Impl::simd_native_ops<DATA_TYPE, ABI, Impl::simd_backend_t>;        \
+    impl_ops::IMPL_FN(Impl::Ranges::data(r), simd, mask, flag);             \
+  }
+
+#define KOKKOS_SIMD_IMPL_DEFINE_MASKED_PARTIAL_STORE_FN(DATA_TYPE, ABI,        \
+                                                        IMPL_FN)               \
+  template <Impl::Ranges::contiguous_range R, typename... Flags>               \
+    requires Impl::Ranges::sized_range<R>                                      \
+  KOKKOS_FORCEINLINE_FUNCTION void simd_partial_store(                         \
+      basic_simd<DATA_TYPE, ABI> const& simd, R&& r,                           \
+      basic_simd_mask<DATA_TYPE, ABI> const& mask,                             \
+      simd_flags<Flags...> flag = {})                                          \
+    requires requires {                                                        \
+      Impl::simd_native_ops<DATA_TYPE, ABI, Impl::simd_backend_t>::IMPL_FN(    \
+          Impl::Ranges::data(r), simd, mask, flag);                            \
+    }                                                                          \
+  {                                                                            \
+    using simd_type = basic_simd<DATA_TYPE, ABI>;                              \
+    using mask_type = typename simd_type::mask_type;                           \
+                                                                               \
+    const std::size_t range_size = Impl::Ranges::size(r);                      \
+    mask_type bounded_mask       = mask;                                       \
+                                                                               \
+    if (range_size < simd_type::size()) {                                      \
+      const mask_type in_range([=](std::size_t i) { return i < range_size; }); \
+      bounded_mask = (mask && in_range);                                       \
+    }                                                                          \
+    using impl_ops =                                                           \
+        Impl::simd_native_ops<DATA_TYPE, ABI, Impl::simd_backend_t>;           \
+    impl_ops::IMPL_FN(Impl::Ranges::data(r), simd, bounded_mask, flag);        \
+  }
+
+#define KOKKOS_SIMD_IMPL_DEFINE_STORE_FN_AVX2(DATA_TYPE, ABI)                \
+  KOKKOS_SIMD_IMPL_DEFINE_STORE_PTR_ARG_FN(unchecked, DATA_TYPE, ABI, store) \
+  KOKKOS_SIMD_IMPL_DEFINE_MASKED_STORE_PTR_ARG_FN(unchecked, DATA_TYPE, ABI, \
+                                                  masked_store)              \
+  KOKKOS_SIMD_IMPL_DEFINE_MASKED_STORE_PTR_ARG_FN(partial, DATA_TYPE, ABI,   \
+                                                  masked_store)              \
   KOKKOS_SIMD_IMPL_DEFINE_STORE_FN(unchecked, DATA_TYPE, ABI, store)         \
   KOKKOS_SIMD_IMPL_DEFINE_MASKED_STORE_FN(unchecked, DATA_TYPE, ABI,         \
                                           masked_store)                      \
-  KOKKOS_SIMD_IMPL_DEFINE_MASKED_STORE_FN(partial, DATA_TYPE, ABI, masked_store)
+  KOKKOS_SIMD_IMPL_DEFINE_MASKED_PARTIAL_STORE_FN(DATA_TYPE, ABI, masked_store)
 
 #define KOKKOS_SIMD_IMPL_DEFINE_GATHER_FROM(PREFIX, DATA_TYPE, ABI)     \
   template <Impl::SimdVecType V, Impl::Ranges::contiguous_range R,      \
