@@ -25,16 +25,19 @@ struct SharedAllocDestroy {
   SharedAllocDestroy(int* arg) : count(arg) {}
 
   void destroy_shared_allocation() { Kokkos::atomic_inc(count); }
+
+  std::string get_name() { return "SharedAllocDestroy"; }
 };
 
 template <class MemorySpace, class ExecutionSpace>
 void test_shared_alloc() {
   using Header     = const Kokkos::Impl::SharedAllocationHeader;
   using Tracker    = Kokkos::Impl::SharedAllocationTracker;
-  using RecordBase = Kokkos::Impl::SharedAllocationRecord<void, void>;
-  using RecordMemS = Kokkos::Impl::SharedAllocationRecord<MemorySpace, void>;
+  using RecordBase = Kokkos::Impl::SharedAllocationRecord;
+  using RecordMemS = Kokkos::Impl::ManagedSharedAllocationRecord<MemorySpace>;
   using RecordFull =
-      Kokkos::Impl::SharedAllocationRecord<MemorySpace, SharedAllocDestroy>;
+      Kokkos::Impl::DestroyingSharedAllocationRecord<MemorySpace,
+                                                     SharedAllocDestroy>;
 
   static_assert(sizeof(Tracker) == sizeof(int*),
                 "SharedAllocationTracker has wrong size!");
@@ -72,10 +75,7 @@ void test_shared_alloc() {
     Kokkos::fence();
 
 #ifdef KOKKOS_ENABLE_DEBUG
-    // Sanity check for the whole set of allocation records to which this record
-    // belongs.
-    RecordBase::is_sane(r[0]);
-    // RecordMemS::print_records( std::cout, s, true );
+    rarray[0]->print_records(std::cout, true);
 #endif
 
     // This must be a plain for-loop since deallocation (which can be triggered
@@ -85,9 +85,6 @@ void test_shared_alloc() {
     for (auto i = range.begin(); i < range.end(); ++i) {
       while (nullptr !=
              (r[i] = static_cast<RecordMemS*>(RecordBase::decrement(r[i])))) {
-#ifdef KOKKOS_ENABLE_DEBUG
-        if (r[i]->use_count() == 1) RecordBase::is_sane(r[i]);
-#endif
       }
     }
 
@@ -117,11 +114,11 @@ void test_shared_alloc() {
       ASSERT_EQ(r[i], RecordMemS::get_record(r[i]->data()));
     });
 
-    Kokkos::fence();
-
 #ifdef KOKKOS_ENABLE_DEBUG
-    RecordBase::is_sane(r[0]);
+    rarray[0]->print_records(std::cout, true);
 #endif
+
+    Kokkos::fence();
 
     // This must be a plain for-loop since deallocation (which can be triggered
     // by RecordBase::decrement) fences all execution space instances. If this
@@ -130,9 +127,6 @@ void test_shared_alloc() {
     for (auto i = range.begin(); i < range.end(); ++i) {
       while (nullptr !=
              (r[i] = static_cast<RecordMemS*>(RecordBase::decrement(r[i])))) {
-#ifdef KOKKOS_ENABLE_DEBUG
-        if (r[i]->use_count() == 1) RecordBase::is_sane(r[i]);
-#endif
       }
     }
 
@@ -212,7 +206,8 @@ TEST(TEST_CATEGORY, impl_shared_alloc) {
                     Kokkos::DefaultHostExecutionSpace>();
 #endif
 #else
-  test_shared_alloc<TEST_EXECSPACE, Kokkos::DefaultHostExecutionSpace>();
+  test_shared_alloc<TEST_EXECSPACE::memory_space,
+                    Kokkos::DefaultHostExecutionSpace>();
 #endif
 }
 

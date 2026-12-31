@@ -277,7 +277,7 @@ KOKKOS_INLINE_FUNCTION void dyn_rank_view_verify_operator_bounds(
   if (!dyn_rank_view_verify_operator_bounds<0>(rank, map, args...)) {
     KOKKOS_IF_ON_HOST(
         (enum {LEN = 1024}; char buffer[LEN];
-         const std::string label = tracker.template get_label<MemorySpace>();
+         const std::string label = tracker.get_label();
          int n = snprintf(buffer, LEN, "DynRankView bounds error of view %s (",
                           label.c_str());
          dyn_rank_view_error_operator_bounds<0>(buffer + n, LEN - n, map,

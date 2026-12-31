@@ -38,6 +38,7 @@ export {
   using ::Kokkos::Impl::convert_to_kokkos_pair_if_std_pair;
   using ::Kokkos::Impl::DataTypeFromExtents;
   using ::Kokkos::Impl::DeepCopy;
+  using ::Kokkos::Impl::DestroyingSharedAllocationRecord;
   using ::Kokkos::Impl::ExtentsFromDataType;
   using ::Kokkos::Impl::get_property;
   using ::Kokkos::Impl::has_type;
@@ -46,6 +47,7 @@ export {
   using ::Kokkos::Impl::is_view_label;
   using ::Kokkos::Impl::LabelTag;
   using ::Kokkos::Impl::LayoutFromArrayLayout;
+  using ::Kokkos::Impl::ManagedSharedAllocationRecord;
   using ::Kokkos::Impl::MDSpanViewTraits;
   using ::Kokkos::Impl::MemoryTraitsFromAccessor;
   using ::Kokkos::Impl::MirrorViewType;

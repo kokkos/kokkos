@@ -37,6 +37,8 @@ struct ViewValueFunctor {
   std::string name;
   bool default_exec_space;
 
+  std::string const get_name() const { return name; }
+
   template <class SameValueType = ValueType>
   KOKKOS_FUNCTION
       std::enable_if_t<std::is_default_constructible_v<SameValueType>>
@@ -178,6 +180,10 @@ struct ViewValueFunctorSequentialHostInit {
   using MemSpace  = typename DeviceType::memory_space;
   static_assert(SpaceAccessibility<HostSpace, MemSpace>::accessible);
 
+  std::string const get_name() const {
+    return "ViewValueFunctorSequentialHostInit";
+  }
+
   ValueType* ptr;
   size_t n;
 
@@ -218,7 +224,7 @@ struct ViewValueFunctorSequentialHostInit {
 
 template <class ElementType, class MemorySpace, class ExecutionSpace,
           bool Initialize, bool SequentialInit>
-Kokkos::Impl::SharedAllocationRecord<void, void>* make_shared_allocation_record(
+Kokkos::Impl::SharedAllocationRecord* make_shared_allocation_record(
     const size_t& required_span_size, std::string_view label,
     const MemorySpace& memory_space,
     const std::optional<ExecutionSpace> exec_space,
@@ -232,7 +238,7 @@ Kokkos::Impl::SharedAllocationRecord<void, void>* make_shared_allocation_record(
       ViewValueFunctorSequentialHostInit<device_type, ElementType>,
       ViewValueFunctor<device_type, ElementType>>;
   using record_type =
-      Kokkos::Impl::SharedAllocationRecord<MemorySpace, functor_type>;
+      Kokkos::Impl::DestroyingSharedAllocationRecord<MemorySpace, functor_type>;
 
   /* Force alignment of allocations on on 8 byte boundaries even for
    * element types smaller than 8 bytes */
