@@ -25,6 +25,8 @@ struct SharedAllocDestroy {
   SharedAllocDestroy(int* arg) : count(arg) {}
 
   void destroy_shared_allocation() { Kokkos::atomic_inc(count); }
+
+  std::string get_name() { return "SharedAllocDestroy"; }
 };
 
 template <class MemorySpace, class ExecutionSpace>
@@ -32,9 +34,10 @@ void test_shared_alloc() {
   using Header     = const Kokkos::Impl::SharedAllocationHeader;
   using Tracker    = Kokkos::Impl::SharedAllocationTracker;
   using RecordBase = Kokkos::Impl::SharedAllocationRecord;
-  using RecordMemS = Kokkos::Impl::SharedAllocationMemoryHandler<MemorySpace>;
-  using RecordFull = Kokkos::Impl::SharedAllocationMemoryAndDestructionHandler<
-      MemorySpace, SharedAllocDestroy>;
+  using RecordMemS = Kokkos::Impl::ManagedSharedAllocationRecord<MemorySpace>;
+  using RecordFull =
+      Kokkos::Impl::DestroyingSharedAllocationRecord<MemorySpace,
+                                                     SharedAllocDestroy>;
 
   static_assert(sizeof(Tracker) == sizeof(int*),
                 "SharedAllocationTracker has wrong size!");
@@ -110,6 +113,10 @@ void test_shared_alloc() {
       ASSERT_EQ(r[i]->use_count(), int((i / 10) + 1));
       ASSERT_EQ(r[i], RecordMemS::get_record(r[i]->data()));
     });
+
+#ifdef KOKKOS_ENABLE_DEBUG
+    rarray[0]->print_records(std::cout, true);
+#endif
 
     Kokkos::fence();
 

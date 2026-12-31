@@ -21,13 +21,8 @@ namespace Impl {
  *         use_count is zero.
  */
 SharedAllocationRecord::SharedAllocationRecord(
-    SharedAllocationHeader* arg_alloc_ptr, size_t arg_alloc_size,
-    SharedAllocationRecord::function_type arg_dealloc, const std::string& label)
-    : m_alloc_ptr(arg_alloc_ptr),
-      m_alloc_size(arg_alloc_size),
-      m_dealloc(arg_dealloc),
-      m_count(0),
-      m_label(label) {
+    SharedAllocationHeader* arg_alloc_ptr, size_t arg_alloc_size)
+    : m_alloc_ptr(arg_alloc_ptr), m_alloc_size(arg_alloc_size), m_count(0) {
   if (nullptr == arg_alloc_ptr) {
     Kokkos::abort(
         "Kokkos::Impl::SharedAllocationRecord given nullptr allocation");
@@ -55,8 +50,7 @@ SharedAllocationRecord* SharedAllocationRecord::decrement(
       Kokkos::abort(ss.str().c_str());
     }
 
-    function_type d = arg_record->m_dealloc;
-    (*d)(arg_record);
+    delete arg_record;
     arg_record = nullptr;
   } else if (old_count < 1) {  // Error
     fprintf(stderr,
