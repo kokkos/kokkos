@@ -233,7 +233,8 @@ class ManagedSharedAllocationRecord : public SharedAllocationRecord {
                 execution_space, label.c_str(),
                 alloc_size + sizeof(SharedAllocationHeader), alloc_size)),
             sizeof(SharedAllocationHeader) + alloc_size),
-        m_space(space) {
+        m_space(space),
+        m_label(label) {
     initialize_shared_allocation_header<MemorySpace>(
         this, this->m_alloc_ptr, execution_space, label, false);
 #ifdef KOKKOS_ENABLE_DEBUG
@@ -251,7 +252,8 @@ class ManagedSharedAllocationRecord : public SharedAllocationRecord {
                 alloc_size)),
 
             sizeof(SharedAllocationHeader) + alloc_size),
-        m_space(space) {
+        m_space(space),
+        m_label(label) {
     if constexpr (MemorySpaceAccess<HostSpace, MemorySpace>::accessible) {
       fill_host_accessible_header_info(this, *this->m_alloc_ptr, label);
     } else {
