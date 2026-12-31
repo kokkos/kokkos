@@ -596,8 +596,6 @@ void ThreadsInternal::initialize(int thread_count_arg) {
     std::cerr << "                                    Requested: "
               << thread_count << " threads per process." << std::endl;
   }
-
-  Impl::SharedAllocationRecord<void, void>::tracking_enable();
 }
 
 //----------------------------------------------------------------------------

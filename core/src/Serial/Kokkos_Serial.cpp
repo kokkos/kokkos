@@ -30,8 +30,6 @@ std::mutex SerialInternal::all_instances_mutex;
 HostSharedPtr<SerialInternal> SerialInternal::default_instance;
 
 SerialInternal::SerialInternal() {
-  Impl::SharedAllocationRecord<void, void>::tracking_enable();
-
   // guard pushing to all_instances
   {
     std::scoped_lock lock(all_instances_mutex);
