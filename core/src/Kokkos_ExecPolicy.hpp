@@ -232,11 +232,6 @@ class ImplRangePolicy<ExecSpace, Properties...>
     auto concurrency = static_cast<int64_t>(m_space.concurrency());
     if (concurrency == 0) concurrency = 1;
 
-    if (m_granularity > 0 &&
-        !Kokkos::has_single_bit(static_cast<unsigned>(m_granularity))) {
-      Kokkos::abort("RangePolicy blocking granularity must be power of two");
-    }
-
     int64_t new_chunk_size = 1;
     while (new_chunk_size * 100 * concurrency <
            static_cast<int64_t>(m_end - m_begin))
@@ -250,6 +245,11 @@ class ImplRangePolicy<ExecSpace, Properties...>
     }
     m_granularity      = new_chunk_size;
     m_granularity_mask = m_granularity - 1;
+
+    KOKKOS_ENSURES(
+        m_granularity > 0 &&
+        Kokkos::has_single_bit(
+            static_cast<std::make_unsigned_t<member_type>>(m_granularity)));
   }
 
   void check_bounds_validity() {
