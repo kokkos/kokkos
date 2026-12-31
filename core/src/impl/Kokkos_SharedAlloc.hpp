@@ -16,6 +16,7 @@
 #include <iomanip>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace Kokkos {
 namespace Impl {
