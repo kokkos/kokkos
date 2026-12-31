@@ -24,22 +24,24 @@ template <class DstMemorySpace, class SrcMemorySpace>
 struct MemorySpaceAccess;
 
 // Inheritance hierarchy to manage shared allocations.
-// Tries to separate concerns and derived types strive to be exensions of the
-// base
+// Separates concerns and derived types can extennd the
+// base.
 
-// Base type that handles all memory-space independent interface
-// Manages refernce counting, printing,tracking,sanity,size,pointer
-// access,header, etc. Additionally, carries a function pointer to potentially
-// destroy before deallocating
+// Base type that provides all interfaces for using a SharedAllocationRecord
+// during its lifetime. Manages reference counting, and calls destroy function
+// if count reaches 0. (manages destruction, not the allocatin) Provides access
+// to data, header, and size.
+// FIXME in debug builds it also provides find and print interfaces for all
+// SharedAllocationRecords in this MemorySpace.
 class SharedAllocationRecord;
 
-// Extension of SharedAllocationRecord that knows how to allocate and deallocate
+// Derived class of SharedAllocationRecord that allocates and deallocates
 // memory by using a MemorySpace
 template <class MemorySpace>
 class SharedAllocationMemoryHandler;
 
-// Extension of SharedAllocationMemoryHandler that additionally knows how to
-// destroy objects before deallocating
+// Derived class of SharedAllocationMemoryHandler that knows how to
+// destroy objects before deallocating via a functor that can have a state
 template <class MemorySpace, class DestroyFunctor>
 class SharedAllocationMemoryAndDestructionHandler;
 
@@ -229,10 +231,19 @@ class SharedAllocationRecord {
   static SharedAllocationRecord* decrement(SharedAllocationRecord*);
 
   /* Given a data pointer find the record */
-  virtual SharedAllocationRecord* find(void* const arg_data_ptr) = 0;
+  virtual SharedAllocationRecord* find(void* const arg_data_ptr) {
+    fprintf(stderr,
+            "Kokkos::Impl::SharedAllocationRecord is not managed by Kokkos, "
+            "thus 'find' is not available\n");
+    return nullptr;
+  }
 
   /*  Print host-accessible records */
-  virtual void print_records(std::ostream& stream, bool detail = false) = 0;
+  virtual void print_records(std::ostream& stream, bool detail = false) {
+    fprintf(stderr,
+            "Kokkos::Impl::SharedAllocationRecord is not managed by Kokkos, "
+            "thus 'print_records' is not available\n");
+  }
 };
 
 template <class MemorySpace>
