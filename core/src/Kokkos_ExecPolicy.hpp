@@ -195,6 +195,12 @@ class ImplRangePolicy<ExecSpace, Properties...>
  private:
   /** \brief set chunk_size to a discrete value*/
   inline void impl_set_chunk_size(int chunk_size) {
+    if (chunk_size <= 0) {
+      Kokkos::abort(("Kokkos::RangePolicy chunk size must be a positive value "
+                     "(got " +
+                     std::to_string(chunk_size) + ").\n")
+                        .c_str());
+    }
     m_granularity = chunk_size;
   }
 

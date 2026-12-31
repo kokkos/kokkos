@@ -82,6 +82,29 @@ TEST(TEST_CATEGORY_DEATH, range_policy_invalid_bounds) {
   ASSERT_DEATH({ (void)Policy(TEST_EXECSPACE(), 100, 90, ChunkSize(10)); },
                msg);
 }
+
+TEST(TEST_CATEGORY_DEATH, range_policy_invalid_chunk_size) {
+  using Policy    = Kokkos::RangePolicy<TEST_EXECSPACE>;
+  using ChunkSize = Kokkos::ChunkSize;
+
+  EXPECT_DEATH({ (void)Policy(0, 10, ChunkSize(0)); },
+               "Kokkos::RangePolicy chunk size must be a positive value "
+               "\\(got 0\\)");
+  EXPECT_DEATH({ (void)Policy(0, 10, ChunkSize(-1)); },
+               "Kokkos::RangePolicy chunk size must be a positive value "
+               "\\(got -1\\)");
+  EXPECT_DEATH(
+      { (void)Policy(TEST_EXECSPACE(), 0, 10, ChunkSize(-1)); },
+      "Kokkos::RangePolicy chunk size must be a positive value \\(got -1\\)");
+
+  EXPECT_DEATH({ (void)Policy(0, 10).set_chunk_size(0); },
+               "Kokkos::RangePolicy chunk size must be a positive value "
+               "\\(got 0\\)");
+  EXPECT_DEATH({ (void)Policy(0, 10).set_chunk_size(-1); },
+               "Kokkos::RangePolicy chunk size must be a positive value "
+               "\\(got -1\\)");
+}
+
 TEST(TEST_CATEGORY_DEATH, range_policy_check_exceeding_max) {
   // Trigger due to exceeding a policy's range maximum
   using IntPolicy = Kokkos::RangePolicy<int>;
