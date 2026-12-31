@@ -22,12 +22,14 @@ inline void sycl_abort(char const* msg) {
   __acpp_if_target_device(
       __acpp_sscp_assert_fail(msg, __FILE__, __LINE__, "Kokkos::abort"););
 // FIXME_WINDOWS __assert_fail isn't defined
-#elif defined(NDEBUG) || defined(_MSC_VER)
-  Kokkos::printf("Aborting with message %s.\n", msg);
-#else
+#elif (!defined(NDEBUG) && !defined(_MSC_VER)) || \
+    (defined(__SYCL_DEVICE_ONLY__) && defined(__GLIBC__))
+  // __assert_fail is available in SYCL device code when targeting glibc.
   // Choosing "" here causes problems but a single whitespace character works.
   const char* empty = " ";
   __assert_fail(msg, empty, 0, empty);
+#else
+  Kokkos::printf("Aborting with message %s.\n", msg);
 #endif
 }
 
