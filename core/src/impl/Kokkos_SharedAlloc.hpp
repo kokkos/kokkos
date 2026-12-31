@@ -24,17 +24,20 @@ template <class DstMemorySpace, class SrcMemorySpace>
 struct MemorySpaceAccess;
 
 // Inheritance hierarchy to manage shared allocations.
-// Separates concerns and derived types can extennd the
-// base.
+// Separates concerns of the lifetime management via reference counting
+// (SharedAllocationRecord), the memory ownership
+// (ManagedSharedAllocationRecord), and the destruction (for e.g. non
+// implicit-lifetime types)(DestroyingSharedAllocationRecord) into different
+// classes. RAII is used to track what to do at the end of lifetime.
 
-// Base type that provides all interfaces for using a SharedAllocationRecord
-// during its lifetime. Manages reference counting, and destroys itself
-// if count reaches 0.
-// Provides access to data, header, and size.
+// Base type that provides reference counting for an allocation including a
+// header. Automatically manages lifetime via reference counting, thus destroys
+// itself when count reaches 0. Provides access to data, header, and size.
 class SharedAllocationRecord;
 
-// Derived class of SharedAllocationRecord that allocates and deallocates
-// memory by using a MemorySpace
+// Derived class of SharedAllocationRecord that owns
+// the memory pointed to by its base class.
+// The memory is allocated/deallocated via a MemorySpace.
 template <class MemorySpace>
 class ManagedSharedAllocationRecord;
 
@@ -118,7 +121,6 @@ class SharedAllocationRecord {
   SharedAllocationHeader* const m_alloc_ptr;
   size_t const m_alloc_size;
   int m_count;
-  std::string m_label;
 
   SharedAllocationRecord(SharedAllocationHeader* arg_alloc_ptr,
                          size_t arg_alloc_size);
