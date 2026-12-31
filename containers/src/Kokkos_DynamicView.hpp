@@ -16,6 +16,7 @@ import kokkos.core;
 import kokkos.core_impl;
 #else
 #include <Kokkos_Core.hpp>
+#include <impl/Kokkos_SharedAlloc.hpp>
 #endif
 #include <impl/Kokkos_Error.hpp>
 
@@ -131,6 +132,8 @@ struct ChunkedArrayManager {
           m_chunk_max(arg_chunk_max),
           m_chunk_size(arg_chunk_size) {}
 
+    std::string get_name() { return "ChunkedArrayManager::Destroy"; }
+
     void execute() {
       // Destroy the array of chunk pointers.
       // Two entries beyond the max chunks are allocation counters.
@@ -163,8 +166,8 @@ struct ChunkedArrayManager {
                              pointer_type* linked_allocation = nullptr) {
     using destroy_type = Destroy<Space>;
     using record_type =
-        Kokkos::Impl::SharedAllocationMemoryAndDestructionHandler<MemorySpace,
-                                                                  destroy_type>;
+        Kokkos::Impl::DestroyingSharedAllocationRecord<MemorySpace,
+                                                       destroy_type>;
 
     // Allocate + 2 extra slots so that *m_chunk[m_chunk_max] ==
     // num_chunks_alloc and *m_chunk[m_chunk_max+1] == extent This must match in
