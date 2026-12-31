@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <iosfwd>
 #include <iomanip>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
