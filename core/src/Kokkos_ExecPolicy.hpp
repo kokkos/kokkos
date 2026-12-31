@@ -87,7 +87,6 @@ class ImplRangePolicy<ExecSpace, Properties...>
   typename traits::index_type m_begin;
   typename traits::index_type m_end;
   typename traits::index_type m_granularity;
-  typename traits::index_type m_granularity_mask;
 
   template <class T, class... OtherProperties>
   friend class ImplRangePolicy;
@@ -122,15 +121,10 @@ class ImplRangePolicy<ExecSpace, Properties...>
         m_space(p.m_space),
         m_begin(p.m_begin),
         m_end(p.m_end),
-        m_granularity(p.m_granularity),
-        m_granularity_mask(p.m_granularity_mask) {}
+        m_granularity(p.m_granularity) {}
 
   inline ImplRangePolicy()
-      : m_space(),
-        m_begin(0),
-        m_end(0),
-        m_granularity(0),
-        m_granularity_mask(0) {}
+      : m_space(), m_begin(0), m_end(0), m_granularity(0) {}
 
   /** \brief  Total range */
   template <typename IndexType1, typename IndexType2,
@@ -141,8 +135,7 @@ class ImplRangePolicy<ExecSpace, Properties...>
       : m_space(typename traits::execution_space()),
         m_begin(work_begin),
         m_end(work_end),
-        m_granularity(0),
-        m_granularity_mask(0) {
+        m_granularity(0) {
     check_conversion_safety(work_begin);
     check_conversion_safety(work_end);
     check_bounds_validity();
@@ -160,8 +153,7 @@ class ImplRangePolicy<ExecSpace, Properties...>
       : m_space(work_space),
         m_begin(work_begin),
         m_end(work_end),
-        m_granularity(0),
-        m_granularity_mask(0) {
+        m_granularity(0) {
     KOKKOS_IF_ON_HOST(check_conversion_safety(work_begin);
                       check_conversion_safety(work_end);
                       check_bounds_validity(); impl_set_auto_chunk_size();)
@@ -177,8 +169,7 @@ class ImplRangePolicy<ExecSpace, Properties...>
       : m_space(work_space),
         m_begin(work_begin),
         m_end(work_end),
-        m_granularity(0),
-        m_granularity_mask(0) {
+        m_granularity(0) {
     check_conversion_safety(work_begin);
     check_conversion_safety(work_end);
     check_bounds_validity();
@@ -204,8 +195,13 @@ class ImplRangePolicy<ExecSpace, Properties...>
  private:
   /** \brief set chunk_size to a discrete value*/
   inline void impl_set_chunk_size(int chunk_size) {
-    m_granularity      = chunk_size;
-    m_granularity_mask = m_granularity - 1;
+    if (chunk_size <= 0) {
+      Kokkos::abort(("Kokkos::RangePolicy chunk size must be a positive value "
+                     "(got " +
+                     std::to_string(chunk_size) + ").\n")
+                        .c_str());
+    }
+    m_granularity = chunk_size;
   }
 
   /** \brief finalize chunk_size if it was set to AUTO*/
@@ -214,8 +210,7 @@ class ImplRangePolicy<ExecSpace, Properties...>
     if (std::is_same_v<typename traits::execution_space, Kokkos::SYCL>) {
       // chunk_size <=1 lets the compiler choose the workgroup size when
       // launching kernels
-      m_granularity      = 1;
-      m_granularity_mask = 0;
+      m_granularity = 1;
       return;
     }
 #endif
@@ -224,18 +219,12 @@ class ImplRangePolicy<ExecSpace, Properties...>
                        Kokkos::Experimental::OpenACC>) {
       // chunk_size <=1 lets the compiler choose the chunk size when
       // launching kernels
-      m_granularity      = 1;
-      m_granularity_mask = 0;
+      m_granularity = 1;
       return;
     }
 #endif
     auto concurrency = static_cast<int64_t>(m_space.concurrency());
     if (concurrency == 0) concurrency = 1;
-
-    if (m_granularity > 0 &&
-        !Kokkos::has_single_bit(static_cast<unsigned>(m_granularity))) {
-      Kokkos::abort("RangePolicy blocking granularity must be power of two");
-    }
 
     int64_t new_chunk_size = 1;
     while (new_chunk_size * 100 * concurrency <
@@ -248,8 +237,12 @@ class ImplRangePolicy<ExecSpace, Properties...>
              (new_chunk_size < 128))
         new_chunk_size *= 2;
     }
-    m_granularity      = new_chunk_size;
-    m_granularity_mask = m_granularity - 1;
+    m_granularity = new_chunk_size;
+
+    KOKKOS_ENSURES(
+        m_granularity > 0 &&
+        Kokkos::has_single_bit(
+            static_cast<std::make_unsigned_t<member_type>>(m_granularity)));
   }
 
   void check_bounds_validity() {
@@ -330,10 +323,13 @@ class ImplRangePolicy<ExecSpace, Properties...>
         : m_begin(0), m_end(0) {
       if (part_size) {
         // Split evenly among partitions, then round up to the granularity.
-        const member_type work_part =
-            ((((range.end() - range.begin()) + (part_size - 1)) / part_size) +
-             range.m_granularity_mask) &
-            ~member_type(range.m_granularity_mask);
+        member_type work_part =
+            ((range.end() - range.begin()) + (part_size - 1)) / part_size;
+        if (range.m_granularity > 1) {
+          work_part =
+              ((work_part + (range.m_granularity - 1)) / range.m_granularity) *
+              range.m_granularity;
+        }
 
         m_begin = range.begin() + work_part * part_rank;
         m_end   = m_begin + work_part;
