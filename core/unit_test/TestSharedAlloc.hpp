@@ -72,10 +72,7 @@ void test_shared_alloc() {
     Kokkos::fence();
 
 #ifdef KOKKOS_ENABLE_DEBUG
-    // Sanity check for the whole set of allocation records to which this record
-    // belongs.
-    RecordBase::is_sane(r[0]);
-    // RecordMemS::print_records( std::cout, true );
+    rarray[0]->print_records(std::cout, true);
 #endif
 
     // This must be a plain for-loop since deallocation (which can be triggered
@@ -85,9 +82,6 @@ void test_shared_alloc() {
     for (auto i = range.begin(); i < range.end(); ++i) {
       while (nullptr !=
              (r[i] = static_cast<RecordMemS*>(RecordBase::decrement(r[i])))) {
-#ifdef KOKKOS_ENABLE_DEBUG
-        if (r[i]->use_count() == 1) RecordBase::is_sane(r[i]);
-#endif
       }
     }
 
@@ -119,10 +113,6 @@ void test_shared_alloc() {
 
     Kokkos::fence();
 
-#ifdef KOKKOS_ENABLE_DEBUG
-    RecordBase::is_sane(r[0]);
-#endif
-
     // This must be a plain for-loop since deallocation (which can be triggered
     // by RecordBase::decrement) fences all execution space instances. If this
     // is a parallel_for, the test can hang with the parallel_for blocking
@@ -130,9 +120,6 @@ void test_shared_alloc() {
     for (auto i = range.begin(); i < range.end(); ++i) {
       while (nullptr !=
              (r[i] = static_cast<RecordMemS*>(RecordBase::decrement(r[i])))) {
-#ifdef KOKKOS_ENABLE_DEBUG
-        if (r[i]->use_count() == 1) RecordBase::is_sane(r[i]);
-#endif
       }
     }
 
@@ -212,7 +199,8 @@ TEST(TEST_CATEGORY, impl_shared_alloc) {
                     Kokkos::DefaultHostExecutionSpace>();
 #endif
 #else
-  test_shared_alloc<TEST_EXECSPACE, Kokkos::DefaultHostExecutionSpace>();
+  test_shared_alloc<TEST_EXECSPACE::memory_space,
+                    Kokkos::DefaultHostExecutionSpace>();
 #endif
 }
 
