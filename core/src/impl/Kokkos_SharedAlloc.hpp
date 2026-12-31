@@ -380,7 +380,7 @@ class ManagedSharedAllocationRecord : public SharedAllocationRecord {
 
   std::string get_label() const override { return m_label; }
 
-  SharedAllocationRecord* find(void* const arg_data_ptr) {
+  SharedAllocationRecord* find([[maybe_unused]] void* const arg_data_ptr) {
 #ifndef KOKKOS_ENABLE_DEBUG
     Kokkos::Impl::throw_runtime_exception(
         std::string("ManagedSharedAllocationRecord<") +
@@ -421,7 +421,8 @@ class ManagedSharedAllocationRecord : public SharedAllocationRecord {
 #undef KOKKOS_PAD_HEX
   }
 
-  void print_records(std::ostream& stream, bool detail = false) {
+  void print_records([[maybe_unused]] std::ostream& stream,
+                     [[maybe_unused]] bool detail = false) {
 #ifndef KOKKOS_ENABLE_DEBUG
     Kokkos::Impl::throw_runtime_exception(
         std::string("ManagedSharedAllocationRecord<") +
