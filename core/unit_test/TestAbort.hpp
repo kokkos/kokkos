@@ -72,7 +72,7 @@ void test_abort_from_device() {
   }
 #elif defined(KOKKOS_ENABLE_SYCL)  // FIXME_SYCL
   if (std::is_same_v<ExecutionSpace, Kokkos::SYCL>) {
-#ifdef NDEBUG
+#if defined(NDEBUG) && (!defined(__GLIBC__) || defined(__ACPP__))
     TestAbortPrintingToStdout<ExecutionSpace>();
 #else
     TestAbortCausingAbnormalProgramTerminationAndPrinting<ExecutionSpace>();
