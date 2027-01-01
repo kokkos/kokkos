@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // SPDX-FileCopyrightText: Copyright Contributors to the Kokkos project
 
-#include <gtest/gtest.h>
-
 #include <sstream>
 #include <iostream>
 
@@ -11,6 +9,7 @@
 import kokkos.core;
 #else
 #include <Kokkos_Core.hpp>
+#include <impl/Kokkos_Utilities.hpp>
 #endif
 
 namespace Test {
@@ -119,6 +118,55 @@ void test_is_scoped_enum() {
   static_assert(
       is_public_unambiguous_base_of_v<std::true_type,
                                       is_scoped_enum<ScopedEnumShort>>);
+}
+
+void test_is_non_cv_floating_point() {
+  using Kokkos::Impl::is_noncv_floating_point;
+  using Kokkos::Impl::is_noncv_floating_point_v;
+
+  static_assert(!is_noncv_floating_point<int>::value);                 // NOLINT
+  static_assert(!is_noncv_floating_point<const int>::value);           // NOLINT
+  static_assert(!is_noncv_floating_point<volatile int>::value);        // NOLINT
+  static_assert(!is_noncv_floating_point<const volatile int>::value);  // NOLINT
+
+  static_assert(!is_noncv_floating_point_v<int>);
+  static_assert(!is_noncv_floating_point_v<const int>);
+  static_assert(!is_noncv_floating_point_v<volatile int>);
+  static_assert(!is_noncv_floating_point_v<const volatile int>);
+
+  static_assert(is_noncv_floating_point<float>::value);            // NOLINT
+  static_assert(!is_noncv_floating_point<const float>::value);     // NOLINT
+  static_assert(!is_noncv_floating_point<volatile float>::value);  // NOLINT
+  static_assert(
+      !is_noncv_floating_point<const volatile float>::value);  // NOLINT
+
+  static_assert(is_noncv_floating_point_v<float>);
+  static_assert(!is_noncv_floating_point_v<const float>);
+  static_assert(!is_noncv_floating_point_v<volatile float>);
+  static_assert(!is_noncv_floating_point_v<const volatile float>);
+
+  static_assert(is_noncv_floating_point<double>::value);            // NOLINT
+  static_assert(!is_noncv_floating_point<const double>::value);     // NOLINT
+  static_assert(!is_noncv_floating_point<volatile double>::value);  // NOLINT
+  static_assert(
+      !is_noncv_floating_point<const volatile double>::value);  // NOLINT
+
+  static_assert(is_noncv_floating_point_v<double>);
+  static_assert(!is_noncv_floating_point_v<const double>);
+  static_assert(!is_noncv_floating_point_v<volatile double>);
+  static_assert(!is_noncv_floating_point_v<const volatile double>);
+
+  static_assert(is_noncv_floating_point<long double>::value);         // NOLINT
+  static_assert(!is_noncv_floating_point<const long double>::value);  // NOLINT
+  static_assert(
+      !is_noncv_floating_point<volatile long double>::value);  // NOLINT
+  static_assert(
+      !is_noncv_floating_point<const volatile long double>::value);  // NOLINT
+
+  static_assert(is_noncv_floating_point_v<long double>);
+  static_assert(!is_noncv_floating_point_v<const long double>);
+  static_assert(!is_noncv_floating_point_v<volatile long double>);
+  static_assert(!is_noncv_floating_point_v<const volatile long double>);
 }
 
 }  // namespace Test
