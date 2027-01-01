@@ -125,5 +125,25 @@ inline void parallel_for(const size_t work_count, const FunctorType& functor) {
   execution_policy policy(0, work_count);
   Impl::parallel_for_dispatch(Impl::NoLabel{}, policy, functor);
 }
+
+/** \brief  Serial parallel_for by the calling execution context.
+ *
+ *  Executes closure(iType i) for each i in [start, end), like a plain loop.
+ *  Every caller runs the full range: inside a ThreadVectorRange each vector
+ *  lane runs its own copy. There is no lane selection and no barrier.
+ */
+// OpenACC provides this overload with acc routine/loop pragmas.
+#if !defined(KOKKOS_ENABLE_OPENACC)
+template <typename iType, class Closure>
+KOKKOS_INLINE_FUNCTION void parallel_for(
+    const Impl::InlineRangeBoundariesStruct<iType>& loop_boundaries,
+    const Closure& closure) {
+  for (iType i = loop_boundaries.start; i < loop_boundaries.end;
+       i += loop_boundaries.increment) {
+    closure(i);
+  }
+}
+#endif
+
 }  // namespace Kokkos
 #endif

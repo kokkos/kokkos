@@ -7,6 +7,22 @@
 #include <OpenACC/Kokkos_OpenACC_Team.hpp>
 #include <OpenACC/Kokkos_OpenACC_FunctorAdapter.hpp>
 
+namespace Kokkos {
+
+// Hierarchical Parallelism -> Inline (serial) range run by the caller
+#pragma acc routine seq
+template <typename iType, class Lambda>
+KOKKOS_INLINE_FUNCTION void parallel_for(
+    const Impl::InlineRangeBoundariesStruct<iType>& loop_boundaries,
+    const Lambda& lambda) {
+#pragma acc loop seq
+  for (iType i = loop_boundaries.start; i < loop_boundaries.end; i++) {
+    lambda(i);
+  }
+}
+
+}  // namespace Kokkos
+
 #ifdef KOKKOS_ENABLE_OPENACC_COLLAPSE_HIERARCHICAL_CONSTRUCTS
 
 //----------------------------------------------------------------------------
