@@ -94,8 +94,6 @@ bool ThreadsInternal::is_process() {
 void execute_function_noop(ThreadsInternal &, const void *) {}
 
 void ThreadsInternal::driver() {
-  SharedAllocationRecord<void, void>::tracking_enable();
-
   ThreadsInternal this_thread;
 
   while (this_thread.m_pool_state == ThreadState::Active) {
